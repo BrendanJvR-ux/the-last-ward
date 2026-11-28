@@ -361,10 +361,10 @@ export function towerInk(ctx: C, type: TowerType, x: number, y: number, m: 'trac
 
 // ── Enemies ─────────────────────────────────────────────────────────────────
 
-const ENEMY_SEED: Record<EnemyType, number> = { levy: 1, hound: 2, bearer: 3, cairn: 4, moth: 5, heron: 6, tortoise: 7, snail: 8, hare: 9 };
+const ENEMY_SEED: Record<EnemyType, number> = { levy: 1, hound: 2, bearer: 3, cairn: 4, moth: 5, heron: 6, tortoise: 7, snail: 8, hare: 9, runner: 21, pincushion: 22, lancer: 23, bulb: 24 };
 
 /** An enemy with its feet at (x, y). `bob` is its walk phase; the Cairn-Born can kneel. */
-export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: number, bob = 0, kneel = false) {
+export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: number, bob = 0, kneel = false, spent = false) {
   // a fixed seed per kind, so lines don't boil as the figure moves
   const R = seed(0, 0, ENEMY_SEED[type]);
   if (type === 'hound') {
@@ -376,6 +376,14 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     return;
   }
   ctx.save(); ctx.translate(x, y); ctx.scale(dir, 1);
+  if (type === 'runner' || type === 'pincushion' || type === 'lancer' || type === 'bulb') {
+    if (type === 'runner') restioRunner(ctx, R, bob);
+    else if (type === 'pincushion') pincushionWarden(ctx, R, bob);
+    else if (type === 'lancer') coneBushLancer(ctx, R, bob, spent);
+    else bulbMother(ctx, R, bob);
+    ctx.restore();
+    return;
+  }
   if (type === 'levy') {
     // a fynbos root-walker: protea-bud head, one eye, a body of tangled roots
     groundWash(ctx, 0, 1, 11, 3, 0.35);
@@ -1771,4 +1779,171 @@ function barrowWarden(ctx: C, x: number, y: number, time: number, R: R) {
   ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(x + 20, y - 6); ctx.lineTo(x + 22, y - 116); ctx.stroke();
   ctx.fillStyle = PAPER; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 22, y - 128); ctx.lineTo(x + 26, y - 114); ctx.lineTo(x + 22, y - 110); ctx.lineTo(x + 18, y - 114); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.fillStyle = PAPER; ctx.beginPath(); ctx.ellipse(x + 17, y - 60, 4, 3, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+// ── The later fynbos creeps ───────────────────────────────────────────────────
+
+/** A bundle of jointed reeds on three stilt roots, one eye peering out between them. */
+function restioRunner(ctx: C, R: R, bob: number) {
+  groundWash(ctx, 0, 1, 13, 3, 0.35);
+  const segs: Seg[] = [];
+  ([[-7, 0.6], [1, -0.2], [8, 0.4]] as [number, number][]).forEach(([lx, b], i) => {
+    const sw = Math.sin(bob + i * 2.1) * 3;
+    segs.push({ x1: lx * 0.25, y1: -16, x2: lx * 0.9 + b * 4, y2: -8, w: 1.9 }, { x1: lx * 0.9 + b * 4, y1: -8, x2: lx * 1.5 + sw, y2: 0, w: 1.4 });
+  });
+  limbs(ctx, segs, R, false);
+  for (let i = 0; i < 9; i++) {
+    const x = -4 + i, top = -40 - R() * 10 - (4 - Math.abs(i - 4)) * 1.6, lean = (i - 4) * 0.55 + (R() - 0.5) + Math.sin(bob * 0.5 + i) * 0.3;
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x * 0.5, -15); ctx.quadraticCurveTo(x, -28, x + lean, top); ctx.stroke();
+    ctx.strokeStyle = FILL; ctx.lineWidth = 0.6; ctx.stroke();
+    for (let t = 0.3; t < 0.95; t += 0.22) {
+      const px = x * 0.5 + (x + lean - x * 0.5) * t * t, py = -15 + (top + 15) * t;
+      ctx.fillStyle = INK; ctx.fillRect(px - 1, py - 0.4, 2, 0.8);
+      ctx.strokeStyle = INK; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + 2.4, py - 1.5, px + 2.6, py - 3.4); ctx.stroke();
+    }
+    ctx.lineWidth = 0.35; ctx.beginPath();
+    for (let k = 0; k < 7; k++) { const a = -Math.PI / 2 + (k - 3) * 0.28 + lean * 0.05; ctx.moveTo(x + lean, top); ctx.lineTo(x + lean + Math.cos(a) * 4.5, top + Math.sin(a) * 4.5 + 1); }
+    ctx.stroke();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(x + lean, top + 0.4, 0.9, 1.6, lean * 0.05, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.6; ctx.fillStyle = FILL;
+  ctx.beginPath(); ctx.ellipse(0, -17, 5.4, 2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); for (let i = -5; i <= 5; i += 1.2) { ctx.moveTo(i, -18.6); ctx.lineTo(i + 0.8, -15.4); } ctx.stroke();
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(2.5, -29, 4.2, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+  eye(ctx, 2.8, -29, 2.6, 0.4);
+}
+
+/** A pincushion head on a stout bark trunk, behind a round bark shield. */
+function pincushionWarden(ctx: C, R: R, bob: number) {
+  groundWash(ctx, 0, 1, 14, 3.6, 0.38);
+  const segs: Seg[] = [];
+  ([[-6, -0.4], [-1.5, 0.3], [3, -0.3], [7, 0.4]] as [number, number][]).forEach(([lx, b], i) => {
+    const sw = Math.sin(bob + i * 1.5) * 1.2;
+    segs.push({ x1: lx * 0.4, y1: -12, x2: lx * 0.8 + b * 3, y2: -5, w: 3.4 }, { x1: lx * 0.8 + b * 3, y1: -5, x2: lx * 1.15 + sw, y2: 0, w: 2.4 });
+  });
+  segs.push({ x1: 0, y1: -11, x2: 0.5, y2: -19, w: 11 }, { x1: 0.5, y1: -19, x2: 1, y2: -26, w: 9 });
+  segs.push({ x1: 3, y1: -22, x2: 9, y2: -18, w: 3 }, { x1: 9, y1: -18, x2: 13, y2: -24, w: 2.4 });
+  limbs(ctx, segs, R, true);
+  const hx = 1.5, hy = -31;
+  const dome = () => { ctx.beginPath(); ctx.ellipse(hx, hy + 1.5, 6.5, 4, 0, 0, Math.PI * 2); };
+  ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 0.7; dome(); ctx.fill(); ctx.stroke();
+  hatch(ctx, dome, [hx - 7, hy - 3, 14, 9], 0.7, 1.1, 0.35, INK, R);
+  for (let i = 0; i < 30; i++) {
+    const a = -Math.PI * 0.98 + (i / 29) * Math.PI * 0.96, L = 9 + R() * 3.5;
+    const x0 = hx + Math.cos(a) * 4, y0 = hy + Math.sin(a) * 2.5, x1 = hx + Math.cos(a) * L, y1 = hy + Math.sin(a) * L * 0.95 - 1;
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.4;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2 + Math.cos(a + 1.4) * 1.4, (y0 + y1) / 2 + Math.sin(a + 1.4) * 1.4, x1, y1); ctx.stroke();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(x1, y1, 0.75, 1.05, a + Math.PI / 2, 0, Math.PI * 2); ctx.fill();
+  }
+  eye(ctx, hx + 2.5, hy + 1.6, 2.4, 0.3);
+  const sx = -6, sy = -15, sr = 8;
+  const disc = () => { ctx.beginPath(); ctx.ellipse(sx, sy, sr * 0.82, sr, -0.1, 0, Math.PI * 2); };
+  ctx.fillStyle = FILL; disc(); ctx.fill();
+  ctx.save(); disc(); ctx.clip();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.4;
+  for (let k = -sr; k < sr; k += 1.2) { ctx.beginPath(); ctx.moveTo(sx + k, sy - sr); ctx.bezierCurveTo(sx + k + (R() - 0.5) * 3, sy - 3, sx + k + (R() - 0.5) * 3, sy + 3, sx + k, sy + sr); ctx.stroke(); }
+  ctx.restore();
+  ctx.fillStyle = FILL; ctx.beginPath(); ctx.ellipse(sx + 0.5, sy - 1, 2.3, 3, 0, 0, Math.PI * 2); ctx.fill();
+  whorl(ctx, sx + 0.5, sy - 1, 2.6, R, 0.4);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.1; disc(); ctx.stroke();
+  ctx.lineWidth = 0.5; ctx.beginPath(); ctx.ellipse(sx, sy, sr * 0.82 - 1.1, sr - 1.1, -0.1, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = INK;
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; ctx.beginPath(); ctx.arc(sx + Math.cos(a) * (sr * 0.82 - 0.55), sy + Math.sin(a) * (sr - 0.55), 0.35, 0, Math.PI * 2); ctx.fill(); }
+}
+
+/** A leucadendron cone head in a collar of cupped bracts, raising a thorn lance (until it throws it). */
+function coneBushLancer(ctx: C, R: R, bob: number, thrown: boolean) {
+  groundWash(ctx, 0, 1, 12, 3, 0.35);
+  const segs: Seg[] = [];
+  ([[-5, 0.4], [0, -0.5], [5, 0.3]] as [number, number][]).forEach(([lx, b], i) => {
+    const sw = Math.sin(bob + i * 2) * 2.4;
+    segs.push({ x1: lx * 0.3, y1: -15, x2: lx * 0.7 + b * 4, y2: -7, w: 2.6 }, { x1: lx * 0.7 + b * 4, y1: -7, x2: lx + sw, y2: 0, w: 1.9 });
+  });
+  segs.push({ x1: 0, y1: -14, x2: 0.5, y2: -23, w: 6 });
+  if (thrown) segs.push({ x1: 1, y1: -20, x2: 5, y2: -15, w: 2.2 }, { x1: 5, y1: -15, x2: 7, y2: -11, w: 1.7 });
+  else segs.push({ x1: 1, y1: -20, x2: 6, y2: -17, w: 2.2 }, { x1: 6, y1: -17, x2: 9.5, y2: -20, w: 1.7 });
+  limbs(ctx, segs, R, false);
+  if (!thrown) { ctx.save(); ctx.translate(9.5, -20); ctx.rotate(-0.55); thornLance(ctx); ctx.restore(); }
+  const hx = 1, hy = -29;
+  for (let i = 0; i < 9; i++) {
+    const a = -Math.PI / 2 + (i - 4) * 0.42, L = 9 - Math.abs(i - 4) * 0.5;
+    ctx.save(); ctx.translate(hx, hy + 3); ctx.rotate(a + Math.PI / 2);
+    const leaf = () => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-3.6, -L * 0.55, 0, -L); ctx.quadraticCurveTo(3.6, -L * 0.55, 0, 0); };
+    ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 0.6; leaf(); ctx.fill(); ctx.stroke();
+    hatch(ctx, leaf, [-4, -L, 8, L], 0.3, 1.0, 0.3, INK2);
+    ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(0, -0.5); ctx.lineTo(0, -L + 1); ctx.stroke();
+    ctx.restore();
+  }
+  const cone = () => { ctx.beginPath(); ctx.ellipse(hx, hy - 1, 4.6, 6.6, 0, 0, Math.PI * 2); };
+  ctx.fillStyle = FILL; cone(); ctx.fill();
+  ctx.save(); cone(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.4;
+  for (let d = -16; d < 16; d += 1.9) { ctx.beginPath(); ctx.moveTo(hx - 8, hy - 1 + d - 4); ctx.lineTo(hx + 8, hy - 1 + d + 4); ctx.moveTo(hx - 8, hy - 1 + d + 4); ctx.lineTo(hx + 8, hy - 1 + d - 4); ctx.stroke(); }
+  ctx.fillStyle = INK2; ctx.beginPath(); ctx.ellipse(hx - 2.5, hy, 2.6, 6.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.8; cone(); ctx.stroke();
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(hx + 1.6, hy - 0.5, 3, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+  eye(ctx, hx + 1.8, hy - 0.5, 2, 0.4);
+}
+
+/** The Lancer's thorned twig, along +x from its grip at the origin. Also drawn in flight and stuck in a tower. */
+export function thornLance(ctx: C) {
+  ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-14, 0); ctx.quadraticCurveTo(4, -0.8, 24, 0); ctx.stroke();
+  ctx.strokeStyle = FILL; ctx.lineWidth = 0.6; ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.45; ctx.beginPath();
+  for (let t = -12; t < 22; t += 2.6) { const sg = (t | 0) % 2 ? 1 : -1; ctx.moveTo(t, 0); ctx.lineTo(t + 1.6, sg * 1.8); }
+  ctx.stroke();
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(24, -1.4); ctx.lineTo(31, 0); ctx.lineTo(24, 1.4); ctx.closePath(); ctx.fill();
+}
+
+/** A great striped bulb on short roots, its flower stalk hung with bells and sprouting levy-buds. */
+function bulbMother(ctx: C, R: R, bob: number) {
+  groundWash(ctx, 0, 1, 20, 4.4, 0.42);
+  const segs: Seg[] = [];
+  for (let i = 0; i < 9; i++) {
+    const lx = -12 + i * 3, sw = Math.sin(bob + i * 1.1) * 1.2;
+    segs.push({ x1: lx * 0.6, y1: -6, x2: lx + sw + (R() - 0.5) * 2, y2: 0, w: 2 + (i % 2) * 0.6 });
+  }
+  limbs(ctx, segs, R, false);
+  const bulb = () => { ctx.beginPath(); ctx.moveTo(0, -38); ctx.bezierCurveTo(4, -32, 17, -26, 15, -14); ctx.bezierCurveTo(13, -5, -13, -5, -15, -14); ctx.bezierCurveTo(-17, -26, -4, -32, 0, -38); ctx.closePath(); };
+  ctx.fillStyle = FILL; bulb(); ctx.fill();
+  ctx.save(); bulb(); ctx.clip();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.45;
+  for (let k = -6; k <= 6; k++) { ctx.beginPath(); ctx.moveTo(0, -38); ctx.bezierCurveTo(k * 2.2, -30, k * 3, -18, k * 2.2, -6); ctx.stroke(); }
+  ctx.restore();
+  hatch(ctx, bulb, [-16, -38, 18, 34], 1.1, 1.3, 0.35, INK2, R);
+  ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 0.6;
+  ctx.beginPath(); ctx.moveTo(-14, -16); ctx.quadraticCurveTo(-21, -20, -19, -27); ctx.quadraticCurveTo(-15, -22, -11, -23); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(-14, -17); ctx.lineTo(-18.5, -26); ctx.moveTo(-13, -19); ctx.lineTo(-16, -24); ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.1; bulb(); ctx.stroke();
+  eye(ctx, 4, -20, 5.2, 0.35);
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.5; ctx.beginPath();
+  for (let i = 0; i < 9; i++) { const a = Math.PI * 1.1 + (i / 8) * Math.PI * 0.8; ctx.moveTo(4 + Math.cos(a) * 5.6, -20 + Math.sin(a) * 4.6); ctx.lineTo(4 + Math.cos(a) * 7.4, -20 + Math.sin(a) * 6.2); }
+  ctx.stroke();
+  const sway = Math.sin(bob * 0.5) * 1.2;
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -38); ctx.bezierCurveTo(-2, -48, 3 + sway * 0.5, -56, 11 + sway, -58); ctx.stroke();
+  ctx.strokeStyle = FILL; ctx.lineWidth = 0.6; ctx.stroke();
+  ([[-1.4, -45], [0.5, -51], [4.5, -55.5], [9, -57.6]] as [number, number][]).forEach(([bx, by], i) => {
+    bx += sway * (i / 3);
+    const hang = 4 + i * 0.6;
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 0.8, by + hang); ctx.stroke();
+    ctx.save(); ctx.translate(bx + 0.8, by + hang);
+    ctx.fillStyle = FILL; ctx.lineWidth = 0.55;
+    ctx.beginPath(); ctx.moveTo(-0.6, 0); ctx.quadraticCurveTo(-2.6, 2.4, -2.4, 4.4); ctx.lineTo(2.4, 4.4); ctx.quadraticCurveTo(2.6, 2.4, 0.6, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(-1, 1); ctx.lineTo(-1.6, 4.3); ctx.moveTo(1, 1); ctx.lineTo(1.6, 4.3); ctx.stroke();
+    if (i % 2 === 1) {
+      ctx.beginPath(); ctx.moveTo(0, 4.4); ctx.lineTo(0, 7.4); ctx.stroke();
+      proteaHead(ctx, 0, 11.4, 0.42, R);
+      ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(0.8, 11.2, 0.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  });
+  for (const [lx, la, L] of [[-3, -2.2, 14], [3, -0.9, 12]] as [number, number, number][]) {
+    ctx.save(); ctx.translate(lx, -35); ctx.rotate(la);
+    const leaf = () => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(L * 0.5, -3, L, -0.5); ctx.quadraticCurveTo(L * 0.5, 2, 0, 0); };
+    ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 0.55; leaf(); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L - 1, -0.4); ctx.stroke();
+    ctx.restore();
+  }
 }

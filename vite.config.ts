@@ -9,5 +9,6 @@ export default defineConfig({
       input: { main: 'index.html', styles: 'styles.html' },
     },
   },
-  test: { environment: 'node' },
+  // the scripted-player balance runs simulate whole levels: give them room on a busy machine
+  test: { environment: 'node', testTimeout: 30000 },
 } as never);

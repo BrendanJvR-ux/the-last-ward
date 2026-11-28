@@ -18,9 +18,11 @@ export type LevelId = 'fields' | 'courtyard' | 'keep' | 'fen' | 'barrows';
 /** `bearer` is the marked Fen Levy carrying the Cairn-Born's name-stone; it is spawned with every `cairn`. */
 /** The enemies every wave is made of. The art-style studies draw only these. */
 export type FieldEnemyType = 'levy' | 'bearer' | 'hound' | 'cairn';
+/** The later fynbos creeps, one first met on each of levels 2 to 5. */
+export type NewEnemyType = 'runner' | 'pincushion' | 'bulb' | 'lancer';
 /** Very rare creatures that wander onto the roads in some games, never harming the castle. */
 export type RareType = 'moth' | 'heron' | 'tortoise' | 'snail' | 'hare';
-export type EnemyType = FieldEnemyType | RareType;
+export type EnemyType = FieldEnemyType | NewEnemyType | RareType;
 export type LaneId = 'mill' | 'king';
 
 export interface TowerStats {
@@ -357,6 +359,16 @@ export const BALANCE = {
     lightRadius: 260,
   },
 
+  /** The later creeps' own rules. */
+  creeps: {
+    /** Pincushion Warden: creeps within this distance behind it on its road gain armour. */
+    shieldReach: 70, shieldArmour: 3,
+    /** Bulb Mother: drops a Fen Levy this often, up to this many. */
+    budEvery: 2.6, budMax: 9,
+    /** Cone-Bush Lancer: throws its lance at a tower this close, pinning it for this long. */
+    lanceReach: 150, lancePin: 3.5,
+  },
+
   /** War Dogs: the bridge warning shows this many seconds before they reach the bridge. */
   houndWarning: 3.5,
 
@@ -365,6 +377,10 @@ export const BALANCE = {
     bearer: { name: 'Stone-Bearer', plural: 'Stone-Bearers', hp: 130, speed: 26, armour: 0, bounty: 8, castleDamage: 1, note: 'A goggled wanderer carrying the Cairn-Born\u2019s stolen name-stone. Where it falls, the giant kneels.' },
     hound: { name: 'War Dog', plural: 'War Dogs', hp: 24, speed: 108, armour: 0, bounty: 2, castleDamage: 1, note: 'Lean war dogs in studded collars, loosed by the hunt-master\u2019s horn. Hunt in packs.' },
     cairn: { name: 'Cairn-Born', plural: 'Cairn-Born', hp: 360, speed: 24, armour: 4, bounty: 45, castleDamage: 3, note: 'A walking citadel-fish with a stern face and an empty socket. Follows its name-stone; cannot be knocked back.' },
+    runner: { name: 'Restio Runner', plural: 'Restio Runners', hp: 30, speed: 78, armour: 0, bounty: 3, castleDamage: 1, note: 'A bundle of jointed reeds on three stilt roots. Fast and light; slips through in ones and twos.' },
+    pincushion: { name: 'Pincushion Warden', plural: 'Pincushion Wardens', hp: 140, speed: 28, armour: 5, bounty: 12, castleDamage: 2, note: 'A pincushion head on a stout bark trunk, behind a round bark shield. Creeps walking just behind it are shielded: +3 armour.' },
+    bulb: { name: 'Bulb Mother', plural: 'Bulb Mothers', hp: 420, speed: 19, armour: 2, bounty: 30, castleDamage: 3, note: 'A great striped bulb hung with levy-buds. Drops a new Fen Levy every few seconds as she walks (worth no bounty): bring her down early.' },
+    lancer: { name: 'Cone-Bush Lancer', plural: 'Cone-Bush Lancers', hp: 80, speed: 44, armour: 2, bounty: 7, castleDamage: 1, note: 'A cone head in a collar of bracts, carrying a thorn lance. Throws it at the first tower it passes: that tower is pinned and cannot shoot for a few seconds.' },
     // ── Rare creatures: never part of a wave, never harm the castle ──
     moth: { name: 'Lantern Moth', plural: 'Lantern Moths', hp: 70, speed: 58, armour: 0, bounty: 12, castleDamage: 0, note: 'A great moth with eyes on its wings, carrying a little lantern through the battle. Rare.' },
     heron: { name: 'Clockwork Heron', plural: 'Clockwork Herons', hp: 110, speed: 74, armour: 3, bounty: 18, castleDamage: 0, note: 'A heron of brass gears and ink, stepping delicately between the fighting. Rare.' },
@@ -501,6 +517,7 @@ const COURTYARD: LevelBalance = {
         { type: 'hound', lane: 'king', count: 5, start: 8, interval: 0.4 },
         { type: 'levy', lane: 'king', count: 4, abreast: 2, start: 12, interval: 1.6 },
         { type: 'hound', lane: 'king', count: 6, start: 26, interval: 0.4 },
+        { type: 'runner', lane: 'king', count: 4, start: 20, interval: 1.4 },
       ],
     },
     {
@@ -511,6 +528,7 @@ const COURTYARD: LevelBalance = {
         { type: 'levy', lane: 'king', count: 6, abreast: 2, start: 5, interval: 1.4 },
         { type: 'hound', lane: 'king', count: 9, start: 16, interval: 0.4 },
         { type: 'hound', lane: 'mill', count: 8, start: 30, interval: 0.4 },
+        { type: 'runner', lane: 'mill', count: 6, start: 22, interval: 1.0 },
       ],
     },
     {
@@ -522,6 +540,8 @@ const COURTYARD: LevelBalance = {
         { type: 'hound', lane: 'king', count: 8, start: 14, interval: 0.4 },
         { type: 'levy', lane: 'king', count: 5, abreast: 2, start: 18, interval: 1.5 },
         { type: 'hound', lane: 'mill', count: 7, start: 32, interval: 0.4 },
+        { type: 'runner', lane: 'king', count: 5, start: 26, interval: 1.0 },
+        { type: 'runner', lane: 'mill', count: 5, start: 40, interval: 1.0 },
       ],
     },
     {
@@ -534,6 +554,7 @@ const COURTYARD: LevelBalance = {
         { type: 'hound', lane: 'king', count: 13, start: 14, interval: 0.36 },
         { type: 'levy', lane: 'king', count: 7, abreast: 2, start: 24, interval: 1.4 },
         { type: 'hound', lane: 'king', count: 22, start: 40, interval: 0.28 },
+        { type: 'runner', lane: 'mill', count: 8, start: 30, interval: 0.8 },
       ],
     },
   ],
@@ -574,6 +595,7 @@ const KEEP: LevelBalance = {
         { type: 'hound', lane: 'king', count: 6, start: 8, interval: 0.4 },
         { type: 'levy', lane: 'king', count: 5, abreast: 2, start: 12, interval: 1.5 },
         { type: 'hound', lane: 'king', count: 8, start: 26, interval: 0.4 },
+        { type: 'pincushion', lane: 'mill', count: 1, start: 0.2, interval: 0 },
       ],
     },
     {
@@ -584,6 +606,8 @@ const KEEP: LevelBalance = {
         { type: 'levy', lane: 'king', count: 9, abreast: 2, start: 5, interval: 1.3 },
         { type: 'hound', lane: 'king', count: 13, start: 16, interval: 0.38 },
         { type: 'hound', lane: 'mill', count: 10, start: 30, interval: 0.4 },
+        { type: 'pincushion', lane: 'mill', count: 1, start: 0.2, interval: 0 },
+        { type: 'pincushion', lane: 'king', count: 1, start: 4, interval: 0 },
       ],
     },
     {
@@ -596,6 +620,7 @@ const KEEP: LevelBalance = {
         { type: 'hound', lane: 'king', count: 16, start: 14, interval: 0.3 },
         { type: 'levy', lane: 'king', count: 9, abreast: 2, start: 18, interval: 1.1 },
         { type: 'hound', lane: 'mill', count: 14, start: 30, interval: 0.3 },
+        { type: 'pincushion', lane: 'mill', count: 2, start: 7, interval: 6 },
       ],
     },
     {
@@ -609,6 +634,8 @@ const KEEP: LevelBalance = {
         { type: 'levy', lane: 'king', count: 12, abreast: 2, start: 24, interval: 1.3 },
         { type: 'hound', lane: 'king', count: 41, start: 40, interval: 0.25 },
         { type: 'hound', lane: 'mill', count: 15, start: 46, interval: 0.3 },
+        { type: 'pincushion', lane: 'mill', count: 2, start: 6, interval: 6 },
+        { type: 'pincushion', lane: 'king', count: 1, start: 23, interval: 0 },
       ],
     },
   ],
@@ -649,6 +676,7 @@ const FEN: LevelBalance = {
         { type: 'hound', lane: 'king', count: 13, start: 8, interval: 0.4 },
         { type: 'levy', lane: 'king', count: 9, abreast: 2, start: 14, interval: 1.4 },
         { type: 'hound', lane: 'mill', count: 13, start: 28, interval: 0.4 },
+        { type: 'bulb', lane: 'mill', count: 1, start: 12, interval: 0 },
       ],
     },
     {
@@ -659,6 +687,7 @@ const FEN: LevelBalance = {
         { type: 'levy', lane: 'king', count: 30, abreast: 2, start: 5, interval: 1.1 },
         { type: 'hound', lane: 'king', count: 51, start: 16, interval: 0.3 },
         { type: 'hound', lane: 'mill', count: 42, start: 30, interval: 0.32 },
+        { type: 'bulb', lane: 'king', count: 1, start: 10, interval: 0 },
       ],
     },
     {
@@ -671,6 +700,8 @@ const FEN: LevelBalance = {
         { type: 'levy', lane: 'king', count: 29, abreast: 2, start: 20, interval: 1.1 },
         { type: 'cairn', lane: 'mill', count: 1, start: 26, interval: 0 },
         { type: 'hound', lane: 'mill', count: 48, start: 34, interval: 0.3 },
+        { type: 'bulb', lane: 'mill', count: 1, start: 10, interval: 0 },
+        { type: 'bulb', lane: 'king', count: 1, start: 24, interval: 0 },
       ],
     },
     {
@@ -685,6 +716,7 @@ const FEN: LevelBalance = {
         { type: 'cairn', lane: 'king', count: 1, start: 30, interval: 0 },
         { type: 'hound', lane: 'king', count: 74, start: 40, interval: 0.22 },
         { type: 'hound', lane: 'mill', count: 49, start: 46, interval: 0.26 },
+        { type: 'bulb', lane: 'mill', count: 2, start: 12, interval: 14 },
       ],
     },
   ],
@@ -725,6 +757,7 @@ const BARROWS: LevelBalance = {
         { type: 'hound', lane: 'king', count: 8, start: 7, interval: 0.32 },
         { type: 'levy', lane: 'king', count: 5, abreast: 2, start: 13, interval: 1.2 },
         { type: 'hound', lane: 'mill', count: 8, start: 26, interval: 0.32 },
+        { type: 'lancer', lane: 'mill', count: 3, start: 16, interval: 2.5 },
       ],
     },
     {
@@ -736,6 +769,7 @@ const BARROWS: LevelBalance = {
         { type: 'levy', lane: 'king', count: 10, abreast: 2, start: 5, interval: 1.1 },
         { type: 'hound', lane: 'king', count: 18, start: 14, interval: 0.32 },
         { type: 'hound', lane: 'mill', count: 13, start: 28, interval: 0.34 },
+        { type: 'lancer', lane: 'king', count: 4, start: 20, interval: 2.2 },
       ],
     },
     {
@@ -748,6 +782,8 @@ const BARROWS: LevelBalance = {
         { type: 'hound', lane: 'king', count: 23, start: 12, interval: 0.3 },
         { type: 'levy', lane: 'king', count: 14, abreast: 2, start: 20, interval: 1.0 },
         { type: 'hound', lane: 'mill', count: 21, start: 34, interval: 0.3 },
+        { type: 'lancer', lane: 'mill', count: 3, start: 14, interval: 2.2 },
+        { type: 'lancer', lane: 'king', count: 3, start: 30, interval: 2.2 },
       ],
     },
     {
@@ -763,6 +799,8 @@ const BARROWS: LevelBalance = {
         { type: 'cairn', lane: 'king', count: 1, start: 34, interval: 0 },
         { type: 'hound', lane: 'king', count: 27, start: 40, interval: 0.22 },
         { type: 'hound', lane: 'mill', count: 18, start: 46, interval: 0.26 },
+        { type: 'lancer', lane: 'mill', count: 4, start: 18, interval: 2 },
+        { type: 'lancer', lane: 'king', count: 4, start: 36, interval: 2 },
       ],
     },
   ],

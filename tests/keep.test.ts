@@ -12,6 +12,10 @@ export const keepBuilds = [
   { foundation: 'f_tower', type: 'hearth' as const },
   { foundation: 'f_solar', type: 'armour' as const },
   { foundation: 'f_kitchen', type: 'chandelier' as const },
+  { foundation: 'f_studyledge', type: 'books' as const },
+  { foundation: 'f_bell', type: 'armour' as const },
+  { foundation: 'f_minstrel', type: 'armour' as const },
+  { foundation: 'f_buttery', type: 'hearth' as const },
 ];
 export const keepTraces = {
   1: ['f_armoury', 'f_library'], 2: ['f_armoury', 'f_hall'], 3: ['f_armoury', 'f_hall'],

@@ -19,10 +19,16 @@ export interface ForecastItem {
 export const FORECAST_GAPS = { with: 5, then: 14 };
 
 function kindOf(type: EnemyType): string {
+  if (type === 'runner') return 'reed-runners';
+  if (type === 'pincushion') return 'shield-wardens';
+  if (type === 'bulb') return 'a Bulb Mother';
+  if (type === 'lancer') return 'lancers';
   return type === 'hound' ? 'hounds' : type === 'cairn' || type === 'bearer' ? 'a giant' : 'infantry';
 }
 function sizeOf(type: EnemyType, n: number): string {
   if (type === 'cairn' || type === 'bearer') return n > 1 ? `${n} giants` : 'a giant';
+  if (type === 'bulb') return n > 1 ? `${n} Bulb Mothers` : 'a Bulb Mother';
+  if (type === 'pincushion' || type === 'lancer' || type === 'runner') return n <= 3 ? 'a few' : n <= 8 ? 'a band of' : 'a host of';
   if (type === 'hound') return n <= 5 ? 'a few' : n <= 12 ? 'a pack' : 'a great pack';
   return n <= 6 ? 'a few' : n <= 15 ? 'a column of' : 'a host of';
 }

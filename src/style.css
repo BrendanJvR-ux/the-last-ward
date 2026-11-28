@@ -481,3 +481,5 @@ button.quiet { background: transparent; box-shadow: none; border-style: dashed; 
 .feats-h { margin: 18px 0 8px; font-style: italic; text-align: center; }
 .fico svg { width: 56px; height: 56px; display: block; }
 .menu .kicker.campaign { margin: 0; letter-spacing: 0.14em; text-transform: uppercase; font-size: 12px; color: var(--oxblood); }
+.notice.lesson:has(.eico) { display: flex; gap: 10px; align-items: center; }
+.notice.lesson .eico { flex: none; }

@@ -6,7 +6,7 @@ import type { LevelId, LaneId } from './balance';
 import { owl } from './rewards';
 import { buildStatic, stroke, roundRect, drawGoose, SERIF, WINDMILL } from './paint';
 import { P, drawTowerIcon, drawEnemy, drawNameStone, litGrad, softShadow, ENEMY_SCALE, TOWER_SCALE } from './sprites';
-import { inkFoundation, inkFlame, windmillSails, wizard, grow, limbs, hatch, seed, figureFill, PAPER, type Seg } from './ink';
+import { inkFoundation, inkFlame, windmillSails, wizard, grow, limbs, hatch, seed, figureFill, thornLance, PAPER, type Seg } from './ink';
 
 export { towerIconCanvas, enemyIconCanvas } from './sprites';
 
@@ -165,6 +165,12 @@ function drawTowerState(ctx: CanvasRenderingContext2D, s: GameState, t: Tower, t
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y - 54, 76, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   }
   drawTowerIcon(ctx, t.type, p.x, p.y, TOWER_SCALE, time + p.x);
+  if ((t.pinT ?? 0) > 0) {
+    // pinned: a thrown thorn lance stuck in the tower, quivering, and a dark ring of dazed ink
+    ctx.save(); ctx.translate(p.x + 4, p.y - 50); ctx.rotate(2.45 + Math.sin(time * 30) * 0.03 * Math.min(1, t.pinT!)); ctx.scale(2.4, 2.4); thornLance(ctx); ctx.restore();
+    ctx.save(); ctx.strokeStyle = 'rgba(163,32,31,0.85)'; ctx.lineWidth = 3; ctx.setLineDash([3, 5]); ctx.lineDashOffset = time * 20;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y - 4, 40, 16, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  }
   if (s.rallies.some((r) => Math.hypot(r.x - p.x, r.y - p.y) <= r.r)) {
     // rallied: gold flecks streaming up from the tower
     ctx.fillStyle = P.gold;
@@ -533,8 +539,20 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
           }
         }
         const jolt = e.jolt ?? 0;
+        if (e.type === 'pincushion') {
+          // the lee of its shield: a faint arc of pins drawn on the road behind it
+          ctx.save(); ctx.strokeStyle = 'rgba(58,34,18,0.35)'; ctx.lineWidth = 1.2; ctx.setLineDash([2, 4]);
+          const q = pointAt(LANES[e.lane], e.s - BALANCE.creeps.shieldReach / 2);
+          ctx.beginPath(); ctx.ellipse(q.x, q.y, BALANCE.creeps.shieldReach / 2 + 6, 14, q.angle, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+        if (e.shielded) {
+          // shielded by a warden ahead: a small round shield mark above the head
+          ctx.save(); ctx.fillStyle = 'rgba(228,211,182,0.9)'; ctx.strokeStyle = '#3a2212'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(p.x, p.y - 62, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#3a2212'; ctx.beginPath(); ctx.arc(p.x, p.y - 62, 1.6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
         if (!isRare(e.type)) figureFill(FIGURE_FILL[e.type] ?? null);
-        drawEnemy(ctx, e.type, p.x, p.y - jolt * 18, dir, e.bob, e.hit, k, { kneel: e.mode === 'kneel' });
+        drawEnemy(ctx, e.type, p.x, p.y - jolt * 18, dir, e.bob, e.hit, k, { kneel: e.mode === 'kneel', spent: !!e.thrown });
         figureFill(null);
         if (!isRare(e.type)) crimsonAccent(ctx, e.type, p.x, p.y - jolt * 18, dir, k, e.bob, time);
         if (jolt > 0) {
@@ -558,7 +576,7 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
           for (let i = 0; i < 3; i++) { const t = (time * 1.6 + i / 3) % 1; ctx.beginPath(); ctx.ellipse(p.x - 6 + i * 6, p.y - 30 + t * 26, 1.3, 2, 0, 0, Math.PI * 2); ctx.fill(); }
         }
         const top = e.type === 'cairn' ? (e.mode === 'kneel' ? 104 : 120) : e.type === 'bearer' ? 78 : e.type === 'hound' ? 52
-          : e.type === 'moth' ? 94 : e.type === 'heron' ? 92 : e.type === 'tortoise' ? 52 : e.type === 'snail' ? 104 : e.type === 'hare' ? 48 : 64;
+          : e.type === 'moth' ? 94 : e.type === 'heron' ? 92 : e.type === 'tortoise' ? 52 : e.type === 'snail' ? 104 : e.type === 'hare' ? 48 : e.type === 'bulb' ? 84 : e.type === 'runner' ? 66 : 64;
         if (isRare(e.type)) {
           // a rare sight: little gold stars turning round it
           ctx.fillStyle = P.gold;
@@ -596,6 +614,12 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
   // hedges stand in front of everything: the road beside a tower is often hidden behind it
   for (const h of s.hedges) drawHedge(ctx, h, time, pressOn(s, h));
 
+  for (const ln of s.lances) {
+    // a thrown thorn lance, spinning a little in flight
+    const t = towerById(s, ln.towerId); if (!t) continue;
+    const q = posOf(t), a = Math.atan2(q.y - 40 - ln.sy, q.x - ln.sx);
+    ctx.save(); ctx.translate(ln.x, ln.y - Math.sin(Math.PI * Math.min(1, ln.t / ln.dur)) * 40); ctx.rotate(a); ctx.scale(1.6, 1.6); thornLance(ctx); ctx.restore();
+  }
   for (const p of s.projectiles) {
     const a = Math.atan2(p.ty - p.sy, p.tx - p.sx);
     if (p.kind === 'castle') {
@@ -1154,7 +1178,7 @@ function drawSpots(ctx: CanvasRenderingContext2D, spots: { x: number; y: number;
 }
 
 /** The darker wash inside each kind of enemy, so they stand off the paper and the trees. */
-const FIGURE_FILL: Partial<Record<string, string>> = { levy: '#8a7056', bearer: '#a08a6e', hound: '#6e5640', cairn: '#a29178' };
+const FIGURE_FILL: Partial<Record<string, string>> = { levy: '#8a7056', bearer: '#a08a6e', hound: '#6e5640', cairn: '#a29178', runner: '#94795c', pincushion: '#7d6650', lancer: '#8a7056', bulb: '#a08a6e' };
 
 /** One small crimson touch per creature: a ribbon on the levy, a collar and tongue on the dogs, a glowing scar on the giant. */
 function crimsonAccent(ctx: CanvasRenderingContext2D, type: string, x: number, y: number, dir: number, k: number, bob: number, time: number) {
@@ -1171,6 +1195,14 @@ function crimsonAccent(ctx: CanvasRenderingContext2D, type: string, x: number, y
     ctx.beginPath(); ctx.moveTo(-8, -62); ctx.lineTo(-2, -52); ctx.lineTo(4, -60); ctx.stroke();
   } else if (type === 'bearer') {
     ctx.beginPath(); ctx.arc(10, -18, 2, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'runner') {
+    ctx.lineWidth = 1.6; ctx.beginPath(); ctx.ellipse(0, -13.3, 4.4, 1.4, 0, 0, Math.PI); ctx.stroke();
+  } else if (type === 'pincushion') {
+    ctx.beginPath(); ctx.arc(-5.5 * 0.92, -16 * 0.92, 1.6, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'lancer') {
+    ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-2.5, -19); ctx.lineTo(3, -17.5); ctx.stroke();
+  } else if (type === 'bulb') {
+    ctx.beginPath(); ctx.arc(0, -32.5, 1.4, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }

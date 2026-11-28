@@ -22,6 +22,8 @@ export interface Tower {
   royal?: boolean;
   /** Bound in gold: its own free pulse every wave, never traced. */
   bound: boolean;
+  /** Pinned by a Cone-Bush Lancer's thrown lance: cannot shoot while this runs. */
+  pinT?: number;
 }
 
 export interface Enemy {
@@ -52,7 +54,19 @@ export interface Enemy {
   stone?: { lane: LaneId; s: number };
   /** A short jolt when a pulse first catches it (visual). */
   jolt?: number;
+  /** Walking in the lee of a Pincushion Warden's shield (set each step). */
+  shielded?: boolean;
+  /** Bulb Mother: seconds to the next bud, and buds dropped so far. */
+  budT?: number;
+  buds?: number;
+  /** Cone-Bush Lancer: has thrown its lance. */
+  thrown?: boolean;
+  /** Dropped by a Bulb Mother: worth no bounty. */
+  budded?: boolean;
 }
+
+/** A Cone-Bush Lancer's lance in flight to a tower (visual; the pin lands when it arrives). */
+export interface Lance { x: number; y: number; sx: number; sy: number; towerId: string; t: number; dur: number }
 
 /** A defeated enemy, toppling and fading where it fell (visual only). */
 export interface Fallen { type: EnemyType; x: number; y: number; dir: number; t: number }
@@ -122,6 +136,8 @@ export const isRare = (t: EnemyType): t is RareType => (RARE_TYPES as EnemyType[
 
 export interface GameState {
   level: LevelId;
+  /** Lances thrown by Cone-Bush Lancers, in flight. */
+  lances: Lance[];
   /** The rare creature due in this game, or null (most games). */
   rare: RareVisit | null;
   /** Sightings for the casebook, drained by the page. */
@@ -216,7 +232,7 @@ export function newGame(level: LevelId = 'fields', perks: Perks = {}, rares = fa
     castleHp: castle, castleMax: castle, gold: BALANCE.startGold + (perks.gold ?? 0), leaves: BALANCE.startLeaves + (perks.leaves ?? 0),
     towers: [], traces: [], pulsesLeft: 0, pendingGrant: false, castleCd: 0,
     enemies: [], projectiles: [], hedges: [], fires: [], pools: [], rallies: [], rings: [], flights: [], spawns: [],
-    warnings: [], stones: [], fallen: [], fading: [], toasts: [], pulseResults: [], volleys: [], sharedSpend: null, spell: null, patienceT: 0, echoes: [], arrivals: [], lastSpawnAt: { mill: -99, king: -99 }, records: [], featLog: [], flood: null, night: 0, waveTime: 0, time: 0, nextId: 1, kills: 0, leaked: 0, leakLog: [], resetBanner: 0,
+    warnings: [], lances: [], stones: [], fallen: [], fading: [], toasts: [], pulseResults: [], volleys: [], sharedSpend: null, spell: null, patienceT: 0, echoes: [], arrivals: [], lastSpawnAt: { mill: -99, king: -99 }, records: [], featLog: [], flood: null, night: 0, waveTime: 0, time: 0, nextId: 1, kills: 0, leaked: 0, leakLog: [], resetBanner: 0,
   };
   for (const t of BALANCE.startingTowers) addTower(s, t.foundation, t.type);
   s.flood = floodFor(s, 1);
@@ -966,7 +982,7 @@ export function enemyPos(e: Enemy): Vec & { angle: number } {
 /** Armour after Verdigris corrosion and Tarnish. */
 export function effectiveArmour(e: Enemy): number {
   if (e.vulnT > 0) return 0;
-  return Math.max(0, BALANCE.enemies[e.type].armour - e.shred);
+  return Math.max(0, BALANCE.enemies[e.type].armour - e.shred) + (e.shielded ? BALANCE.creeps.shieldArmour : 0);
 }
 
 export function hurt(s: GameState, e: Enemy, raw: number, ignoreArmour = false) {
@@ -976,7 +992,7 @@ export function hurt(s: GameState, e: Enemy, raw: number, ignoreArmour = false) 
   e.hp -= Math.max(1, raw - armour) * mult;
   e.hit = 0.15;
   if (e.hp <= 0) {
-    s.gold += BALANCE.enemies[e.type].bounty;
+    if (!e.budded) s.gold += BALANCE.enemies[e.type].bounty;
     s.kills += 1;
     const p = enemyPos(e);
     s.fallen.push({ type: e.type, x: p.x, y: p.y, dir: Math.cos(p.angle) >= -0.1 ? 1 : -1, t: 0 });
@@ -1011,6 +1027,7 @@ function spawnEnemy(s: GameState, sp: Spawn) {
     id: s.nextId++, type: sp.type, lane: sp.lane, s: 0, hp: st.hp, maxHp: st.hp, stun: 0, hit: 0,
     side: sp.side ?? (Math.random() * 2 - 1) * 7, bob: Math.random() * 6, shred: 0, shredT: 0, vulnT: 0,
   };
+  if (sp.type === 'bulb') { e.budT = BALANCE.creeps.budEvery; e.buds = 0; }
   if (sp.type === 'cairn') {
     // Bind the giant to the latest unclaimed bearer on its road.
     const bearer = [...s.enemies].reverse().find((b) => b.type === 'bearer' && b.lane === sp.lane && !s.enemies.some((g) => g.bearerId === b.id));
@@ -1046,6 +1063,41 @@ function pickTarget(s: GameState, from: Vec, range: number): Enemy | null {
     if (left < bestLeft) { bestLeft = left; best = e; }
   }
   return best;
+}
+
+/** The later creeps: the Pincushion Warden's shield, the Bulb Mother's buds, the Lancer's throw. */
+function creepRules(s: GameState, dt: number) {
+  const C = BALANCE.creeps;
+  const wardens = s.enemies.filter((w) => w.type === 'pincushion' && w.hp > 0 && w.s > 0);
+  for (const e of s.enemies) {
+    e.shielded = e.type !== 'pincushion' && wardens.some((w) => w.lane === e.lane && e.s < w.s && w.s - e.s <= C.shieldReach);
+  }
+  for (const b of s.enemies) {
+    if (b.type !== 'bulb' || b.hp <= 0 || (b.buds ?? 0) >= C.budMax || b.stun > 0) continue;
+    b.budT = (b.budT ?? C.budEvery) - dt;
+    if (b.budT > 0) continue;
+    b.budT = C.budEvery; b.buds = (b.buds ?? 0) + 1;
+    const st = BALANCE.enemies.levy;
+    s.enemies.push({ id: s.nextId++, type: 'levy', lane: b.lane, s: Math.max(0, b.s - 6), hp: st.hp, maxHp: st.hp, stun: 0, hit: 0, side: b.side + (Math.random() * 2 - 1) * 10, bob: Math.random() * 6, shred: 0, shredT: 0, vulnT: 0, budded: true });
+  }
+  for (const l of s.enemies) {
+    if (l.type !== 'lancer' || l.thrown || l.hp <= 0 || l.stun > 0 || l.s <= 0) continue;
+    const p = enemyPos(l);
+    const target = s.towers.filter((t) => !t.pinT && dist(posOf(t), p) <= C.lanceReach).sort((a, b) => dist(posOf(a), p) - dist(posOf(b), p))[0];
+    if (!target) continue;
+    l.thrown = true;
+    const q = posOf(target);
+    s.lances.push({ x: p.x, y: p.y - 24, sx: p.x, sy: p.y - 24, towerId: target.id, t: 0, dur: Math.max(0.25, dist(p, q) / 420) });
+  }
+  for (const ln of s.lances) {
+    ln.t += dt;
+    const t = towerById(s, ln.towerId);
+    if (!t) { ln.t = ln.dur; continue; }
+    const q = posOf(t), k = Math.min(1, ln.t / ln.dur);
+    ln.x = ln.sx + (q.x - ln.sx) * k; ln.y = ln.sy + (q.y - 40 - ln.sy) * k;
+    if (k >= 1) { t.pinT = Math.max(t.pinT ?? 0, C.lancePin); toast(s, `A lance pins the ${BALANCE.towers[t.type].name}: it cannot shoot for a moment.`, 'bad'); }
+  }
+  s.lances = s.lances.filter((ln) => ln.t < ln.dur);
 }
 
 /** Seek / kneel. Returns true when the giant's movement is fully handled here. */
@@ -1191,6 +1243,8 @@ export function step(s: GameState, dtRaw: number) {
     e.bob += dt * st.speed * 0.15;
   }
 
+  creepRules(s, dt);
+
   // Burning road
   for (const f of s.fires) {
     for (const e of s.enemies) {
@@ -1210,8 +1264,9 @@ export function step(s: GameState, dtRaw: number) {
     }
   }
 
-  // Towers attack automatically (traced or not)
+  // Towers attack automatically (traced or not), unless pinned by a lance
   for (const t of s.towers) {
+    if (t.pinT) { t.pinT = Math.max(0, t.pinT - dt); if (t.pinT > 0) continue; }
     t.cd -= dt * fireRate(s, t);
     if (t.cd > 0) continue;
     const st = BALANCE.towers[t.type];
@@ -1356,6 +1411,8 @@ function endWave(s: GameState) {
   s.patienceT = 0;
   s.lastSpawnAt = { mill: -99, king: -99 };
   s.projectiles = [];
+  s.lances = [];
+  for (const t of s.towers) t.pinT = 0;
   s.warnings = [];
   s.stones = [];
   if (survived >= TOTAL_WAVES) { s.phase = 'victory'; return; }

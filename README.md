@@ -130,6 +130,15 @@ Click (or tap) any enemy during a wave to see its health, armour and speed.
 | **Stone-Bearer** | 130 | 0 | 26 | A goggled wanderer with a spiky crest, patterned coat and oxblood sash, carrying the Cairn-Born's stolen name-stone. |
 | **Cairn-Born** | 360 | 4 | 24 | A walking citadel-fish with a stern human face, a little town on its back and an empty socket where its stone belonged, following its bearer. When the bearer falls, the giant walks to the stone, kneels there for 7 s blocking everything behind it on that road (both roads if on the shared stretch), then rises with its stone and marches on towards the gate: it must be brought down, and costs 3 castle health if it gets through. Time a pulse against the bearer to choose where the blockade forms. If the bearer reaches the gate, the giant marches on. Cannot be knocked back. |
 
+Later creeps, each met first on its own level and then part of that level's later waves:
+
+| Creep | Health | Armour | Speed | First met | What it does |
+|---|---|---|---|---|---|
+| **Restio Runner** | 30 | 0 | 78 | Level 2, the Courtyard | A bundle of jointed reeds on three stilt roots. Fast and light; slips through in ones and twos. |
+| **Pincushion Warden** | 140 | 5 | 28 | Level 3, the Keep | A pincushion head on a stout bark trunk, behind a round bark shield. Creeps walking up to 70 behind it on its road gain +3 armour. Costs 2 castle health. |
+| **Bulb Mother** | 420 | 2 | 19 | Level 4, the Fen | A great striped bulb hung with levy-buds. Drops a Fen Levy every 2.6 s as she walks, up to 9; the buds pay no bounty. Costs 3 castle health. |
+| **Cone-Bush Lancer** | 80 | 2 | 44 | Level 5, the Barrows | A cone head in a collar of bracts, with a thorn lance. Throws it once at the first tower within 150: that tower is pinned and cannot shoot for 3.5 s. |
+
 Waves: Levy alone (1), War Dogs join (2), both together (3), a calmer wave to try your first bind (4), the Cairn-Born and its bearer on a quiet Mill Road (5), the pair on the Mill Road while the dogs threaten the bridge (6). The bookmark gives each wave a title and a line of verse; it does not tell you what is coming, where, or how many.
 
 ### Rare creatures

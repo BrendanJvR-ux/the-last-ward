@@ -46,23 +46,23 @@ export function drawTowerIcon(ctx: CanvasRenderingContext2D, type: TowerType, x:
 
 // ── Enemies ─────────────────────────────────────────────────────────────────
 
-export interface EnemyLook { kneel?: boolean; alpha?: number; marked?: boolean }
+export interface EnemyLook { kneel?: boolean; alpha?: number; marked?: boolean; spent?: boolean }
 
 /** How large each kind is drawn on the battlefield. */
 /** How large towers are drawn on the battlefield (icons in the margin are sized separately). */
 export const TOWER_SCALE = 1.55;
 
-export const ENEMY_SCALE: Record<EnemyType, number> = { levy: 1.6, bearer: 1.5, hound: 1.6, cairn: 1.3, moth: 1.5, heron: 1.4, tortoise: 1.4, snail: 1.3, hare: 1.5 };
+export const ENEMY_SCALE: Record<EnemyType, number> = { levy: 1.6, bearer: 1.5, hound: 1.6, cairn: 1.3, moth: 1.5, heron: 1.4, tortoise: 1.4, snail: 1.3, hare: 1.5, runner: 1.6, pincushion: 1.6, lancer: 1.6, bulb: 1.5 };
 
 /** The Cairn-Born is drawn a little smaller than its study so it fits the road. */
-const SIZE: Record<EnemyType, number> = { levy: 1, bearer: 1, hound: 1, cairn: 0.78, moth: 1, heron: 1, tortoise: 1, snail: 1, hare: 1 };
+const SIZE: Record<EnemyType, number> = { levy: 1, bearer: 1, hound: 1, cairn: 0.78, moth: 1, heron: 1, tortoise: 1, snail: 1, hare: 1, runner: 0.78, pincushion: 0.92, lancer: 0.95, bulb: 0.85 };
 
 export function drawEnemy(ctx: CanvasRenderingContext2D, type: EnemyType, x: number, y: number, dir: number, bob: number, hit: number, k = 1, look: EnemyLook = {}) {
   ctx.save();
   ctx.globalAlpha = look.alpha ?? 1;
   ctx.translate(x, y + Math.sin(bob) * 0.8);
   ctx.scale(k * SIZE[type], k * SIZE[type]);
-  enemyInk(ctx, type, 0, 0, dir, bob * 2, !!look.kneel);
+  enemyInk(ctx, type, 0, 0, dir, bob * 2, !!look.kneel, !!look.spent);
   if (hit > 0) {
     // a spatter of ink where the blow lands
     const a = Math.min(1, hit * 6), cy = type === 'cairn' ? -50 : type === 'hound' ? -14 : -20;
@@ -86,7 +86,7 @@ export function enemyIconCanvas(type: EnemyType, size = 44): HTMLCanvasElement {
   cv.width = size * dpr; cv.height = size * dpr; cv.style.width = cv.style.height = `${size}px`;
   const ctx = cv.getContext('2d')!;
   ctx.scale(dpr, dpr);
-  const k = type === 'cairn' ? size / 118 : type === 'hound' ? size / 60 : type === 'bearer' ? size / 58 : type === 'snail' ? size / 88 : type === 'levy' ? size / 44 : size / 66;
+  const k = type === 'cairn' ? size / 118 : type === 'hound' ? size / 60 : type === 'bearer' ? size / 58 : type === 'snail' ? size / 88 : type === 'levy' ? size / 44 : type === 'runner' ? size / 44 : type === 'bulb' ? size / 58 : type === 'pincushion' || type === 'lancer' ? size / 52 : size / 66;
   const x = type === 'cairn' ? size * 0.4 : type === 'hound' ? size * 0.44 : size / 2;
   drawEnemy(ctx, type, x, size - 4, 1, 0, 0, k);
   return cv;

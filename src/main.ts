@@ -633,9 +633,25 @@ function guideCard(): string {
   }
 }
 
+/** The later creeps, each met first on its own level: a notice the first time one is due in a wave. */
+const CREEP_LESSONS: Partial<Record<EnemyType, string>> = {
+  runner: '<b>Restio Runners this wave.</b> Bundles of reeds on stilt roots: fast and light, they slip through in ones and twos. Towers near the gate catch the ones that get past.',
+  pincushion: '<b>A Pincushion Warden comes this wave.</b> Slow and heavily armoured, and the creeps walking just behind its shield gain armour too. Burning ignores armour; corroding strips it.',
+  bulb: '<b>A Bulb Mother comes this wave.</b> She is slow and tough, and drops a new Fen Levy every few seconds as she walks. The sooner she falls, the fewer she leaves behind.',
+  lancer: '<b>Cone-Bush Lancers this wave.</b> Each throws its thorn lance at the first tower it passes: that tower is pinned and cannot shoot for a few seconds. Stun or slow them before they reach your strongest tower.',
+};
+function creepCards(): string {
+  if (s.phase !== 'prep') return '';
+  const l = lessons();
+  const groups = BALANCE.waves[s.wave - 1]?.groups ?? [];
+  return (Object.keys(CREEP_LESSONS) as EnemyType[]).filter((t) => !l['creep:' + t] && groups.some((g) => g.type === t))
+    .map((t) => `<div class="notice lesson"><span class="eico" data-enemy="${t}"></span><p>${CREEP_LESSONS[t]}</p></div>`).join('');
+}
+
 /** Lessons met in play, once each, on Gate Defence: building, binding, and the special enemies just before they come. */
 function lessonCards(): string {
-  if (s.level !== 'fields' || (guide !== 'off' && guide !== 'fired' && guide !== 'waited')) return '';
+  if (s.level !== 'fields') return creepCards();
+  if (guide !== 'off' && guide !== 'fired' && guide !== 'waited') return '';
   const l = lessons(); let h = '';
   const groups = BALANCE.waves[s.wave - 1]?.groups ?? [];
   const cheapest = Math.min(...BALANCE.towerTypes.map((t) => BALANCE.towers[t].cost));
@@ -649,8 +665,9 @@ function lessonCards(): string {
 }
 /** Once a lesson has been seen through a wave, it is not shown again. */
 function markLessons() {
-  if (s.level !== 'fields') return;
   const groups = BALANCE.waves[s.wave - 1]?.groups ?? [];
+  for (const t of Object.keys(CREEP_LESSONS) as EnemyType[]) if (groups.some((g) => g.type === t)) learn('creep:' + t);
+  if (s.level !== 'fields') return;
   const cheapest = Math.min(...BALANCE.towerTypes.map((t) => BALANCE.towers[t].cost));
   if (s.wave > 1 && s.gold >= cheapest) learn('build');
   if (s.leaves >= BALANCE.bindCost) learn('bind');
@@ -891,7 +908,10 @@ function renderInspect() {
     : e.mode === 'seek' ? 'Walking to its fallen name-stone'
       : e.mode === 'follow' ? 'Following its Stone-Bearer'
       : e.type === 'cairn' && e.mode === 'march' ? 'Marching on the gate with its stone'
-        : e.stun > 0 ? 'Dazed' : '';
+        : e.stun > 0 ? 'Dazed'
+          : e.type === 'lancer' ? (e.thrown ? 'Its lance is thrown' : 'Lance raised: it will throw at the first tower it passes')
+            : e.type === 'bulb' ? `${BALANCE.creeps.budMax - (e.buds ?? 0)} buds left to drop`
+              : e.shielded ? 'Shielded by a Pincushion Warden ahead (+' + BALANCE.creeps.shieldArmour + ' armour)' : '';
   const speedWord = st.speed >= 90 ? 'fast' : st.speed >= 35 ? 'steady' : 'slow';
   const sig = [e.id, hp, arm, e.vulnT > 0, status].join('|');
   if (sig === inspectSig) return;
@@ -901,7 +921,7 @@ function renderInspect() {
     <div class="ins-head"><span class="eico" data-enemy="${e.type}"></span><div><h3>${esc(st.name)}</h3><p class="sub">${esc(st.note)}</p></div></div>
     <dl class="ins-stats">
       <div><dt>Health</dt><dd>${hp} / ${st.hp}<span class="bar"><i style="width:${(100 * hp) / st.hp}%"></i></span></dd></div>
-      <div><dt>Armour</dt><dd>${arm}${arm !== st.armour ? ` <small>(${st.armour} base, ${e.vulnT > 0 ? 'tarnished' : 'corroded'})</small>` : ''}</dd></div>
+      <div><dt>Armour</dt><dd>${arm}${arm !== st.armour ? ` <small>(${st.armour} base, ${e.vulnT > 0 ? 'tarnished' : arm > st.armour ? 'shielded' : 'corroded'})</small>` : ''}</dd></div>
       <div><dt>Speed</dt><dd>${st.speed} <small>${speedWord}</small></dd></div>
       <div><dt>Castle damage</dt><dd>${st.castleDamage}</dd></div>
       <div><dt>Bounty</dt><dd>${st.bounty} <small>gold</small></dd></div>
