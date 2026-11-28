@@ -94,15 +94,15 @@ export interface Projectile {
   dur: number;
 }
 
-export interface Hedge { towerId: string; at: Vec; angle: number; stops: { lane: LaneId; s: number }[]; t: number; dur: number; laneName: string; held: number[]; kind?: 'hedge' | 'shield' | 'eels'; pid: number; passed: number }
+export interface Hedge { towerId: string; at: Vec; angle: number; stops: { lane: LaneId; s: number }[]; t: number; dur: number; laneName: string; held: number[]; kind?: 'hedge' | 'shield' | 'eels' | 'shell'; pid: number; passed: number }
 export interface Fire { towerId: string; ranges: { lane: LaneId; s0: number; s1: number }[]; pts: Vec[]; t: number; dur: number; hit: number[]; pid: number; passed: number }
-export interface Ring { x: number; y: number; r: number; t: number; dur: number; kind: 'bell' | 'toll' | 'splash' | 'arrive' | 'spawn' | 'tarnish' | 'corrode' | 'gaze' | 'rally' | 'thud' | 'ink' | 'pages' | 'sleep' | 'dirge' | 'wisp' | 'surge' }
+export interface Ring { x: number; y: number; r: number; t: number; dur: number; kind: 'bell' | 'toll' | 'splash' | 'arrive' | 'spawn' | 'tarnish' | 'corrode' | 'gaze' | 'rally' | 'thud' | 'ink' | 'pages' | 'sleep' | 'dirge' | 'wisp' | 'surge' | 'swarm' | 'flock' }
 /** Inkflood: a slowing pool of ink on the road. */
 export interface Pool { towerId: string; ranges: { lane: LaneId; s0: number; s1: number }[]; pts: Vec[]; t: number; dur: number; hit: number[]; pid: number; passed: number }
 /** What a pulse achieved, shown briefly beside its tower. `note` adds a second, smaller line. */
 export interface PulseResult { towerId: string; text: string; note?: string; t: number; dur: number; at?: Vec; miss?: boolean }
 /** A Boulder Barrage in flight: counts the distinct enemies its boulders strike. */
-export interface Volley { id: number; towerId: string; left: number; hit: number[]; shared: boolean; what?: 'boulders' | 'chandelier' | 'herons'; pid: number; at: Vec }
+export interface Volley { id: number; towerId: string; left: number; hit: number[]; shared: boolean; what?: 'boulders' | 'chandelier' | 'herons' | 'arrows'; pid: number; at: Vec }
 /** A shared pulse was just spent: the other prepared towers lose their chance this wave. */
 export interface SharedSpend { by: string; others: string[]; t: number; dur: number }
 /** Rally: towers near the banner shoot faster for a while. */
@@ -669,6 +669,7 @@ const FAMILY: Record<TowerType, PulseFamily> = {
   bell: 'knock', wheel: 'knock',
   mangonel: 'volley', chandelier: 'volley', heron: 'volley',
   banner: 'rally', warden: 'rally',
+  quiver: 'volley', bastion: 'block', shoal: 'slow', sugarbird: 'knock',
 };
 export const pulseFamily = (type: TowerType): PulseFamily => FAMILY[type];
 
@@ -680,6 +681,7 @@ function blockOf(type: TowerType, km = 1) {
 function blockBase(type: TowerType) {
   const P = BALANCE.pulses;
   if (type === 'armour') return { dur: P.shieldDuration, damage: P.shieldDamage, kind: 'shield' as const, verb: 'Shield wall raised on', noun: 'shield wall' };
+  if (type === 'bastion') return { dur: P.shellDuration, damage: P.shellDamage, kind: 'shell' as const, verb: 'The tortoise plods across', noun: 'shell' };
   if (type === 'eeltrap') return { dur: P.snareDuration, damage: P.snareDamage, kind: 'eels' as const, verb: 'Eels coiled across', noun: 'eels' };
   return { dur: P.hedgeDuration, damage: 0, kind: 'hedge' as const, verb: 'Hedge grown across', noun: 'hedge' };
 }
@@ -701,6 +703,8 @@ function areaBase(type: TowerType) {
     case 'chimes': return { r: P.dirgeRadius, ring: 'dirge' as const, ringY: -40, verb: 'slowed by the dirge', slow: P.dirgeSlow, damage: P.dirgeDamage };
     case 'verdigris': return { r: P.tarnishRadius, ring: 'tarnish' as const, ringY: 0, verb: 'tarnished' };
     case 'lantern': return { r: P.lightsRadius, ring: 'wisp' as const, ringY: -30, verb: 'lit by marsh lights' };
+    case 'shoal': return { r: P.swarmRadius, ring: 'swarm' as const, ringY: -40, verb: 'swarmed and slowed by the shoal', slow: P.swarmSlow, damage: P.swarmDamage };
+    case 'sugarbird': return { r: P.flockRadius, ring: 'flock' as const, ringY: 0, verb: 'driven back by the flock', knock: P.flockKnockback, stun: P.flockStun, damage: P.flockDamage };
     case 'wheel': return { r: P.surgeRadius, ring: 'surge' as const, ringY: 0, verb: 'washed back by the surge', knock: P.surgeKnockback, stun: P.surgeStun, damage: P.surgeDamage };
     default: return { r: P.tollRadius, ring: 'toll' as const, ringY: 0, verb: 'knocked back and dazed', knock: P.tollKnockback, stun: P.tollStun, damage: P.tollDamage };
   }
@@ -713,11 +717,13 @@ function volleyOf(type: TowerType, km = 1) {
 function volleyBase(type: TowerType) {
   const P = BALANCE.pulses;
   if (type === 'chandelier') return { count: 1, reach: P.fallRadius, damage: P.fallDamage, splash: P.fallSplash, arc: 140, lift: 80, spread: 0, what: 'chandelier' as const, lead: 0.7 };
+  if (type === 'quiver') return { count: P.thornCount, reach: P.thornRadius, damage: P.thornDamage, splash: P.thornSplash, arc: 120, lift: 70, spread: 26, what: 'arrows' as const, lead: 1.0 };
   if (type === 'heron') return { count: P.stoopCount, reach: P.stoopRadius, damage: P.stoopDamage, splash: P.stoopSplash, arc: 90, lift: 60, spread: 22, what: 'herons' as const, lead: 0.9 };
   return { count: P.barrageCount, reach: P.barrageRadius, damage: P.barrageDamage, splash: P.barrageSplash, arc: 110, lift: 50, spread: 16, what: 'boulders' as const, lead: 1.2 };
 }
 export function volleyResult(what: Volley['what'], hit: number): string {
   if (what === 'chandelier') return hit ? `The chandelier crushed ${plural(hit, 'enemy', 'enemies')}` : 'The chandelier crashed onto empty boards';
+  if (what === 'arrows') return hit ? `Thorn arrows struck ${plural(hit, 'enemy', 'enemies')}` : 'The arrows fell on empty road';
   if (what === 'herons') return hit ? `Herons struck ${plural(hit, 'enemy', 'enemies')}` : 'The herons caught nothing';
   return hit ? `Boulders struck ${plural(hit, 'enemy', 'enemies')}` : 'The boulders hit nothing';
 }
@@ -1177,7 +1183,7 @@ export function step(s: GameState, dtRaw: number) {
   // Hedges and fires
   for (const h of s.hedges) h.t += dt;
   for (const h of s.hedges) if (h.t >= h.dur) {
-    const w = h.kind === 'shield' ? 'The shield wall' : h.kind === 'eels' ? 'The eels' : 'The hedge';
+    const w = h.kind === 'shield' ? 'The shield wall' : h.kind === 'eels' ? 'The eels' : h.kind === 'shell' ? 'The tortoise' : 'The hedge';
     // those that reached the spot soon after it withered (and were not held by it): a later pulse would have caught them
     const after = s.enemies.filter((e) => alive(e) && !isRare(e.type) && !h.held.includes(e.id) && h.stops.some((st) => st.lane === e.lane && e.s < st.s && etaTo(e, st.s) <= h.dur)).length;
     endVerdict(s, h.towerId, h.held.length, `${w} held`, h.passed, after, 'held', h.at, h.stops.map((st) => ({ lane: st.lane, s0: st.s - 1, s1: st.s })));
@@ -1290,7 +1296,7 @@ export function step(s: GameState, dtRaw: number) {
       s.projectiles.push({
         kind: t.type, x: p.x, y: p.y - 30, sx: p.x, sy: p.y - 30, tx, ty,
         targetId: st.splash > 0 ? null : target.id, speed: st.projectileSpeed, damage: dmg, splash: st.splash, shred: st.shred, slow: st.slow,
-        arc: t.type === 'mangonel' ? 80 : t.type === 'wheel' ? 70 : t.type === 'ember' || t.type === 'hearth' || t.type === 'beacon' ? 60 : t.type === 'chandelier' ? 30 : 0,
+        arc: t.type === 'mangonel' ? 80 : t.type === 'quiver' ? 40 : t.type === 'bastion' ? 24 : t.type === 'wheel' ? 70 : t.type === 'ember' || t.type === 'hearth' || t.type === 'beacon' ? 60 : t.type === 'chandelier' ? 30 : 0,
         t: 0, dur: Math.max(0.12, flight),
       });
     }

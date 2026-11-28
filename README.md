@@ -173,6 +173,7 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 | **Mangonel** (a throwing engine on a stone platform) | Lobbed boulders, splash, very long range, slow | **Boulder Barrage**: seven boulders land one after another on the thickest crowd in reach. |
 | **Ink Fountain** (a stone fountain; a striped fish spouts ink) | Gobs of ink that stain and slow the target | **Inkflood**: the nearby road floods with ink for 4 s; everything wading through slows to a little under half speed and is slowly stained. |
 | **Banner Tower** (a tall pole with a swallow-tailed pennant) | Light arrows. Every tower within a wide reach of a banner always reloads 25% faster | **Rally**: every tower across a broad swathe of the yard shoots twice as fast for 8 s. |
+| **Quiver-Tree Archery** (a plated kokerboom with quivers hung in its forks) | Long-range thorn arrows, single target | **Volley of Thorns**: eight arrows rain on the thickest crowd in reach. |
 
 ### Keep towers
 
@@ -182,6 +183,7 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 | **Flapping Library** (a bookcase whose books fly off like birds) | Fast, light flying books | **Paper Storm**: a whirl of pages blinds and slows everything nearby for 5 s. |
 | **Chandelier** (an iron wheel of candles on a gibbet post) | Drips of hot wax that splash | **The Fall**: the chain is cut and the chandelier crashes onto the thickest crowd in reach. |
 | **Great Hearth** (a stone fireplace with a hooded chimney) | Embers that splash | **Back-draught**: fire roars across the nearby floor; everything on it burns, ignoring armour. |
+| **Shell Bastion** (an old angulate tortoise with a turret on its back) | Slow, heavy crossbow bolts | **Shell Wall**: the tortoise plods onto the nearest stair and draws in its head; enemies on that way halt behind it for 7 s. |
 
 ### Fen towers
 
@@ -191,6 +193,7 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 | **Heron Roost** (a stilted reed platform with herons on guard) | Fast stabs of the bill | **Stoop**: every heron dives at once onto the thickest crowd in reach. |
 | **Eel Trap** (wicker traps hung on a post, eels curling out) | Thrown eels that slow what they hit | **Eel Snare**: eels coil across the nearest causeway for 6 s; enemies on that way halt behind them, and those right at it are bitten. |
 | **Marsh Lantern** (a horn lantern on a crooked pole, wisps circling) | Wisps of light | **Marsh Lights**: everything nearby is lit up, loses its armour and takes 30% more damage for 6 s. |
+| **Shoal Lantern** (a reed lighthouse, its lamp circled by striped air-fish) | Fast darting fish, single target | **Shoal Swarm**: the fish swarm everything nearby, nipping them and slowing them for 4 s. |
 
 ### Barrow towers
 
@@ -200,6 +203,7 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 | **Bone Chimes** (a dead thorn hung with bone chimes) | A ring that hurts everything in reach | **Dirge**: a low dirge slows everything nearby for 5 s and hurts it. |
 | **Barrow Beacon** (an iron fire-basket on a cairn) | Firebrands that splash | **Beacon Blaze**: burning brands set the nearby road alight; everything on it burns, ignoring armour. |
 | **Barrow Warden** (a hooded warden of the dead with a spear) | Javelins | **The Old Watch**: every tower nearby shoots twice as fast for 8 s. Towers beside a warden always shoot a little faster. |
+| **Sugarbird Spire** (a twisted protea stem under a woolly crown, sugarbirds perched) | Fast pecking birds, single target | **Flock Dive**: the flock drives everything nearby back down the road and dazes it. Giants stand firm. |
 
 ## Tuning
 

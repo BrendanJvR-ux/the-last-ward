@@ -6,7 +6,7 @@ import type { LevelId, LaneId } from './balance';
 import { owl } from './rewards';
 import { buildStatic, stroke, roundRect, drawGoose, SERIF, WINDMILL } from './paint';
 import { P, drawTowerIcon, drawEnemy, drawNameStone, litGrad, softShadow, ENEMY_SCALE, TOWER_SCALE } from './sprites';
-import { inkFoundation, inkFlame, windmillSails, wizard, grow, limbs, hatch, seed, figureFill, thornLance, PAPER, type Seg } from './ink';
+import { inkFoundation, inkFlame, windmillSails, wizard, grow, limbs, hatch, seed, figureFill, thornLance, airFish, PAPER, type Seg } from './ink';
 
 export { towerIconCanvas, enemyIconCanvas } from './sprites';
 
@@ -249,6 +249,25 @@ function drawHedge(ctx: CanvasRenderingContext2D, h: GameState['hedges'][number]
     }
     ctx.strokeStyle = 'rgba(58,34,18,0.5)'; ctx.lineWidth = 0.7;
     for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.ellipse(0, 6, 34 + k * 8, 6 + k * 2, 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.restore();
+    return;
+  }
+  if (h.kind === 'shell') {
+    // the old tortoise plodded across the stair, head drawn in: a domed, starred shell on stumpy legs
+    for (const lx of [-20, -8, 8, 20]) { ctx.fillStyle = PAPER; ctx.strokeStyle = P.ink; ctx.lineWidth = 1; ctx.beginPath(); ctx.rect(lx - 3.5, -6, 7, 10); ctx.fill(); ctx.stroke(); }
+    const dome = () => { ctx.beginPath(); ctx.moveTo(-28, -2); ctx.bezierCurveTo(-28, -30, 28, -30, 28, -2); ctx.closePath(); };
+    ctx.fillStyle = PAPER; dome(); ctx.fill();
+    ctx.save(); dome(); ctx.clip(); ctx.strokeStyle = P.ink;
+    for (const [sx, sy] of [[-15, -8], [0, -10], [15, -8], [-7, -20], [8, -20]]) {
+      ctx.lineWidth = 0.9; ctx.beginPath(); for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.5; const px = sx + Math.cos(a) * 7.5, py = sy + Math.sin(a) * 5.4; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); } ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = P.ink; ctx.beginPath(); ctx.ellipse(sx, sy, 2.2, 1.6, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    hatch(ctx, dome, [-28, -30, 56, 30], 1.0, 2.2, 0.35);
+    ctx.strokeStyle = P.ink; ctx.lineWidth = 1.5; dome(); ctx.stroke();
+    // just the eye showing at the shell's lip, watching the crowd
+    ctx.fillStyle = P.ink; ctx.beginPath(); ctx.ellipse(27, -4, 3.4, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(27.6, -4.4, 1, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
     return;
   }
@@ -734,6 +753,32 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
       ctx.strokeStyle = P.ink; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(8, 0); ctx.stroke();
       ctx.fillStyle = PAPER; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(6, -3); ctx.lineTo(6, 3); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
+    } else if (p.kind === 'quiver') {
+      // a fletched thorn arrow; a pulse's arrows rain down in a high arc
+      const k = Math.min(1, p.t / p.dur), lift = Math.sin(k * Math.PI) * (p.arc ?? 0);
+      const ang = p.volley !== undefined ? a + (k < 0.5 ? -0.9 : 0.9) * (1 - Math.abs(0.5 - k) * 2) * 0.8 + (k > 0.5 ? 0.6 : 0) : a;
+      ctx.save(); ctx.translate(p.x, p.y - lift); ctx.rotate(ang);
+      ctx.strokeStyle = P.ink; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(8, 0); ctx.stroke();
+      ctx.fillStyle = P.ink; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(6, -2.4); ctx.lineTo(6, 2.4); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(-15, -3); ctx.moveTo(-9, 0); ctx.lineTo(-13, -3); ctx.moveTo(-11, 0); ctx.lineTo(-15, 3); ctx.moveTo(-9, 0); ctx.lineTo(-13, 3); ctx.stroke();
+      ctx.restore();
+    } else if (p.kind === 'bastion') {
+      // a heavy crossbow bolt from the turret
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a);
+      ctx.strokeStyle = P.ink; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(7, 0); ctx.stroke();
+      ctx.fillStyle = P.ink; ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(5, -4); ctx.lineTo(5, 4); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    } else if (p.kind === 'shoal') {
+      // a single striped air-fish darting at its target
+      airFish(ctx, p.x, p.y, 0.45, Math.cos(a) >= 0 ? 1 : -1, p.t * 40);
+    } else if (p.kind === 'sugarbird') {
+      // a sugarbird darting in, beak first, ribbon tail behind
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a);
+      ctx.strokeStyle = P.ink; ctx.fillStyle = PAPER; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(-4, 0); ctx.bezierCurveTo(-10, 2 + Math.sin(p.t * 40) * 2, -14, -2, -19, 2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(0, 0, 4.2, 2.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(4, -0.6); ctx.quadraticCurveTo(7.5, 0, 9.5, 2); ctx.stroke();
+      ctx.restore();
     } else if (p.kind === 'verdigris') {
       const g = ctx.createRadialGradient(p.x - 1, p.y - 1, 0, p.x, p.y, 6);
       g.addColorStop(0, '#d8fff0'); g.addColorStop(0.5, P.verdigris); g.addColorStop(1, 'rgba(40,90,75,0)');
@@ -818,6 +863,26 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
         const g = ctx.createRadialGradient(wx, wy, 0, wx, wy, 8);
         g.addColorStop(0, `rgba(255,248,210,${0.95 * (1 - k)})`); g.addColorStop(1, 'rgba(210,230,190,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(wx, wy, 8, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (r.kind === 'swarm') {
+      // the shoal of striped air-fish pouring out of the lamp and circling through the crowd
+      for (let i = 0; i < 12; i++) {
+        const a = i * 0.52 + k * 5, d = r.r * (0.2 + 0.8 * k) * (0.55 + (i % 4) * 0.14);
+        ctx.globalAlpha = Math.max(0, 1 - k * 0.9);
+        airFish(ctx, r.x + Math.cos(a) * d, r.y + 40 + Math.sin(a) * d * 0.62, 0.7, Math.sin(a) > 0 ? -1 : 1, k * 30 + i);
+      }
+      ctx.globalAlpha = 1;
+    } else if (r.kind === 'flock') {
+      // the sugarbird flock diving out in a widening ring, ribbon tails streaming
+      const rr = r.r * (0.25 + 0.75 * k);
+      ctx.strokeStyle = `rgba(58,34,18,${0.85 * (1 - k)})`; ctx.fillStyle = `rgba(228,211,182,${1 - k})`; ctx.lineWidth = 1;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + k * 1.5, bx = r.x + Math.cos(a) * rr, by = r.y + Math.sin(a) * rr * 0.62 - 20 * (1 - k);
+        ctx.save(); ctx.translate(bx, by); ctx.rotate(a);
+        ctx.beginPath(); ctx.moveTo(-4, 0); ctx.bezierCurveTo(-10, 3, -14, -2, -20, 4); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 2.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(4, -1); ctx.quadraticCurveTo(8, 0, 10, 2.5); ctx.stroke();
+        ctx.restore();
       }
     } else if (r.kind === 'surge') {
       // a wall of water rolling outwards

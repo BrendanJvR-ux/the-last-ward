@@ -5,7 +5,7 @@ import { BALANCE } from '../src/balance';
 import { LANES, NODE, FOUNDATION_IDS, LEVEL, nearestOnLane } from '../src/map';
 
 // Level 2: the castle courtyard, with its own four towers.
-const builds = [
+export const builds = [
   { foundation: 'f_well', type: 'gargoyle' as const },
   { foundation: 'f_armoury', type: 'banner' as const },
   { foundation: 'f_chapel', type: 'gargoyle' as const },
@@ -13,7 +13,7 @@ const builds = [
   { foundation: 'f_stair', type: 'mangonel' as const },
   { foundation: 'f_smithy', type: 'mangonel' as const },
 ];
-const traces = {
+export const traces = {
   1: ['f_herb', 'f_barracks'], 2: ['f_stable', 'f_barracks'], 3: ['f_stable', 'f_herb'],
   4: ['f_stable', 'f_herb', 'f_chapel'], 5: ['f_herb', 'f_chapel', 'f_stable'], 6: ['f_herb', 'f_chapel', 'f_stable'],
 };
@@ -24,7 +24,7 @@ describe('the castle courtyard', () => {
     expect(LEVEL).toBe('courtyard');
     expect(FOUNDATION_IDS).toHaveLength(13);
     expect(s.towers.map((t) => t.type).sort()).toEqual(['fountain', 'gargoyle', 'mangonel']);
-    expect(BALANCE.towerTypes).toEqual(['gargoyle', 'mangonel', 'fountain', 'banner']);
+    expect(BALANCE.towerTypes).toEqual(['gargoyle', 'mangonel', 'fountain', 'banner', 'quiver']);
     expect(LANES.mill.name).toBe('Gatehouse Passage');
     // every foundation keeps clear of both roads
     for (const f of FOUNDATION_IDS) for (const id of ['mill', 'king'] as const) {

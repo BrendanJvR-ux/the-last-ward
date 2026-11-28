@@ -13,7 +13,9 @@ export type KeepTowerType = 'armour' | 'books' | 'chandelier' | 'hearth';
 export type FenTowerType = 'wheel' | 'heron' | 'eeltrap' | 'lantern';
 /** The four towers of the barrows (level 5). */
 export type BarrowTowerType = 'menhir' | 'chimes' | 'beacon' | 'warden';
-export type TowerType = FieldTowerType | CourtTowerType | KeepTowerType | FenTowerType | BarrowTowerType;
+/** The later towers: a fifth to build on each of levels 2 to 5. */
+export type NewTowerType = 'quiver' | 'bastion' | 'shoal' | 'sugarbird';
+export type TowerType = FieldTowerType | CourtTowerType | KeepTowerType | FenTowerType | BarrowTowerType | NewTowerType;
 export type LevelId = 'fields' | 'courtyard' | 'keep' | 'fen' | 'barrows';
 /** `bearer` is the marked Fen Levy carrying the Cairn-Born's name-stone; it is spawned with every `cairn`. */
 /** The enemies every wave is made of. The art-style studies draw only these. */
@@ -183,6 +185,27 @@ export const BALANCE = {
       projectileSpeed: 340, splash: 40,
       pulseName: 'Back-draught', pulseText: 'The fire roars out across the nearby floor: everything on it burns for a few seconds. Burning ignores armour.',
     },
+    // ── The later towers, one more on each of levels 2 to 5 ──
+    quiver: {
+      name: 'Quiver-Tree Archery', cost: 85, damage: 14, cooldown: 1.05, range: 230,
+      projectileSpeed: 900, splash: 0,
+      pulseName: 'Volley of Thorns', pulseText: 'Every quiver empties at once: a rain of thorn arrows falls on the thickest crowd in reach.',
+    },
+    bastion: {
+      name: 'Shell Bastion', cost: 90, damage: 30, cooldown: 2.1, range: 170,
+      projectileSpeed: 520, splash: 0,
+      pulseName: 'Shell Wall', pulseText: 'The old tortoise plods onto the nearest stair and draws in its head: enemies on that way halt behind its shell, and the turret keeps shooting.',
+    },
+    shoal: {
+      name: 'Shoal Lantern', cost: 75, damage: 9, cooldown: 0.4, range: 175,
+      projectileSpeed: 640, splash: 0,
+      pulseName: 'Shoal Swarm', pulseText: 'The striped air-fish pour out of the lamp and swarm everything nearby: they nip, and the swarm slows whatever it surrounds.',
+    },
+    sugarbird: {
+      name: 'Sugarbird Spire', cost: 75, damage: 10, cooldown: 0.45, range: 185,
+      projectileSpeed: 760, splash: 0,
+      pulseName: 'Flock Dive', pulseText: 'The whole flock dives off the protea crown into the faces of everything nearby: they reel back down the road and are dazed. Giants stand firm.',
+    },
     // ── The flooded fen ──
     wheel: {
       name: 'Waterwheel', cost: 80, damage: 16, cooldown: 1.2, range: 180,
@@ -297,6 +320,23 @@ export const BALANCE = {
     stoopRadius: 260,
     stoopDamage: 32,
     stoopSplash: 42,
+    /** Quiver-Tree pulse: a rain of thorn arrows on the thickest crowd (works like a volley). */
+    thornCount: 8,
+    thornRadius: 280,
+    thornDamage: 16,
+    thornSplash: 30,
+    /** Shell Bastion pulse: the tortoise across the nearest way (works like a hedge). */
+    shellDuration: 7,
+    shellDamage: 0,
+    /** Shoal Lantern pulse: the swarm slows and nips everything nearby. */
+    swarmRadius: 175,
+    swarmSlow: 4,
+    swarmDamage: 14,
+    /** Sugarbird Spire pulse: the flock knocks enemies back and dazes them (as the Bell's toll). */
+    flockRadius: 165,
+    flockKnockback: 120,
+    flockDamage: 10,
+    flockStun: 0.9,
     /** Eel Trap pulse: eels across the nearest way (works like a hedge). */
     snareDuration: 6,
     snareDamage: 10,
@@ -486,7 +526,7 @@ const FIELDS: LevelBalance = {
 /** Level 2: the outer wall has fallen and the fight moves into the castle courtyard. */
 const COURTYARD: LevelBalance = {
   startGold: 60,
-  towerTypes: ['gargoyle', 'mangonel', 'fountain', 'banner'],
+  towerTypes: ['gargoyle', 'mangonel', 'fountain', 'banner', 'quiver'],
   startingTowers: [
     { foundation: 'f_barracks', type: 'gargoyle' },
     { foundation: 'f_herb', type: 'mangonel' },
@@ -563,7 +603,7 @@ const COURTYARD: LevelBalance = {
 /** Level 3: the fight is inside the keep, floor by floor, up to the wizard's study. */
 const KEEP: LevelBalance = {
   startGold: 70,
-  towerTypes: ['armour', 'books', 'chandelier', 'hearth'],
+  towerTypes: ['armour', 'books', 'chandelier', 'hearth', 'bastion'],
   startingTowers: [
     { foundation: 'f_armoury', type: 'armour' },
     { foundation: 'f_library', type: 'books' },
@@ -644,7 +684,7 @@ const KEEP: LevelBalance = {
 /** Level 4: the water meadows below Goosebridge in flood, the levy's own home ground. */
 const FEN: LevelBalance = {
   startGold: 75,
-  towerTypes: ['wheel', 'heron', 'eeltrap', 'lantern'],
+  towerTypes: ['wheel', 'heron', 'eeltrap', 'lantern', 'shoal'],
   startingTowers: [
     { foundation: 'f_withy', type: 'wheel' },
     { foundation: 'f_heronry', type: 'heron' },
@@ -725,7 +765,7 @@ const FEN: LevelBalance = {
 /** Level 5: the barrows on the downs, where the dogs are kennelled and the giants sleep. The last stand. */
 const BARROWS: LevelBalance = {
   startGold: 100,
-  towerTypes: ['menhir', 'chimes', 'beacon', 'warden'],
+  towerTypes: ['menhir', 'chimes', 'beacon', 'warden', 'sugarbird'],
   startingTowers: [
     { foundation: 'f_dolmen', type: 'menhir' },
     { foundation: 'f_hillfort', type: 'chimes' },

@@ -332,6 +332,14 @@ export function towerInk(ctx: C, type: TowerType, x: number, y: number, m: 'trac
   } else if (type === 'warden') {
     barrowWarden(ctx, x, y, time, R);
     mark(ctx, x, y - 124, m);
+  } else if (type === 'quiver' || type === 'bastion' || type === 'shoal' || type === 'sugarbird') {
+    ctx.save(); ctx.translate(x, y);
+    if (type === 'quiver') quiverTree(ctx, R);
+    else if (type === 'bastion') shellBastion(ctx, R, time);
+    else if (type === 'shoal') shoalLantern(ctx, R, time);
+    else sugarbirdSpire(ctx, R, time);
+    ctx.restore();
+    mark(ctx, x, y - 124, m);
   } else {
     // the eye-flower: a crooked stalk carrying a great watching eye in a crown of filaments
     ctx.lineCap = 'round';
@@ -1945,5 +1953,196 @@ function bulbMother(ctx: C, R: R, bob: number) {
     ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 0.55; leaf(); ctx.fill(); ctx.stroke();
     ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L - 1, -0.4); ctx.stroke();
     ctx.restore();
+  }
+}
+
+// ── The later towers ──────────────────────────────────────────────────────────
+
+/** A plated kokerboom trunk forking into leaf rosettes, quivers hung in its forks, a hooded watcher-eye. */
+function quiverTree(ctx: C, R: R) {
+  groundWash(ctx, 4, 2, 34, 8, 0.4);
+  const segs: Seg[] = [];
+  for (const a of [-0.2, 0.35, Math.PI + 0.2, Math.PI - 0.35]) grow(segs, R, Math.cos(a) * 8, -4, a, 14, 6, 0, 0.5);
+  segs.push({ x1: -9, y1: -3, x2: 9, y2: -3, w: 8 });
+  segs.push({ x1: 0, y1: -9, x2: -1, y2: -34, w: 22 }, { x1: -1, y1: -34, x2: 0, y2: -56, w: 15 });
+  const tips: [number, number, number][] = [];
+  const fork = (x: number, y: number, a: number, len: number, w: number, d: number) => {
+    const nx = x + Math.cos(a) * len, ny = y + Math.sin(a) * len;
+    segs.push({ x1: x, y1: y, x2: nx, y2: ny, w });
+    if (d > 0) { fork(nx, ny, a - 0.42, len * 0.78, w * 0.72, d - 1); fork(nx, ny, a + 0.42, len * 0.78, w * 0.72, d - 1); }
+    else tips.push([nx, ny, a]);
+  };
+  fork(0, -56, -Math.PI / 2 - 0.45, 18, 9, 2);
+  fork(0, -56, -Math.PI / 2 + 0.45, 18, 9, 2);
+  limbs(ctx, segs, R, true);
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.5;
+  for (let yy = -6; yy > -52; yy -= 5) for (let xx = -8; xx <= 8; xx += 5) {
+    const ox = xx + ((yy / 5) % 2 ? 2.5 : 0); if (Math.abs(ox) > 9 - (-yy) * 0.06) continue;
+    ctx.beginPath(); ctx.moveTo(ox - 2.4, yy); ctx.quadraticCurveTo(ox, yy - 2.6, ox + 2.4, yy); ctx.stroke();
+  }
+  for (const [tx, ty, a] of tips) {
+    for (let i = 0; i < 9; i++) {
+      const b = a + (i - 4) * 0.34, L = 8 + (4 - Math.abs(i - 4)) * 0.6;
+      ctx.save(); ctx.translate(tx, ty); ctx.rotate(b);
+      const leaf = () => { ctx.beginPath(); ctx.moveTo(0, -1.2); ctx.quadraticCurveTo(L * 0.6, -1.8, L, 0); ctx.quadraticCurveTo(L * 0.6, 1.8, 0, 1.2); ctx.closePath(); };
+      ctx.fillStyle = FILL; leaf(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.5; leaf(); ctx.stroke();
+      ctx.lineWidth = 0.3; ctx.beginPath(); for (let k = 2; k < L; k += 2) { ctx.moveTo(k, -1.3); ctx.lineTo(k + 0.6, -0.4); } ctx.stroke();
+      ctx.restore();
+    }
+  }
+  const quiver = (qx: number, qy: number, tilt: number) => {
+    ctx.save(); ctx.translate(qx, qy); ctx.rotate(tilt);
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(-2, -6); ctx.lineTo(0, -12); ctx.lineTo(2, -6); ctx.stroke();
+    for (let k = -2; k <= 2; k++) {
+      ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(k * 1.2, -4); ctx.lineTo(k * 1.8, -15); ctx.stroke();
+      ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(k * 1.8, -15); ctx.lineTo(k * 1.8 - 1.2, -18); ctx.lineTo(k * 1.8 + 0.4, -17); ctx.closePath(); ctx.fill();
+    }
+    const body = () => { ctx.beginPath(); ctx.moveTo(-4, -5); ctx.lineTo(4, -5); ctx.lineTo(3, 12); ctx.quadraticCurveTo(0, 14, -3, 12); ctx.closePath(); };
+    ctx.fillStyle = FILL; body(); ctx.fill(); hatch(ctx, body, [-5, -6, 10, 20], 1.2, 1.3, 0.35, INK); ctx.lineWidth = 0.9; body(); ctx.stroke();
+    ctx.fillStyle = INK; ctx.fillRect(-4, -2, 8, 1.6); ctx.fillRect(-3.6, 7, 7, 1.4);
+    ctx.restore();
+  };
+  quiver(-15, -64, -0.35); quiver(15, -62, 0.3);
+  const hood = () => { ctx.beginPath(); ctx.moveTo(-6, -30); ctx.quadraticCurveTo(-7, -44, 0, -46); ctx.quadraticCurveTo(7, -44, 6, -30); ctx.closePath(); };
+  ctx.fillStyle = INK; hood(); ctx.fill();
+  eye(ctx, 0.5, -37, 3.4, 0.35);
+  whorl(ctx, 5, -14, 3.4, R);
+}
+
+/** A twisted protea stem holding up a great woolly crown, sugarbirds perched with long ribbon tails. */
+function sugarbirdSpire(ctx: C, R: R, time: number) {
+  groundWash(ctx, 3, 2, 30, 7, 0.4);
+  const segs: Seg[] = [];
+  for (const a of [-0.15, 0.4, Math.PI + 0.15, Math.PI - 0.4]) grow(segs, R, Math.cos(a) * 6, -2, a, 12, 5, 0, 0.6);
+  for (let k = 0; k < 3; k++) {
+    let px = Math.cos(k * 2.1) * 5, py = 0;
+    for (let i = 1; i <= 8; i++) {
+      const ny = -i * 9, nx = Math.cos(k * 2.1 + i * 0.7) * (5 - i * 0.25);
+      segs.push({ x1: px, y1: py, x2: nx, y2: ny, w: 6.4 - i * 0.35 }); px = nx; py = ny;
+    }
+  }
+  limbs(ctx, segs, R, true);
+  for (const [ly, side, L] of [[-22, -1, 16], [-38, 1, 15], [-52, -1, 13]] as [number, number, number][]) {
+    ctx.save(); ctx.translate(0, ly); ctx.scale(side, 1); ctx.rotate(-0.5);
+    const leaf = () => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(L * 0.5, -5, L, -1); ctx.quadraticCurveTo(L * 0.5, 3, 0, 0); };
+    ctx.fillStyle = FILL; leaf(); ctx.fill(); hatch(ctx, leaf, [0, -5, L, 8], 0.9, 1.4, 0.35, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 0.7; leaf(); ctx.stroke();
+    ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L - 1, -1); ctx.stroke();
+    ctx.restore();
+  }
+  const cy = -78;
+  for (let i = 0; i < 15; i++) {
+    const a = -Math.PI + 0.12 + (i / 14) * (Math.PI - 0.24), L = 20 + Math.sin((i / 14) * Math.PI) * 8;
+    ctx.save(); ctx.translate(0, cy + 6); ctx.rotate(a + Math.PI / 2);
+    const br = () => { ctx.beginPath(); ctx.moveTo(-2.5, 0); ctx.quadraticCurveTo(-5.5, -L * 0.6, 0, -L); ctx.quadraticCurveTo(5.5, -L * 0.6, 2.5, 0); ctx.closePath(); };
+    ctx.fillStyle = FILL; br(); ctx.fill(); hatch(ctx, br, [-6, -L, 12, L], 0.15, 1.3, 0.35, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; br(); ctx.stroke();
+    ctx.lineWidth = 0.3; ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(0, -L + 2); ctx.stroke();
+    ctx.restore();
+  }
+  const dome = () => { ctx.beginPath(); ctx.ellipse(0, cy, 13, 10, 0, Math.PI, Math.PI * 2); ctx.quadraticCurveTo(13, cy + 6, 0, cy + 6); ctx.quadraticCurveTo(-13, cy + 6, -13, cy); };
+  ctx.fillStyle = FILL; dome(); ctx.fill();
+  ctx.save(); dome(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.4; ctx.beginPath();
+  for (let i = 0; i < 60; i++) { const a = -Math.PI + (i / 59) * Math.PI; ctx.moveTo(Math.cos(a) * 3, cy + 4 + Math.sin(a) * 2); ctx.lineTo(Math.cos(a) * 14 + (R() - 0.5) * 1.5, cy + 4 + Math.sin(a) * 12); }
+  ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1; dome(); ctx.stroke();
+  eye(ctx, 1, cy - 1, 4.2, 0.3);
+  const bird = (bx: number, by: number, dir: number, tail: number) => {
+    ctx.save(); ctx.translate(bx, by); ctx.scale(dir, 1);
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(-4, 1); ctx.bezierCurveTo(-14, 6, -22, 4 + tail, -32, 12 + tail); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-4, 2); ctx.bezierCurveTo(-13, 9, -20, 9 + tail, -28, 17 + tail); ctx.stroke();
+    const body = () => { ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 3.4, -0.35, 0, Math.PI * 2); };
+    ctx.fillStyle = FILL; body(); ctx.fill(); hatch(ctx, body, [-6, -4, 12, 8], 0.9, 1.2, 0.35, INK); ctx.lineWidth = 0.8; body(); ctx.stroke();
+    ctx.fillStyle = FILL; ctx.beginPath(); ctx.arc(5, -3.5, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(5.8, -4, 0.7, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(7.4, -3.4); ctx.quadraticCurveTo(11, -2.5, 13.5, 0.5); ctx.stroke();
+    ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(-1, 3); ctx.lineTo(-1.5, 6.5); ctx.moveTo(1.5, 3); ctx.lineTo(1.5, 6.5); ctx.stroke();
+    ctx.restore();
+  };
+  bird(-20, cy - 10, -1, Math.sin(time * 2) * 2);
+  bird(17, cy - 20, 1, Math.sin(time * 2 + 1) * 2);
+  bird(-6, -42, 1, Math.sin(time * 1.7 + 2));
+}
+
+/** An old angulate tortoise carrying a crenellated turret on its starred shell. */
+function shellBastion(ctx: C, R: R, time: number) {
+  groundWash(ctx, 4, 2, 42, 9, 0.45);
+  for (const [lx, w] of [[-26, 9], [-10, 9], [12, 9], [27, 8]] as [number, number][]) {
+    const leg = () => { ctx.beginPath(); ctx.moveTo(lx - w / 2, -14); ctx.lineTo(lx - w / 2 - 1, 0); ctx.quadraticCurveTo(lx, 2, lx + w / 2 + 1, 0); ctx.lineTo(lx + w / 2, -14); ctx.closePath(); };
+    ctx.fillStyle = FILL; leg(); ctx.fill(); hatch(ctx, leg, [lx - w, -15, w * 2, 18], 0.9, 1.4, 0.4, INK2);
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.4; for (let yy = -12; yy < 0; yy += 3) { ctx.beginPath(); ctx.arc(lx, yy, w * 0.35, 0.2, Math.PI - 0.2); ctx.stroke(); }
+    ctx.lineWidth = 1; leg(); ctx.stroke();
+    ctx.fillStyle = INK; for (let c = -1; c <= 1; c++) { ctx.beginPath(); ctx.ellipse(lx + c * 2.6, 0.6, 1, 0.7, 0, 0, Math.PI * 2); ctx.fill(); }
+  }
+  const nod = Math.sin(time * 0.9) * 1.2;
+  const head = () => { ctx.beginPath(); ctx.moveTo(30, -18); ctx.quadraticCurveTo(44, -26 + nod, 50, -18 + nod); ctx.quadraticCurveTo(52, -11 + nod, 44, -10 + nod); ctx.quadraticCurveTo(36, -9, 30, -12); ctx.closePath(); };
+  ctx.fillStyle = FILL; head(); ctx.fill(); hatch(ctx, head, [30, -27, 22, 18], -0.5, 1.5, 0.35, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 1; head(); ctx.stroke();
+  ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(43, -13 + nod); ctx.quadraticCurveTo(48, -12.5 + nod, 51, -14 + nod); ctx.stroke();
+  eye(ctx, 43, -19 + nod, 2.4, 0.4);
+  const shell = () => { ctx.beginPath(); ctx.moveTo(-36, -12); ctx.bezierCurveTo(-36, -44, 34, -44, 34, -12); ctx.closePath(); };
+  ctx.fillStyle = FILL; shell(); ctx.fill();
+  ctx.save(); shell(); ctx.clip();
+  for (const [sx, sy] of [[-22, -20], [-6, -22], [11, -21], [24, -18], [-14, -33], [3, -35], [18, -31]] as [number, number][]) {
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath();
+    for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.5; const px = sx + Math.cos(a) * 9, py = sy + Math.sin(a) * 6.5; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+    ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(sx, sy, 2.6, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 0.9; ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.moveTo(sx + Math.cos(a) * 2.6, sy + Math.sin(a) * 1.9); ctx.lineTo(sx + Math.cos(a) * 7.6, sy + Math.sin(a) * 5.4); } ctx.stroke();
+  }
+  ctx.restore();
+  hatch(ctx, shell, [-36, -44, 70, 32], 1.0, 2.2, 0.3, INK2, R);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.4; shell(); ctx.stroke();
+  ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(-37, -12); ctx.lineTo(35, -12); ctx.moveTo(-37, -9); ctx.lineTo(35, -9); for (let i = -34; i < 34; i += 6) { ctx.moveTo(i, -12); ctx.lineTo(i, -9); } ctx.stroke();
+  const tw = 13, tb = -38, tt = -78;
+  const tower = () => { ctx.beginPath(); ctx.moveTo(-tw, tb); ctx.lineTo(-tw + 2, tt); ctx.lineTo(tw - 2, tt); ctx.lineTo(tw, tb); ctx.closePath(); };
+  ctx.fillStyle = FILL; tower(); ctx.fill();
+  ctx.save(); tower(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.45;
+  for (let yy = tb; yy > tt; yy -= 4.5) { ctx.beginPath(); ctx.moveTo(-tw, yy); ctx.lineTo(tw, yy); ctx.stroke(); const off = ((tb - yy) / 4.5) % 2 ? 3 : 0; for (let xx = -tw + off; xx < tw; xx += 6) { ctx.beginPath(); ctx.moveTo(xx, yy); ctx.lineTo(xx, yy - 4.5); ctx.stroke(); } }
+  ctx.fillStyle = INK2; ctx.fillRect(4, tt, tw, tb - tt);
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.2; tower(); ctx.stroke();
+  ctx.fillStyle = FILL; for (let k = -2; k <= 2; k++) { const bx = k * 5.4 - 2; ctx.fillRect(bx, tt - 5, 4, 5); ctx.strokeRect(bx, tt - 5, 4, 5); }
+  ctx.fillStyle = INK; ctx.fillRect(-1, tt + 12, 2.2, 10); ctx.fillRect(-3, tt + 16, 6.2, 2);
+  ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, tt - 5); ctx.lineTo(0, tt - 22); ctx.stroke();
+  ctx.fillStyle = '#a3201f'; ctx.beginPath(); ctx.moveTo(0, tt - 22); ctx.quadraticCurveTo(7, tt - 21 + Math.sin(time * 3) * 1.5, 13, tt - 18 + Math.sin(time * 3 + 1)); ctx.quadraticCurveTo(7, tt - 17, 0, tt - 15); ctx.closePath(); ctx.fill();
+}
+
+/** A reed-bound lighthouse on piled stones, its lamp circled by a shoal of striped air-fish. */
+function shoalLantern(ctx: C, R: R, time: number) {
+  groundWash(ctx, 3, 2, 32, 8, 0.42);
+  for (let i = 0; i < 7; i++) {
+    const sx = -18 + i * 6 + (R() - 0.5) * 2, sy = -4 - (i % 2) * 3, r = 6 + R() * 1.5, rot = R() * 0.5;
+    const st = () => { ctx.beginPath(); ctx.ellipse(sx, sy, r, r * 0.65, rot, 0, Math.PI * 2); };
+    ctx.fillStyle = '#d8c7a8'; st(); ctx.fill(); hatch(ctx, st, [sx - r, sy - r, r * 2, r * 2], 0.8, 1.7, 0.4); ctx.strokeStyle = INK; ctx.lineWidth = 0.9; st(); ctx.stroke();
+  }
+  const body = () => { ctx.beginPath(); ctx.moveTo(-13, -8); ctx.lineTo(-7, -76); ctx.lineTo(7, -76); ctx.lineTo(13, -8); ctx.closePath(); };
+  ctx.fillStyle = FILL; body(); ctx.fill();
+  ctx.save(); body(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.5;
+  for (let k = -13; k <= 13; k += 2) { ctx.beginPath(); ctx.moveTo(k, -8); ctx.lineTo(k * 0.54, -76); ctx.stroke(); }
+  ctx.fillStyle = INK2; ctx.beginPath(); ctx.moveTo(4, -8); ctx.lineTo(13, -8); ctx.lineTo(7, -76); ctx.lineTo(2.5, -76); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.2; body(); ctx.stroke();
+  for (const yy of [-20, -40, -60]) {
+    const hw = 13 - ((-8 - yy) / 68) * 6;
+    ctx.fillStyle = FILL; ctx.beginPath(); ctx.ellipse(0, yy, hw + 1, 2.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 0.7; ctx.stroke();
+    ctx.lineWidth = 0.35; ctx.beginPath(); for (let k = -hw; k <= hw; k += 1.4) { ctx.moveTo(k, yy - 2); ctx.lineTo(k + 0.9, yy + 2); } ctx.stroke();
+  }
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(-4, -8); ctx.lineTo(-4, -15); ctx.arc(0, -15, 4, Math.PI, 0); ctx.lineTo(4, -8); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, -50, 4.2, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+  eye(ctx, 0.3, -50, 2.4, 0.3);
+  ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(0, -77, 13, 3.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 0.6; ctx.beginPath(); for (let k = -12; k <= 12; k += 3) { ctx.moveTo(k, -77); ctx.lineTo(k, -81); } ctx.moveTo(-12, -81); ctx.lineTo(12, -81); ctx.stroke();
+  const g = ctx.createRadialGradient(0, -96, 2, 0, -96, 46);
+  g.addColorStop(0, `rgba(250,214,130,${0.65 + 0.1 * Math.sin(time * 5)})`); g.addColorStop(1, 'rgba(240,190,100,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, -96, 46, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1;
+  ctx.beginPath(); for (const k of [-9, -3, 3, 9]) { ctx.moveTo(k, -81); ctx.quadraticCurveTo(k * 1.1, -96, k * 0.3, -110); } ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, -96, 10, 2.2, 0, 0, Math.PI * 2); ctx.stroke();
+  const cap = () => { ctx.beginPath(); ctx.moveTo(-12, -108); ctx.quadraticCurveTo(0, -126, 12, -108); ctx.closePath(); };
+  ctx.fillStyle = FILL; cap(); ctx.fill(); hatch(ctx, cap, [-12, -126, 24, 18], 0.5, 1.4, 0.4); ctx.lineWidth = 1.1; cap(); ctx.stroke();
+  inkFlame(ctx, 0, -88, 12, 0.1 + Math.sin(time * 6) * 0.1);
+  for (let i = 0; i < 5; i++) {
+    const a = time * 0.6 + (i / 5) * Math.PI * 2;
+    airFish(ctx, Math.cos(a) * 30, -96 + Math.sin(a) * 12, 0.55, Math.sin(a) > 0 ? -1 : 1, time * 4 + i);
   }
 }

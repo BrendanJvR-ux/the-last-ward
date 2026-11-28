@@ -96,6 +96,10 @@ function botPulse(s: GameState) {
     if (t.type === 'chimes') fire = near(P.dirgeRadius).length >= 5;
     if (t.type === 'beacon') fire = near(P.blazeRadius).length >= 5;
     if (t.type === 'warden') fire = near(P.rallyRadius).length >= 8;
+    if (t.type === 'quiver') fire = near(P.thornRadius).length >= 7;
+    if (t.type === 'bastion') fire = near(170).length >= 5;
+    if (t.type === 'shoal') fire = near(P.swarmRadius).length >= 5;
+    if (t.type === 'sugarbird') fire = near(P.flockRadius).length >= 5;
     if (fire) pulseTower(s, t.id);
   }
 }
