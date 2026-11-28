@@ -6,15 +6,17 @@ import { LANES, NODE, FOUNDATION_IDS, LEVEL, nearestOnLane } from '../src/map';
 
 // Level 5: the barrows, the last stand, with its own four towers.
 export const barrowBuilds = [
-  { foundation: 'f_gallows', type: 'menhir' as const },
-  { foundation: 'f_owlstone', type: 'chimes' as const },
-  { foundation: 'f_kingstone', type: 'menhir' as const },
-  { foundation: 'f_cromlech', type: 'beacon' as const },
-  { foundation: 'f_chalk', type: 'warden' as const },
   { foundation: 'f_ring', type: 'menhir' as const },
-  { foundation: 'f_yew', type: 'beacon' as const },
-  { foundation: 'f_tumulus', type: 'menhir' as const },
-]
+  { foundation: 'f_cairnhill', type: 'beacon' as const },
+  { foundation: 'f_kingstone', type: 'warden' as const },
+  { foundation: 'f_chalk', type: 'beacon' as const },
+  { foundation: 'f_cromlech', type: 'chimes' as const },
+  { foundation: 'f_gallows', type: 'chimes' as const },
+  { foundation: 'f_dyke', type: 'warden' as const },
+  { foundation: 'f_tumulus', type: 'chimes' as const },
+  { foundation: 'f_yew', type: 'warden' as const },
+  { foundation: 'f_owlstone', type: 'warden' as const },
+];
 export const barrowTraces = {
   1: ['f_dolmen', 'f_hillfort'], 2: ['f_hillfort', 'f_dolmen'], 3: ['f_dolmen', 'f_hillfort'],
   4: ['f_dolmen', 'f_hillfort', 'f_longbarrow'], 5: ['f_dolmen', 'f_hillfort', 'f_longbarrow'], 6: ['f_dolmen', 'f_hillfort', 'f_longbarrow'],
