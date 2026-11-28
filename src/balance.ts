@@ -317,6 +317,27 @@ export const BALANCE = {
     kneelSeconds: 7,
   },
 
+  /**
+   * The spellbook: after wave 2 the player writes one rule into it for the rest of the run.
+   * Patience: holding the shared pulse grows its effect, up to a cap, over `rampSeconds` of the wave.
+   *   `cap` is the extra share of each family's key quantity at full charge (hedge time, fire reach, ...).
+   *   An early pulse is never weaker than without the rule, so stopping a dangerous enemy early stays good.
+   * Echo: shared pulses land weaker (`first`), and `delay` seconds after one lands the next traced tower
+   *   fires a weaker pulse of its own (`second`) without spending a charge.
+   */
+  spellbook: {
+    patience: {
+      rampSeconds: 18,
+      cap: { block: 0.6, road: 0.35, pool: 0.35, stun: 0.25, slow: 0.25, vuln: 0.25, knock: 0.3, volley: 0.4, rally: 0.5 } as Record<string, number>,
+    },
+    echo: { first: 0.8, second: 0.6, delay: 1.5 },
+    /** Casebook feats: a Patience pulse at this charge or more catching this many; an echo striking this many the first pulse caught. */
+    feats: { patientCharge: 0.8, patientCount: 8, echoCount: 3 },
+  },
+
+  /** The guided first wave of Gate Defence: how slow the battle runs while the first pulse is offered, and for how long at most (real seconds). */
+  guide: { slow: 0.25, maxSeconds: 9, rangeAhead: 230 },
+
   /** The flooded fen: one road floods each wave (the Eel Dyke on odd waves, the Reed Causeway on even). */
   fen: {
     /** The flooded stretch, as fractions of the road's length to the junction. */

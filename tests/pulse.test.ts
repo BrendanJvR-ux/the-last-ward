@@ -61,7 +61,11 @@ describe('pulse preview and results', () => {
     foe(s, 'king', 1, 950); // far away, so the wave keeps going
     pulseTower(s, ember);
     for (let i = 0; i < 60 && !s.pulseResults.length; i++) step(s, 1 / 30);
-    expect(s.pulseResults[0].text).toBe('No enemies in range');
+    expect(s.pulseResults[0].text).toBe('The road is burning'); // it may still catch someone
+    // when the fire dies down it says it missed, and whether it was early or late
+    for (let i = 0; i < 30 * 8 && !s.pulseResults.some((r) => r.miss); i++) step(s, 1 / 30);
+    const miss = s.pulseResults.find((r) => r.miss)!;
+    expect(miss.text).toBe('Missed: too early');
   });
 
   it('automatic attacks carry on after the shared pulse is spent', () => {

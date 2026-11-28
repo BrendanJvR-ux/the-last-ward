@@ -445,3 +445,39 @@ body[data-menu] #app { filter: saturate(0.85); }
 
 /* double speed: the button is lit while it is on */
 #btnSpeed.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+/* ── The Last Ward: guided first wave, lessons, forecast, spellbook, results ── */
+.notice.guide { background: #f6ecd2; border: 2px solid var(--gold); box-shadow: 0 0 0 3px rgba(195, 150, 52, 0.18); }
+.notice.guide .kicker { margin: 0 0 2px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--oxblood); }
+.notice.guide p { margin: 0 0 6px; }
+.notice.guide.offer { border-color: #1a2238; box-shadow: 0 0 0 3px rgba(26, 34, 56, 0.15); animation: fadeIn 0.4s ease; }
+.notice.guide .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.notice.lesson { background: #efe6d0; border: 1.5px dashed var(--ink); }
+.notice.lesson.gilt { border-color: var(--gold); background: #f4ead0; }
+.notice.lesson p { margin: 0; }
+button.quiet { background: transparent; box-shadow: none; border-style: dashed; font-size: 13px; min-height: 30px; padding: 0 10px; }
+.spell-note { margin: 0; font-size: 13px; line-height: 1.35; padding: 6px 9px; border-left: 3px solid #1a2238; background: rgba(26, 34, 56, 0.06); border-radius: 0 6px 6px 0; }
+.pulses .results { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pulses .results li { font-style: italic; font-weight: 600; font-size: 14px; padding: 5px 8px; border: 1.5px solid var(--ink); border-radius: 5px; background: #f6f0e2; }
+.pulses .results li.miss { border-color: #7a1e1e; color: #6e1418; background: #f6e6dc; }
+.pulses .results li small { display: block; font-weight: 400; font-size: 12px; color: var(--ink-soft); }
+.ribbon .forecast { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ribbon .forecast li { display: block; background: none; padding: 0; }
+.ribbon .forecast li.dot { display: none; }
+.ribbon .forecast button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 2px 8px 2px 3px; text-align: left; font-size: 13px; background: rgba(243, 229, 197, 0.95); color: var(--ink); border: 1px solid rgba(235, 203, 108, 0.7); box-shadow: none; }
+.ribbon .forecast button[aria-pressed="true"], .ribbon .forecast button:hover, .ribbon .forecast button:focus-visible { border-color: #8c1f1f; box-shadow: inset 3px 0 0 #8c1f1f; }
+.ribbon .forecast i { color: #8c1f1f; font-weight: 600; }
+.ribbon .forecast .eico canvas { width: 26px !important; height: 26px !important; }
+.ribbon.folded .forecast { display: none; }
+.spellbook .scroll { width: min(760px, 100%); }
+.spellbook .spells { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+.spellbook .spell { border: 1.5px solid rgba(58, 34, 18, 0.55); border-radius: 6px; padding: 10px 12px; background: rgba(255, 250, 238, 0.55); display: flex; flex-direction: column; gap: 4px; }
+.spellbook .spell h3 { margin: 0; font-style: italic; font-size: 22px; }
+.spellbook .spell p { margin: 0; font-size: 14px; line-height: 1.35; }
+.spellbook .spell .pic svg { width: 100%; height: 70px; }
+.spellbook .spell button { margin-top: auto; }
+.spellbook .spell .feat { color: var(--oxblood); }
+@media (max-width: 640px) { .spellbook .spells { grid-template-columns: 1fr; } }
+.feats-h { margin: 18px 0 8px; font-style: italic; text-align: center; }
+.fico svg { width: 56px; height: 56px; display: block; }
+.menu .kicker.campaign { margin: 0; letter-spacing: 0.14em; text-transform: uppercase; font-size: 12px; color: var(--oxblood); }

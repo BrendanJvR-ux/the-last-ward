@@ -191,7 +191,7 @@ export function buildStatic(scale = 2): HTMLCanvasElement {
   label(ctx, 'Goosebridge Castle', CASTLE.x - 6, CASTLE.y + 196, 15);
   label(ctx, 'the Inkwell', INKWELL.x, INKWELL.y + 54, 14);
 
-  finishSheet(ctx, R, 'Defence of Goosebridge Castle', 'drawn in pen and ink');
+  finishSheet(ctx, R, 'Gate Defence', 'The Siege of Goosebridge · Level 1');
   return cv;
 }
 
@@ -841,7 +841,7 @@ function buildCourtyard(scale: number): HTMLCanvasElement {
   label(ctx, 'the East Gate', 1462, 594, 15);
   label(ctx, 'the Inkwell', INKWELL.x, INKWELL.y + 54, 14);
 
-  finishSheet(ctx, R, 'The Castle Courtyard', 'Defence of Goosebridge Castle · Level 2');
+  finishSheet(ctx, R, 'The Castle Courtyard', 'The Siege of Goosebridge · Level 2');
   return cv;
 }
 
@@ -1328,7 +1328,7 @@ function buildKeep(scale: number): HTMLCanvasElement {
   label(ctx, 'the Study', 1310, TOP - 150, 15);
   label(ctx, 'Cellars', 760, 980, 13);
 
-  finishSheet(ctx, R, 'The Keep', 'Defence of Goosebridge Castle · Level 3', 70);
+  finishSheet(ctx, R, 'The Keep', 'The Siege of Goosebridge · Level 3', 70);
   return cv;
 }
 
@@ -1724,7 +1724,7 @@ function buildFen(scale: number): HTMLCanvasElement {
   label(ctx, 'the Weir House', GATE.x + 76, GATE.y - 196, 15);
   label(ctx, 'the Inkwell', INKWELL.x, INKWELL.y + 54, 14);
 
-  finishSheet(ctx, R, 'The Flooded Fen', 'Defence of Goosebridge Castle · Level 4', 40);
+  finishSheet(ctx, R, 'The Flooded Fen', 'The Siege of Goosebridge · Level 4', 40);
   return cv;
 }
 
@@ -1864,6 +1864,6 @@ function buildBarrows(scale: number): HTMLCanvasElement {
   label(ctx, 'the Ward Ring', GATE.x + 80, GATE.y - 74, 15);
   label(ctx, 'the Inkwell', INKWELL.x, INKWELL.y + 54, 14);
 
-  finishSheet(ctx, R, 'The Barrows', 'Defence of Goosebridge Castle · Level 5', plate[1], plate[0]);
+  finishSheet(ctx, R, 'The Barrows', 'The Siege of Goosebridge · Level 5', plate[1], plate[0]);
   return cv;
 }

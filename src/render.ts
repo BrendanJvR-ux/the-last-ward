@@ -1,12 +1,12 @@
 // Live drawing on top of the ink sheet.
 import { BALANCE, phaseRule } from './balance';
-import { MAP_W, MAP_H, LANES, BRIDGE, INKWELL, NODE, FOUNDATION_IDS, RIVER, LEVEL, routePolyline, pointAt, type Vec } from './map';
-import { type GameState, type Tower, type Flood, towerRange, enemyPos, posOf, towerAt, towerById, flightPoint, isRare, pulsePreview, type PulsePreview } from './game';
-import type { LevelId } from './balance';
+import { MAP_W, MAP_H, LANES, LANE_IDS, BRIDGE, INKWELL, NODE, FOUNDATION_IDS, RIVER, LEVEL, routePolyline, pointAt, type Vec } from './map';
+import { type GameState, type Tower, type Flood, towerRange, patienceCharge, enemyPos, posOf, towerAt, towerById, flightPoint, isRare, pulsePreview, type PulsePreview } from './game';
+import type { LevelId, LaneId } from './balance';
 import { owl } from './rewards';
 import { buildStatic, stroke, roundRect, drawGoose, SERIF, WINDMILL } from './paint';
 import { P, drawTowerIcon, drawEnemy, drawNameStone, litGrad, softShadow, ENEMY_SCALE, TOWER_SCALE } from './sprites';
-import { inkFoundation, inkFlame, windmillSails, wizard, grow, limbs, hatch, seed, PAPER, type Seg } from './ink';
+import { inkFoundation, inkFlame, windmillSails, wizard, grow, limbs, hatch, seed, figureFill, PAPER, type Seg } from './ink';
 
 export { towerIconCanvas, enemyIconCanvas } from './sprites';
 
@@ -33,9 +33,15 @@ export interface ViewState {
   pulsePreview?: string | null;
   /** First-time help: ring the towers still to be traced. */
   coachTrace?: boolean;
+  /** The wave forecast: the road whose entrance is highlighted (hover, focus or tap on the bookmark). */
+  forecastLane?: LaneId | null;
+  /** Guided first wave: rings to draw attention, and short notes pinned to the map. */
+  spots?: { x: number; y: number; r: number }[];
+  callouts?: { x: number; y: number; text: string; note?: string }[];
 }
 
-const INK = '#1e1008';
+/** Blue-black iron-gall ink: kept for the player's magic (threads, pulses, ink drops). */
+const INK = '#1a2238';
 /** Thread ink for this frame: black, or crimson with the reward. */
 let threadInk = INK;
 let showOwl = false;
@@ -57,8 +63,17 @@ export function levelThumbnail(w: number): HTMLCanvasElement {
 }
 
 /** Iron-gall ink: tapering, wobbly, soaked into the paint, with a wet sheen while fresh. */
-function inkThread(ctx: CanvasRenderingContext2D, path: Vec[], time: number, alpha = 1, mode: 'wet' | 'dry' | 'fading' = 'wet') {
+function inkThread(ctx: CanvasRenderingContext2D, path: Vec[], time: number, alpha = 1, mode: 'wet' | 'dry' | 'fading' | 'idle' = 'wet') {
   if (path.length < 2) return;
+  if (mode === 'idle') {
+    // a prepared thread at rest: present, but quieter than the roads and the creatures
+    ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(26,34,56,0.18)'; ctx.lineWidth = 9; stroke(ctx, path);
+    ctx.strokeStyle = threadInk; ctx.globalAlpha = alpha * 0.72; ctx.lineWidth = 3.2; stroke(ctx, path);
+    ctx.globalAlpha = alpha * 0.5; ctx.strokeStyle = 'rgba(210,222,255,0.7)'; ctx.lineWidth = 1; ctx.setLineDash([2, 34]); ctx.lineDashOffset = -time * 22; stroke(ctx, path); ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -174,6 +189,12 @@ function drawTowerState(ctx: CanvasRenderingContext2D, s: GameState, t: Tower, t
       ctx.fillStyle = INK;
       ctx.beginPath(); ctx.moveTo(0, -13); ctx.quadraticCurveTo(9, 0, 7, 5); ctx.arc(0, 4, 7.2, 0.15, Math.PI - 0.15); ctx.quadraticCurveTo(-9, 0, 0, -13); ctx.closePath(); ctx.fill();
       ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(250,235,205,0.85)'; ctx.beginPath(); ctx.ellipse(-2.5, 2, 1.8, 3, 0.4, 0, Math.PI * 2); ctx.fill();
+      if (s.spell === 'patience' && ready) {
+        // Patience: a ring fills round the drop as the held pulse grows; full, it glows gold
+        const c = patienceCharge(s);
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(42,26,14,0.25)'; ctx.beginPath(); ctx.arc(0, 1, 15, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = c >= 1 ? P.gold : threadInk; ctx.beginPath(); ctx.arc(0, 1, 15, -Math.PI / 2, -Math.PI / 2 + c * Math.PI * 2); ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -198,10 +219,13 @@ function drawTowerState(ctx: CanvasRenderingContext2D, s: GameState, t: Tower, t
 }
 
 /** A thorny hedge of tangled ink limbs across the road. */
-function drawHedge(ctx: CanvasRenderingContext2D, h: GameState['hedges'][number], time: number) {
+function drawHedge(ctx: CanvasRenderingContext2D, h: GameState['hedges'][number], time: number, press = 0) {
   const life = Math.min(1, h.t / 0.35, (h.dur - h.t) / 0.5);
   ctx.save(); ctx.translate(h.at.x, h.at.y); ctx.rotate(h.angle + Math.PI / 2);
-  ctx.scale(1, Math.max(0.05, life));
+  // it grows up from the road, then leans and shivers as the crowd presses on it
+  const bend = Math.min(1, press / 6);
+  ctx.transform(1, 0, -0.32 * bend - Math.sin(time * 11) * 0.05 * bend, 1, 0, 0);
+  ctx.scale(1, Math.max(0.05, life) * (1 - 0.12 * bend));
   softShadow(ctx, 4, 4, 36, 12, 0.6);
   const R = seed(h.at.x, h.at.y, 9);
   if (h.kind === 'eels') {
@@ -452,7 +476,7 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
   for (const t of s.towers) if (t.bound) goldRoute(ctx, t.foundation, false, time);
   if (v.bindPreview && !towerAt(s, v.bindPreview)?.bound) goldRoute(ctx, v.bindPreview, true, time);
   for (const f of s.fading) inkThread(ctx, f.path, time, 1 - f.t / f.dur, 'fading');
-  for (const t of s.towers) if (t.traced) inkThread(ctx, routePolyline(t.foundation), time, 1, t.committed ? 'dry' : 'wet');
+  for (const t of s.towers) if (t.traced) inkThread(ctx, routePolyline(t.foundation), time, 1, t.committed ? (s.flights.some((f) => f.towerId === t.id) ? 'wet' : 'dry') : 'idle');
   if (v.gesture.active && v.gesture.path.length > 1) {
     inkThread(ctx, v.gesture.path, time, v.gesture.slipping > 0 ? 0.45 : 1, 'wet');
     const end = v.gesture.path[v.gesture.path.length - 1];
@@ -508,7 +532,17 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
             ctx.beginPath(); ctx.ellipse(q.x, q.y - 4, 12 + i * 3, 5 + i, p.angle, 0, Math.PI * 2); ctx.fill();
           }
         }
-        drawEnemy(ctx, e.type, p.x, p.y, dir, e.bob, e.hit, k, { kneel: e.mode === 'kneel' });
+        const jolt = e.jolt ?? 0;
+        if (!isRare(e.type)) figureFill(FIGURE_FILL[e.type] ?? null);
+        drawEnemy(ctx, e.type, p.x, p.y - jolt * 18, dir, e.bob, e.hit, k, { kneel: e.mode === 'kneel' });
+        figureFill(null);
+        if (!isRare(e.type)) crimsonAccent(ctx, e.type, p.x, p.y - jolt * 18, dir, k, e.bob, time);
+        if (jolt > 0) {
+          // caught by a pulse: a jolt and a burst of ink round the figure
+          ctx.save(); ctx.globalAlpha = Math.min(1, jolt * 3); ctx.strokeStyle = '#7a1e1e'; ctx.lineWidth = 2;
+          for (let i = 0; i < 6; i++) { const a = i * 1.05 + e.id; ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * 14, p.y - 26 + Math.sin(a) * 14); ctx.lineTo(p.x + Math.cos(a) * 22, p.y - 26 + Math.sin(a) * 22); ctx.stroke(); }
+          ctx.restore();
+        }
         if ((e.petrifyT ?? 0) > 0) {
           // turned to stone: a grey wash and a few cracks over the figure
           const hgt = e.type === 'cairn' ? 100 : e.type === 'hound' ? 40 : 52, wid = e.type === 'cairn' ? 70 : 20;
@@ -552,7 +586,6 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
       },
     });
   }
-  for (const h of s.hedges) sprites.push({ y: h.at.y + 1, draw: () => drawHedge(ctx, h, time) });
   for (const f of s.fallen) sprites.push({ y: f.y - 1, draw: () => drawFallen(ctx, f, time) });
   sprites.push({ y: WINDMILL.y, draw: () => drawSails(ctx, time) });
   const wz = wizardAt();
@@ -560,6 +593,8 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
   if (showOwl) sprites.push({ y: INKWELL.y + 26, draw: () => owl(ctx, INKWELL.x - 40, INKWELL.y + 26, time) });
   sprites.sort((a, b) => a.y - b.y);
   for (const sp of sprites) sp.draw();
+  // hedges stand in front of everything: the road beside a tower is often hidden behind it
+  for (const h of s.hedges) drawHedge(ctx, h, time, pressOn(s, h));
 
   for (const p of s.projectiles) {
     const a = Math.atan2(p.ty - p.sy, p.tx - p.sx);
@@ -785,23 +820,37 @@ export function render(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState
   for (const f of s.flights) {
     const p = flightPoint(f);
     const gold = !!s.towers.find((x) => x.id === f.towerId)?.bound;
-    const back = flightPoint({ ...f, s: Math.max(0, f.s - 40) });
-    ctx.save();
-    ctx.strokeStyle = gold ? P.gold : threadInk; ctx.lineCap = 'round'; ctx.lineWidth = 9;
-    ctx.beginPath(); ctx.moveTo(back.x, back.y); ctx.lineTo(p.x, p.y); ctx.stroke();
-    ctx.shadowColor = gold ? 'rgba(240,210,122,1)' : 'rgba(120,140,230,0.9)'; ctx.shadowBlur = 16;
-    ctx.fillStyle = gold ? P.goldLight : threadInk;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(230,236,255,0.8)';
-    ctx.beginPath(); ctx.arc(p.x - 3, p.y - 3, 3, 0, Math.PI * 2); ctx.fill();
+    const echo = f.power.mode === 'echo2';
+    const col = gold ? P.gold : threadInk;
+    ctx.save(); ctx.lineCap = 'round';
+    // a bright tail of wet ink behind the travelling pulse
+    for (let i = 0; i < 14; i++) {
+      const a0 = flightPoint({ ...f, s: Math.max(0, f.s - (i + 1) * 14) }), a1 = flightPoint({ ...f, s: Math.max(0, f.s - i * 14) });
+      ctx.strokeStyle = col; ctx.globalAlpha = (1 - i / 14) * (echo ? 0.6 : 0.95); ctx.lineWidth = (echo ? 9 : 13) * (1 - i / 18);
+      ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = gold ? 'rgba(240,210,122,1)' : 'rgba(120,150,255,0.95)'; ctx.shadowBlur = 26;
+    ctx.fillStyle = gold ? P.goldLight : col;
+    const r = echo ? 10 : 15 + Math.sin(time * 18) * 1.5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(232,238,255,0.92)';
+    ctx.beginPath(); ctx.arc(p.x - r * 0.3, p.y - r * 0.3, r * 0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(232,238,255,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 + Math.sin(time * 9) * 2, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
 
+  drawGroupHeads(ctx, s, time);
+  drawArrivals(ctx, s, v, time);
+  drawEchoWaits(ctx, s, time);
+  drawLiveCounts(ctx, s);
   drawAmbience(ctx, time);
+  if (v.spots) drawSpots(ctx, v.spots, time);
   if (v.pulsePreview) { const pv = pulsePreview(s, v.pulsePreview); if (pv) drawPulsePreview(ctx, s, pv, time); }
   drawSharedSpend(ctx, s);
   drawPulseResults(ctx, s);
   drawHoundWarnings(ctx, s, time);
+  if (v.callouts) for (const c of v.callouts) inkChip(ctx, c.x, c.y, c.text, c.note, 1, c.x > MAP_W * 0.6 ? -1 : 1, 17, 330);
   if (LEVEL === 'fields') drawGoose(ctx, BRIDGE.x + 26, BRIDGE.y - 40, 0.8, 1);
 }
 
@@ -839,7 +888,7 @@ export function renderVictory(ctx: CanvasRenderingContext2D, s: GameState, time:
 const PV_INK = 'rgba(58,34,18,0.78)';
 
 /** A paper label in ink, with an optional second line, placed beside a point and kept on the sheet. */
-function inkChip(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, note: string | undefined, alpha: number, side: 1 | -1, size = 15, maxW = 330) {
+function inkChip(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, note: string | undefined, alpha: number, side: 1 | -1, size = 15, maxW = 330, dashed = false) {
   ctx.save(); ctx.globalAlpha = alpha;
   ctx.font = `italic 600 ${size}px ${SERIF}`;
   const lines = wrap(ctx, text, maxW);
@@ -854,7 +903,7 @@ function inkChip(ctx: CanvasRenderingContext2D, x: number, y: number, text: stri
   bx = Math.max(24, Math.min(MAP_W - w - 40, bx));
   const by = Math.max(24, Math.min(MAP_H - h - 24, y - h / 2));
   ctx.fillStyle = 'rgba(239,233,218,0.95)'; roundRect(ctx, bx, by, w + 16, h, 4); ctx.fill();
-  ctx.strokeStyle = PV_INK; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.strokeStyle = PV_INK; ctx.lineWidth = dashed ? 1.6 : 1.2; if (dashed) ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
   ctx.textAlign = 'left'; ctx.fillStyle = '#2a1a0e';
   ctx.font = `italic 600 ${size}px ${SERIF}`;
   lines.forEach((l, i) => ctx.fillText(l, bx + 8, by + 5 + (i + 1) * (size + 3) - 4));
@@ -926,10 +975,24 @@ function drawPulsePreview(ctx: CanvasRenderingContext2D, s: GameState, pv: Pulse
   ctx.restore();
   for (const id of pv.now) outlineEnemy(ctx, s, id, false);
   for (const id of pv.later) outlineEnemy(ctx, s, id, true);
-  const legend = pv.later.length ? 'solid ring: affected now · dashed: by the time it takes effect' : pv.type === 'banner' ? 'gold ring: towers it would quicken' : 'preview only: nothing is spent until you click or tap';
+  if (pv.echoTo) {
+    // Echo: number the firing order, and draw the answer's path
+    const o = towerById(s, pv.echoTo);
+    if (o) {
+      const q = posOf(o);
+      ctx.save(); ctx.strokeStyle = threadInk; ctx.lineWidth = 2.2; ctx.setLineDash([6, 6]); ctx.lineDashOffset = -time * 24;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - 70); ctx.quadraticCurveTo((p.x + q.x) / 2, Math.min(p.y, q.y) - 200, q.x, q.y - 70); ctx.stroke(); ctx.setLineDash([]);
+      for (const [x, y, n] of [[p.x, p.y - 150, '1'], [q.x, q.y - 150, '2']] as [number, number, string][]) {
+        ctx.fillStyle = 'rgba(246,240,226,0.97)'; ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = threadInk; ctx.lineWidth = 2.4; ctx.stroke();
+        ctx.fillStyle = threadInk; ctx.font = `700 17px ${SERIF}`; ctx.textAlign = 'center'; ctx.fillText(n, x, y + 6);
+      }
+      ctx.restore();
+    }
+  }
+  const legend = [pv.spell, pv.later.length ? 'solid ring: caught now · dashed: by the time it lands' : pv.type === 'banner' ? 'gold ring: towers it would quicken' : 'an estimate: nothing is spent until you fire'].filter(Boolean).join(' · ');
   // the label sits below the tower, clear of the hedge spot, the road and the tower itself
   const side: 1 | -1 = p.x > MAP_W * 0.62 ? -1 : 1;
-  inkChip(ctx, p.x + side * 36, p.y + 62, pv.summary, legend, 1, side, 14, 300);
+  inkChip(ctx, p.x + side * 36, p.y + 62, `Preview \u00b7 ${pv.summary}`, legend, 1, side, 16, 320, true);
 }
 
 function drawPulseResults(ctx: CanvasRenderingContext2D, s: GameState) {
@@ -937,11 +1000,179 @@ function drawPulseResults(ctx: CanvasRenderingContext2D, s: GameState) {
   for (const r of s.pulseResults) {
     const t = towerById(s, r.towerId); if (!t) continue;
     const p = posOf(t);
-    const k = stacked.get(r.towerId) ?? 0; stacked.set(r.towerId, k + 1);
-    const a = Math.min(1, r.t / 0.2, (r.dur - r.t) / 0.5);
-    const side: 1 | -1 = p.x > MAP_W * 0.62 ? -1 : 1;
-    inkChip(ctx, p.x + side * 52, p.y - 130 - r.t * 6 + k * 44, r.text, r.note, Math.max(0, a), side, 16, 280);
+    const key = r.at ? `${Math.round(r.at.x / 60)},${Math.round(r.at.y / 60)}` : r.towerId;
+    const k = stacked.get(key) ?? 0; stacked.set(key, k + 1);
+    const a = Math.max(0, Math.min(1, r.t / 0.2, (r.dur - r.t) / 0.5));
+    const mark = r.miss ? '\u2717 ' : '\u2713 ';
+    if (r.at) {
+      // the outcome, written where it happened
+      if (r.miss) { ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = '#7a1e1e'; ctx.lineWidth = 2.4; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.arc(r.at.x, r.at.y - 10, 34, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+      const side: 1 | -1 = r.at.x > MAP_W * 0.62 ? -1 : 1;
+      resultChip(ctx, r.at.x + side * 30, r.at.y - 74 - r.t * 4 + k * 52, mark + r.text, r.note, a, side, !!r.miss);
+    } else {
+      const side: 1 | -1 = p.x > MAP_W * 0.62 ? -1 : 1;
+      resultChip(ctx, p.x + side * 52, p.y - 130 - r.t * 6 + k * 52, mark + r.text, r.note, a, side, !!r.miss);
+    }
   }
+}
+
+/** An outcome chip: solid ink on parchment with a tick (or a crimson cross for a miss). Previews are dashed instead. */
+function resultChip(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, note: string | undefined, alpha: number, side: 1 | -1, miss: boolean) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  const size = 18, maxW = 300;
+  ctx.font = `italic 700 ${size}px ${SERIF}`;
+  const lines = wrap(ctx, text, maxW);
+  ctx.font = `italic ${size - 4}px ${SERIF}`;
+  const notes = note ? wrap(ctx, note, maxW) : [];
+  ctx.font = `italic 700 ${size}px ${SERIF}`;
+  let w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  ctx.font = `italic ${size - 4}px ${SERIF}`;
+  for (const n of notes) w = Math.max(w, ctx.measureText(n).width);
+  const h = lines.length * (size + 3) + notes.length * (size - 1) + 12;
+  let bx = side > 0 ? x : x - w - 18;
+  bx = Math.max(24, Math.min(MAP_W - w - 42, bx));
+  const by = Math.max(24, Math.min(MAP_H - h - 24, y - h / 2));
+  ctx.fillStyle = miss ? 'rgba(246,230,220,0.97)' : 'rgba(246,240,226,0.97)'; roundRect(ctx, bx, by, w + 18, h, 4); ctx.fill();
+  ctx.strokeStyle = miss ? '#7a1e1e' : '#2a1a0e'; ctx.lineWidth = 2.2; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.fillStyle = miss ? '#6e1418' : '#2a1a0e';
+  ctx.font = `italic 700 ${size}px ${SERIF}`;
+  lines.forEach((l, i) => ctx.fillText(l, bx + 9, by + 6 + (i + 1) * (size + 3) - 4));
+  ctx.font = `italic ${size - 4}px ${SERIF}`; ctx.fillStyle = 'rgba(42,26,14,0.82)';
+  notes.forEach((l, i) => ctx.fillText(l, bx + 9, by + 6 + lines.length * (size + 3) + (i + 1) * (size - 1) - 3));
+  ctx.restore();
+}
+
+/** How many enemies are pressed up against a hedge right now (it bends with them). */
+function pressOn(s: GameState, h: GameState['hedges'][number]): number {
+  let n = 0;
+  for (const e of s.enemies) if (e.hp > 0 && h.stops.some((st) => st.lane === e.lane && e.s <= st.s && e.s > st.s - 70)) n++;
+  return n;
+}
+
+/** While a lasting pulse works, its running count sits on the spot: "4 held", "3 hit". */
+function drawLiveCounts(ctx: CanvasRenderingContext2D, s: GameState) {
+  const tag = (x: number, y: number, text: string, alpha: number) => {
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.font = `italic 700 20px ${SERIF}`; const w = ctx.measureText(text).width;
+    ctx.fillStyle = 'rgba(246,240,226,0.95)'; roundRect(ctx, x - w / 2 - 9, y - 22, w + 18, 30, 15); ctx.fill();
+    ctx.strokeStyle = '#2a1a0e'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = '#2a1a0e'; ctx.textAlign = 'center'; ctx.fillText(text, x, y);
+    ctx.restore();
+  };
+  for (const h of s.hedges) { const a = Math.min(1, h.t / 0.4, (h.dur - h.t) / 0.4); tag(h.at.x, h.at.y - 56, h.held.length ? `${h.held.length} held` : 'waiting\u2026', a); }
+  for (const f of s.fires) { const m = f.pts[Math.floor(f.pts.length / 2)]; if (m) tag(m.x, m.y - 48, `${f.hit.length} hit`, Math.min(1, f.t / 0.3, (f.dur - f.t) / 0.4)); }
+  for (const pl of s.pools) { const m = pl.pts[Math.floor(pl.pts.length / 2)]; if (m) tag(m.x, m.y - 48, `${pl.hit.length} slowed`, Math.min(1, pl.t / 0.3, (pl.dur - pl.t) / 0.4)); }
+}
+
+/** Echo: the answering tower counts down its wait. */
+function drawEchoWaits(ctx: CanvasRenderingContext2D, s: GameState, time: number) {
+  for (const e of s.echoes) {
+    const t = towerById(s, e.towerId); if (!t) continue;
+    const p = posOf(t), k = e.t / e.dur;
+    ctx.save(); ctx.strokeStyle = threadInk; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(p.x, p.y - 60, 46, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]); ctx.lineDashOffset = -time * 20; ctx.beginPath(); ctx.arc(p.x, p.y - 60, 46, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+    inkChip(ctx, p.x + 52, p.y - 120, `Echo in ${Math.max(0, e.dur - e.t).toFixed(1)} s`, undefined, 1, p.x > MAP_W * 0.62 ? -1 : 1, 15, 200);
+  }
+}
+
+/** The entrance of a road, just inside the edge of the sheet, and which way the road runs from it. */
+function entrance(lane: LaneId): { x: number; y: number; angle: number } {
+  const L = LANES[lane];
+  for (let x = 0; x < L.length; x += 10) {
+    const q = pointAt(L, x);
+    if (q.x > 46 && q.x < MAP_W - 46 && q.y > 46 && q.y < MAP_H - 46) return pointAt(L, x + 40);
+  }
+  return pointAt(L, 0);
+}
+/** A run of chevrons pointing along the road: one for marching infantry, two for running hounds, a heavy bar for a giant. */
+function chevrons(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, kind: 'levy' | 'hound' | 'cairn', scale: number, alpha: number, crimson = true) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(scale, scale); ctx.globalAlpha = alpha;
+  const n = kind === 'hound' ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const ox = i * 13;
+    const ch = () => { ctx.beginPath(); ctx.moveTo(ox - 6, -11); ctx.lineTo(ox + 6, 0); ctx.lineTo(ox - 6, 11); ctx.lineTo(ox - 1, 0); ctx.closePath(); };
+    ctx.fillStyle = crimson ? '#8c1f1f' : '#2a1a0e'; ch(); ctx.fill();
+    ctx.strokeStyle = '#2a1a0e'; ctx.lineWidth = 1.6; ch(); ctx.stroke();
+  }
+  if (kind === 'cairn') { ctx.fillStyle = '#2a1a0e'; ctx.fillRect(-16, -11, 5, 22); }
+  ctx.restore();
+}
+
+/** Each group on the road carries a chevron just ahead of its front rank, so its direction and gait read at a glance. */
+function drawGroupHeads(ctx: CanvasRenderingContext2D, s: GameState, time: number) {
+  if (s.phase !== 'combat') return;
+  for (const lane of LANE_IDS) {
+    const list = s.enemies.filter((e) => e.lane === lane && e.hp > 0 && e.s > 0 && !isRare(e.type)).sort((a, b) => b.s - a.s);
+    let i = 0;
+    while (i < list.length) {
+      const head = list[i];
+      const group = [head];
+      let j = i + 1;
+      while (j < list.length && group[group.length - 1].s - list[j].s < 120) group.push(list[j++]);
+      i = j;
+      const hounds = group.filter((e) => e.type === 'hound').length, giants = group.some((e) => e.type === 'cairn');
+      const kind = giants ? 'cairn' : hounds * 2 >= group.length ? 'hound' : 'levy';
+      const q = pointAt(LANES[lane], Math.min(LANES[lane].length - 10, head.s + (kind === 'cairn' ? 70 : 38)));
+      chevrons(ctx, q.x, q.y - 4, q.angle, kind, kind === 'hound' ? 0.9 + 0.08 * Math.sin(time * 14) : 0.9, 0.9);
+    }
+  }
+}
+
+/** A group has just come onto the map: chevrons march in at its road's entrance, with the road's name. Also the forecast's highlight. */
+function drawArrivals(ctx: CanvasRenderingContext2D, s: GameState, v: ViewState, time: number) {
+  const show = (lane: LaneId, kind: 'levy' | 'hound' | 'cairn', alpha: number, label: string) => {
+    const e = entrance(lane);
+    for (let i = 0; i < 3; i++) {
+      const u = (time * 1.4 + i / 3) % 1;
+      const x = e.x + Math.cos(e.angle) * (u * 70 - 20), y = e.y + Math.sin(e.angle) * (u * 70 - 20);
+      chevrons(ctx, x, y, e.angle, kind, 1.5, alpha * Math.sin(u * Math.PI));
+    }
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = '#8c1f1f'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.lineDashOffset = -time * 30;
+    ctx.beginPath(); ctx.arc(e.x, e.y, 46, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    inkChip(ctx, e.x + 50, e.y - 50, label, undefined, alpha, e.x > MAP_W * 0.6 ? -1 : 1, 16, 260);
+  };
+  for (const a of s.arrivals) {
+    const alpha = Math.max(0, Math.min(1, a.t / 0.3, (a.dur - a.t) / 0.6));
+    const kind = a.type === 'hound' ? 'hound' : a.type === 'cairn' ? 'cairn' : 'levy';
+    show(a.lane, kind, alpha, `${kind === 'hound' ? 'Hounds' : kind === 'cairn' ? 'A giant' : 'Infantry'} on the ${LANES[a.lane].name}`);
+  }
+  if (v.forecastLane) show(v.forecastLane, 'levy', 0.85 + 0.15 * Math.sin(time * 4), `The ${LANES[v.forecastLane].name} comes in here`);
+}
+
+/** Guided first wave: gently pulsing rings round what to look at. */
+function drawSpots(ctx: CanvasRenderingContext2D, spots: { x: number; y: number; r: number }[], time: number) {
+  for (const sp of spots) {
+    const k = 0.5 + 0.5 * Math.sin(time * 4);
+    ctx.save(); ctx.strokeStyle = `rgba(195,150,52,${0.55 + 0.4 * k})`; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(sp.x, sp.y, sp.r + k * 6, (sp.r + k * 6) * 0.62, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(42,26,14,0.6)'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 5]); ctx.lineDashOffset = -time * 16;
+    ctx.beginPath(); ctx.ellipse(sp.x, sp.y, sp.r + 12, (sp.r + 12) * 0.62, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** The darker wash inside each kind of enemy, so they stand off the paper and the trees. */
+const FIGURE_FILL: Partial<Record<string, string>> = { levy: '#8a7056', bearer: '#a08a6e', hound: '#6e5640', cairn: '#a29178' };
+
+/** One small crimson touch per creature: a ribbon on the levy, a collar and tongue on the dogs, a glowing scar on the giant. */
+function crimsonAccent(ctx: CanvasRenderingContext2D, type: string, x: number, y: number, dir: number, k: number, bob: number, time: number) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(dir * k, k);
+  ctx.strokeStyle = '#a3201f'; ctx.fillStyle = '#a3201f'; ctx.lineCap = 'round';
+  if (type === 'levy') {
+    ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-2, -17); ctx.lineTo(4, -15); ctx.stroke();
+    ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-2, -17); ctx.quadraticCurveTo(-7, -15 + Math.sin(bob * 2) * 2, -10, -12); ctx.stroke();
+  } else if (type === 'hound') {
+    ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(11.5, -22); ctx.lineTo(14.5, -15.5); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(24.5, -18.6 + Math.sin(bob * 2) * 0.6, 1.6, 2.2, 0.4, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'cairn') {
+    ctx.globalAlpha = 0.75 + 0.25 * Math.sin(time * 3); ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(-8, -62); ctx.lineTo(-2, -52); ctx.lineTo(4, -60); ctx.stroke();
+  } else if (type === 'bearer') {
+    ctx.beginPath(); ctx.arc(10, -18, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
 }
 
 /** The shared charge was spent: a fading thread runs from the pulsed tower to each other prepared tower, now dry. */

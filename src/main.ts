@@ -1,16 +1,17 @@
 import './style.css';
-import { BALANCE, TOTAL_WAVES, LEVEL_BALANCE, phaseRule, type TowerType, type EnemyType, type LevelId, type RareType } from './balance';
+import { BALANCE, TOTAL_WAVES, LEVEL_BALANCE, phaseRule, type TowerType, type EnemyType, type LevelId, type RareType, type LaneId } from './balance';
 import {
   type GameState, type Tower, newGame, step, rule, traceTower, untraceTower, undoTrace, clearTraces, canStartWave, startWave,
   pulseTower, pulseCheck, enemyPos, effectiveArmour, buildTower, buildCheck, placeGrant, bindTower, bindCheck, towerAt, towerById, emptyFoundations,
-  towerDamage, fireRate, towerRange, toast, traceCheck, setLevel, RARE_TYPES,
+  towerDamage, fireRate, towerRange, toast, traceCheck, setLevel, RARE_TYPES, pulsePreview, type SpellId,
 } from './game';
+import { forecast } from './forecast';
 import {
-  MAP_W, MAP_H, NODE, FOUNDATION_IDS, INKWELL, snapToNetwork,
+  MAP_W, MAP_H, NODE, FOUNDATION_IDS, INKWELL, snapToNetwork, nearestOnLane,
   routeToEdgePoint, dist, type Vec,
 } from './map';
 import { render, renderVictory, towerIconCanvas, enemyIconCanvas, levelThumbnail, type ViewState } from './render';
-import { entry, record, recordedCount, resetCasebook } from './casebook';
+import { entry, record, recordedCount, resetCasebook, FEATS, feat, recordFeat, resetFeats } from './casebook';
 import { LANES } from './map';
 import { REWARDS, EARN, seals, sealsEarned, owns, isActive, redeem, toggle, activePerks, award, awardWin, rewardIcon, resetRewards, type RewardId } from './rewards';
 
@@ -349,7 +350,7 @@ function handleAction(e: Event) {
     case 'bindAsk': bindConfirm = id; view.bindPreview = towerById(s, id)?.foundation ?? null; closePopover(); margin.querySelector('.bind')?.scrollIntoView({ block: 'nearest' }); break;
     case 'bindCancel': bindConfirm = null; view.bindPreview = null; break;
     case 'bindDo': if (bindConfirm && bindTower(s, bindConfirm)) { bindConfirm = null; view.bindPreview = null; } break;
-    case 'start': if (startWave(s)) { closePopover(); bindConfirm = null; view.bindPreview = null; } break;
+    case 'start': { markLessons(); if (startWave(s)) { closePopover(); bindConfirm = null; view.bindPreview = null; view.forecastLane = null; } break; }
     case 'restart': restart(); break;
     case 'resume': s.paused = false; break;
     case 'play': startLevel(el.dataset.level as LevelId); break;
@@ -371,6 +372,10 @@ function handleAction(e: Event) {
     }
     case 'toggleReward': toggle(id as RewardId); applyLooks(); renderMenu(); (menuEl.querySelector(`[data-id="${id}"]`) as HTMLButtonElement | null)?.focus({ preventScroll: true }); return;
     case 'ribbon': ribbonFolded = !ribbonFolded; break;
+    case 'forecast': { const l = el.dataset.lane as LaneId; view.forecastLane = view.forecastLane === l ? null : l; ribbonSig = ''; break; }
+    case 'guideSkip': endGuide(); break;
+    case 'guideWait': guide = 'waited'; guideSlowUntil = 0; if (previewSource === 'guide') previewFrom(null, null); break;
+    case 'replayGuide': try { localStorage.removeItem(GUIDE_KEY); localStorage.removeItem(TUTORIAL_KEY); localStorage.removeItem(LESSONS_KEY); } catch { /* ignore */ } closeTutorial(); try { localStorage.removeItem(TUTORIAL_KEY); } catch { /* ignore */ } startLevel('fields'); return;
   }
   lastSig = '';
 }
@@ -420,8 +425,8 @@ margin.addEventListener('focusin', (e) => {
 margin.addEventListener('focusout', () => { if (!bindConfirm) view.bindPreview = null; if (previewSource === 'margin') previewFrom(null, null); });
 
 /** Who is asking for a pulse preview: a Pulse control in the margin, or the pointer over a tower on the map. */
-let previewSource: 'margin' | 'canvas' | 'touch' | null = null;
-function previewFrom(src: 'margin' | 'canvas' | 'touch' | null, towerId: string | null) {
+let previewSource: 'margin' | 'canvas' | 'touch' | 'guide' | null = null;
+function previewFrom(src: 'margin' | 'canvas' | 'touch' | 'guide' | null, towerId: string | null) {
   previewSource = towerId ? src : null;
   view.pulsePreview = towerId;
 }
@@ -460,6 +465,7 @@ function restart() {
   closePopover();
   lastSig = '';
   toast(s, 'A fresh page. The siege begins again.', 'info');
+  beginGuide();
 }
 
 window.addEventListener('keydown', (e) => {
@@ -473,7 +479,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'p' || e.key === 'P' || (e.key === ' ' && tag !== 'BUTTON')) { e.preventDefault(); togglePause(); return; }
   if ((e.key === 'u' || e.key === 'U') && s.phase === 'prep') { undoTrace(s); return; }
   if (e.key === 'f' || e.key === 'F') { toggleSpeed(); return; }
-  if (e.key === 'Enter' && tag !== 'BUTTON' && s.phase === 'prep') { startWave(s); return; }
+  if (e.key === 'Enter' && tag !== 'BUTTON' && s.phase === 'prep') { markLessons(); startWave(s); return; }
   if (s.phase === 'combat' && /^[1-9]$/.test(e.key)) {
     const prepared = pulseable();
     const t = prepared[Number(e.key) - 1];
@@ -488,6 +494,7 @@ function signature(): string {
   return JSON.stringify([
     s.phase, s.paused, s.wave, s.phase === 'prep' ? s.gold : 0, s.leaves, s.pendingGrant, s.pulsesLeft, s.traces,
     s.towers.map((t) => [t.id, t.type, t.traced, t.committed, t.bound]), bindConfirm, grantType, s.resetBanner > 0,
+    guide, s.spell, s.pulsesLeft <= 0 ? s.pulseResults.slice(-2).map((r) => r.text + (r.note ?? '')) : 0,
   ]);
 }
 
@@ -497,9 +504,20 @@ function renderRibbon() {
   ribbon.hidden = false;
   ribbon.classList.toggle('folded', ribbonFolded);
   ribbon.innerHTML = `<div class="ribbon-body"><button class="fold" data-act="ribbon" aria-expanded="${!ribbonFolded}" title="${ribbonFolded ? 'Show the wave preview' : 'Fold the bookmark away'}">${ribbonFolded ? '\u25be' : '\u25b4'}</button><p class="kicker">Wave ${s.wave} of ${TOTAL_WAVES}</p><h3>${esc(def.title)}</h3>
-    <p class="lesson">${esc(def.lesson)}</p></div>`;
+    <p class="lesson">${esc(def.lesson)}</p>${s.phase === 'prep' ? forecastHtml(def) : ''}</div>`;
   hydrateIcons(ribbon);
 }
+
+/** The bookmark's forecast: who comes in, on which road, in what order; hover, focus or tap one to see its entrance. */
+function forecastHtml(def: (typeof BALANCE.waves)[number]): string {
+  const items = forecast(def, (l) => LANES[l].name);
+  const word = { first: 'first', with: 'alongside', then: 'next', later: 'later' } as const;
+  return `<ul class="forecast" aria-label="Wave forecast">${items.map((i) => `<li><button data-act="forecast" data-lane="${i.lane}" aria-pressed="${view.forecastLane === i.lane}" title="Show where the ${esc(i.road)} comes in"><span class="eico" data-enemy="${i.type === 'cairn' ? 'cairn' : i.type}"></span><span>${esc(i.road)} ${esc(i.kind)} <i>${word[i.when]}</i></span></button></li>`).join('<li class="dot" aria-hidden="true">\u00b7</li>')}</ul>`;
+}
+ribbon.addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest('[data-act=forecast]') as HTMLElement | null; if (b && (e as PointerEvent).pointerType === 'mouse') view.forecastLane = b.dataset.lane as LaneId; });
+ribbon.addEventListener('pointerout', (e) => { if ((e.target as HTMLElement).closest('[data-act=forecast]') && (e as PointerEvent).pointerType === 'mouse') view.forecastLane = null; });
+ribbon.addEventListener('focusin', (e) => { const b = (e.target as HTMLElement).closest('[data-act=forecast]') as HTMLElement | null; if (b) view.forecastLane = b.dataset.lane as LaneId; });
+ribbon.addEventListener('focusout', () => { view.forecastLane = null; });
 
 function towerRow(t: GameState['towers'][number], mode: 'prep' | 'combat'): string {
   const badges = `${t.bound ? '<span class="badge gilt">bound · free pulse</span>' : ''}${t.royal ? '<span class="badge royal">royal</span>' : ''}`;
@@ -538,6 +556,165 @@ function sharedNote(): string {
 
 /** First-time help: Level 1, wave 1, before it starts. */
 const onboarding = () => s.level === 'fields' && s.wave === 1;
+
+// ── The guided first wave ───────────────────────────────────────────────────
+// A short, skippable lesson played on the battlefield the first time someone plays Gate Defence:
+// trace the Bramble, choose a second tower, start, and then, as the first group nears the hedge,
+// the battle slows and the Bramble's preview opens so the player can fire now, wait, or keep the pulse.
+const GUIDE_KEY = 'goosebridge.guided';
+const LESSONS_KEY = 'goosebridge.lessons';
+type GuideStep = 'off' | 'traceBramble' | 'traceSecond' | 'start' | 'watch' | 'offer' | 'waited' | 'fired';
+let guide: GuideStep = 'off';
+/** Real time (ms) at which the slow offer ends by itself. */
+let guideSlowUntil = 0;
+const flag = (k: string) => { try { return localStorage.getItem(k) === '1'; } catch { return false; } };
+const setFlag = (k: string) => { try { localStorage.setItem(k, '1'); } catch { /* private mode */ } };
+function lessons(): Record<string, boolean> { try { return JSON.parse(localStorage.getItem(LESSONS_KEY) || '{}'); } catch { return {}; } }
+function learn(k: string) { const l = lessons(); if (l[k]) return; l[k] = true; try { localStorage.setItem(LESSONS_KEY, JSON.stringify(l)); } catch { /* ignore */ } }
+/** Returning players (who finished or skipped the guide, or read the old guide) go straight into play. */
+function guideWanted() { return s.level === 'fields' && s.wave === 1 && !flag(GUIDE_KEY) && !flag(TUTORIAL_KEY); }
+function beginGuide() { guide = guideWanted() ? 'traceBramble' : 'off'; guideSlowUntil = 0; }
+function endGuide() { if (guide !== 'off') setFlag(GUIDE_KEY); guide = 'off'; guideSlowUntil = 0; if (previewSource === 'guide') previewFrom(null, null); }
+const bramble = () => s.towers.find((t) => t.type === 'bramble');
+/** How hard the battle is slowed right now (1 = normal). */
+function guideSlow(now: number) { return guide === 'offer' && now < guideSlowUntil ? BALANCE.guide.slow : 1; }
+
+/** Move the guide on from what the player has done. */
+function updateGuide(now: number) {
+  if (guide === 'off') { view.spots = undefined; view.callouts = undefined; return; }
+  const b = bramble();
+  if (s.level !== 'fields' || s.wave > 1 || !b) { endGuide(); return; }
+  if (guide === 'traceBramble' && s.traces.length >= 1) guide = 'traceSecond';
+  if (guide === 'traceSecond' && s.traces.length >= 2) guide = 'start';
+  if (guide === 'start' && s.phase === 'combat') guide = 'watch';
+  if (s.phase === 'combat' && (guide === 'watch' || guide === 'offer' || guide === 'waited') && s.towers.some((t) => t.committed)) {
+    guide = 'fired'; guideSlowUntil = 0; if (previewSource === 'guide') previewFrom(null, null);
+  }
+  if (guide === 'watch' && b.traced && !b.committed && s.pulsesLeft > 0) {
+    // the first group nears the place the hedge would grow
+    const pv = pulsePreview(s, b.id);
+    const lead = s.enemies.filter((e) => e.lane === 'mill' && e.hp > 0).reduce((m, e) => Math.max(m, e.s), -1);
+    const stop = pv?.hedge ? nearestStop(pv.hedge.at) : Infinity;
+    if (lead > 0 && stop - lead < BALANCE.guide.rangeAhead) { guide = 'offer'; guideSlowUntil = now + BALANCE.guide.maxSeconds * 1000; previewFrom('guide', b.id); }
+  }
+  if (guide === 'offer' && now >= guideSlowUntil) { guide = 'waited'; if (previewSource === 'guide') previewFrom(null, null); }
+  // what to point at on the map
+  const inkSpot = { x: INKWELL.x, y: INKWELL.y - 4, r: 62 };
+  const towerSpot = (t: Tower) => ({ x: NODE[t.foundation].x, y: NODE[t.foundation].y - 50, r: 70 });
+  view.spots = undefined; view.callouts = undefined;
+  if (guide === 'traceBramble') {
+    view.spots = [inkSpot, towerSpot(b)];
+    view.callouts = [{ x: INKWELL.x - 60, y: INKWELL.y - 120, text: 'Press the inkwell and drag along the leyline to the Bramble Tower', note: 'or press its Trace button in the margin' }];
+  } else if (guide === 'traceSecond') {
+    view.spots = s.towers.filter((t) => !t.traced && !t.bound).map(towerSpot);
+    view.callouts = [{ x: NODE.f_junction.x + 40, y: NODE.f_junction.y + 90, text: 'Now choose a second tower', note: 'the Ember Kiln at the crossroads covers both roads; the Bell Spire guards the Mill Road' }];
+  } else if (guide === 'offer') {
+    const pv = pulsePreview(s, b.id);
+    if (pv?.hedge) view.callouts = [{ x: pv.hedge.at.x + 60, y: pv.hedge.at.y - 140, text: `Fire now and the hedge holds about ${pv.now.length}`, note: `wait and more walk into it${pv.later.length ? ` (${pv.later.length} still coming)` : ''} · or keep the pulse for the Ember at the crossroads` }];
+  }
+}
+/** Where on the Mill Road the Bramble's hedge would stand. */
+function nearestStop(at: Vec): number { return nearestOnLane(LANES.mill, at).s; }
+
+/** The guide's card at the top of the margin. */
+function guideCard(): string {
+  const skip = '<button data-act="guideSkip" class="quiet">Skip the guide</button>';
+  const b = bramble();
+  switch (guide) {
+    case 'traceBramble': return `<div class="notice guide"><p class="kicker">A first wave, guided</p><p><b>Trace the Bramble Tower.</b> Press the inkwell beside the castle and drag along the dotted leyline to the Bramble, or press its <b>Trace</b> button below.</p>${skip}</div>`;
+    case 'traceSecond': return `<div class="notice guide"><p><b>Now choose your second tower.</b> Read the bookmark's forecast: it says where the enemies come in and in what order. You will get <b>one shared pulse</b> for the two.</p>${skip}</div>`;
+    case 'start': return `<div class="notice guide"><p><b>Start the wave when you are ready.</b> Every tower attacks on its own; your one pulse is the choice.</p>${skip}</div>`;
+    case 'watch': return `<div class="notice guide"><p><b>Watch the Mill Road.</b> When the first file nears the Bramble, the battle will slow so you can decide.</p>${skip}</div>`;
+    case 'offer': return `<div class="notice guide offer"><p><b>Fire the hedge now, wait, or keep the pulse?</b> The preview on the map shows what would happen if the ink landed now. Firing early holds the front of the file; waiting lets more walk into it; the Ember can catch them later at the crossroads.</p>
+      <div class="row">${b && !b.committed ? `<button data-act="pulse" data-id="${b.id}" class="pulse">Fire the Bramble now</button>` : ''}<button data-act="guideWait">Wait and watch</button></div></div>`;
+    case 'waited': return `<div class="notice guide"><p><b>You are keeping the pulse.</b> Fire it whenever you choose: the Bramble's hedge for the next file, or the Ember at the crossroads once they reach it. Hover a tower to see its preview first.</p><button data-act="guideSkip" class="quiet">Close the guide</button></div>`;
+    case 'fired': return `<div class="notice guide"><p><b>Watch the result where it lands.</b> When the effect ends, its note says how many it caught, and whether firing earlier or later would have caught more.</p><button data-act="guideSkip" class="quiet">Close the guide</button></div>`;
+    default: return '';
+  }
+}
+
+/** Lessons met in play, once each, on Gate Defence: building, binding, and the special enemies just before they come. */
+function lessonCards(): string {
+  if (s.level !== 'fields' || (guide !== 'off' && guide !== 'fired' && guide !== 'waited')) return '';
+  const l = lessons(); let h = '';
+  const groups = BALANCE.waves[s.wave - 1]?.groups ?? [];
+  const cheapest = Math.min(...BALANCE.towerTypes.map((t) => BALANCE.towers[t].cost));
+  if (s.phase === 'prep') {
+    if (!l.build && s.wave > 1 && s.gold >= cheapest && emptyFoundations(s).length) h += `<div class="notice lesson"><p><b>You can build.</b> With ${s.gold} gold you can raise a new tower: click an empty stone ring on the map (or pick one under Build). New towers attack at once, and can be traced from now on.</p></div>`;
+    if (!l.bind && s.leaves >= BALANCE.bindCost) h += `<div class="notice lesson gilt"><p><b>Three Gilded Leaves.</b> Bind a tower in gold and it fires its own free pulse every wave, without a thread or a shared charge. Choose it under <b>Bind a tower</b>.</p></div>`;
+    if (!l.hound && groups.some((g) => g.type === 'hound')) h += `<div class="notice lesson"><p><b>War dogs this wave.</b> They run fast in packs and come over the bridge. A horn-mark at the bridge warns you just before; a fire or a toll on their road catches a whole pack.</p></div>`;
+    if (!l.cairn && groups.some((g) => g.type === 'cairn')) h += `<div class="notice lesson"><p><b>The Stone-Bearer comes this wave.</b> It carries a giant's name-stone. Where the bearer falls, the giant kneels and blocks the road for a while, then marches on: choose where it falls.</p></div>`;
+  }
+  return h;
+}
+/** Once a lesson has been seen through a wave, it is not shown again. */
+function markLessons() {
+  if (s.level !== 'fields') return;
+  const groups = BALANCE.waves[s.wave - 1]?.groups ?? [];
+  const cheapest = Math.min(...BALANCE.towerTypes.map((t) => BALANCE.towers[t].cost));
+  if (s.wave > 1 && s.gold >= cheapest) learn('build');
+  if (s.leaves >= BALANCE.bindCost) learn('bind');
+  if (groups.some((g) => g.type === 'hound')) learn('hound');
+  if (groups.some((g) => g.type === 'cairn')) learn('cairn');
+}
+
+// ── The spellbook ───────────────────────────────────────────────────────────
+/** Small ink pictures for the feats in the casebook. */
+const FEAT_PICS: Record<string, string> = {
+  patientInk: `<svg viewBox="0 0 64 64"><circle cx="32" cy="30" r="20" fill="none" stroke="#c39634" stroke-width="4"/><path d="M32 12 Q42 26 40 34 A8 8 0 0 1 24 34 Q22 26 32 12Z" fill="#1a2238"/><g stroke="#3a2212" stroke-width="2"><path d="M8 58 v-8 M14 58 v-12 M20 58 v-9 M44 58 v-11 M50 58 v-8 M56 58 v-12"/></g></svg>`,
+  echoSnare: `<svg viewBox="0 0 64 64"><g fill="none" stroke="#1a2238" stroke-width="2.5"><circle cx="20" cy="32" r="8"/><circle cx="20" cy="32" r="14" stroke-dasharray="4 4"/><circle cx="44" cy="32" r="8"/><circle cx="44" cy="32" r="14" stroke-dasharray="4 4"/></g><path d="M8 50 H56" stroke="#3a2212" stroke-width="3"/><g stroke="#a3201f" stroke-width="2"><path d="M28 46 l4 -6 l4 6"/></g></svg>`,
+};
+const SPELLS: Record<SpellId, { name: string; line: string; detail: string; picture: string }> = {
+  patience: {
+    name: 'Patience',
+    line: 'Hold the shared pulse and it grows stronger, up to a cap: a longer hedge, a wider fire.',
+    detail: `A ring fills round the ink drop over ${BALANCE.spellbook.patience.rampSeconds} s of the wave; the preview shows the growing effect. Firing early is never weaker than now, so stopping a dangerous enemy early is still right.`,
+    picture: `<svg viewBox="0 0 160 70" aria-hidden="true"><path d="M10 50 H150" stroke="#3a2212" stroke-width="10" stroke-linecap="round" opacity=".18"/><g stroke="#3a2212" stroke-width="2" fill="none"><path d="M40 52 v-14 M46 52 v-10 M52 52 v-16"/><path d="M88 52 v-18 M94 52 v-24 M100 52 v-20 M106 52 v-26 M112 52 v-18 M118 52 v-22"/></g><circle cx="30" cy="20" r="9" fill="none" stroke="#1a2238" stroke-width="3" stroke-dasharray="14 60"/><circle cx="104" cy="14" r="9" fill="none" stroke="#c39634" stroke-width="3"/><text x="18" y="66" font-size="10" font-style="italic" fill="#3a2212">early</text><text x="96" y="66" font-size="10" font-style="italic" fill="#3a2212">held</text></svg>`,
+  },
+  echo: {
+    name: 'Echo',
+    line: 'Your pulse lands weaker, and a moment later your next traced tower answers with a weaker pulse of its own.',
+    detail: `The answer comes ${BALANCE.spellbook.echo.delay} s after the first pulse lands, from the tower you traced next (counting on round from the one you fire), and costs no charge. Fire the Bramble first to pin a file for the Ember, or the Ember first so the hedge holds the burning. Gilded pulses never echo.`,
+    picture: `<svg viewBox="0 0 160 70" aria-hidden="true"><g stroke="#3a2212" stroke-width="2" fill="#e4d3b6"><rect x="16" y="22" width="18" height="30" rx="3"/><rect x="122" y="22" width="18" height="30" rx="3"/></g><path d="M34 30 Q80 -6 122 30" fill="none" stroke="#1a2238" stroke-width="2.4" stroke-dasharray="6 5"/><g font-size="14" font-weight="700" fill="#1a2238"><circle cx="25" cy="12" r="9" fill="#f6f0e2" stroke="#1a2238" stroke-width="2"/><text x="21" y="17">1</text><circle cx="131" cy="12" r="9" fill="#f6f0e2" stroke="#1a2238" stroke-width="2"/><text x="127" y="17">2</text></g><text x="62" y="66" font-size="10" font-style="italic" fill="#3a2212">${BALANCE.spellbook.echo.delay} s later</text></svg>`,
+  },
+};
+const spellEl = $('spellbook');
+function renderSpellbook() {
+  const want = s.phase === 'prep' && s.wave === 3 && !s.spell && !menuOpen && tutorialEl.hidden;
+  if (!want) { if (!spellEl.hidden) spellEl.hidden = true; return; }
+  if (!spellEl.hidden) return;
+  spellEl.innerHTML = `<div class="scroll"><p class="kicker">Two waves held</p><h2 id="spell-title">Write a rule into the spellbook</h2>
+    <p class="tut-lede">Choose one. It lasts for the rest of this run, and each has a feat to earn in the casebook.</p>
+    <div class="spells">${(Object.keys(SPELLS) as SpellId[]).map((id) => {
+      const sp = SPELLS[id], f = FEATS.find((x) => x.spell === id)!;
+      return `<article class="spell"><div class="pic">${sp.picture}</div><h3>${sp.name}</h3><p><b>${sp.line}</b></p><p class="sub">${sp.detail}</p><p class="sub feat">Feat: <i>${f.name}</i>${feat(f.id) ? ' (earned)' : ''}</p><button data-act="spell" data-spell="${id}" class="primary">Write ${sp.name}</button></article>`;
+    }).join('')}</div></div>`;
+  spellEl.hidden = false;
+  (spellEl.querySelector('button') as HTMLButtonElement | null)?.focus({ preventScroll: true });
+}
+spellEl.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('[data-act=spell]') as HTMLElement | null;
+  if (!b) return;
+  s.spell = b.dataset.spell as SpellId;
+  spellEl.hidden = true;
+  toast(s, `${SPELLS[s.spell].name} is written into the spellbook for the rest of this run.`, 'gold');
+  lastSig = '';
+});
+/** The rule in force, as a line in the margin. */
+function spellNote(): string {
+  if (!s.spell) return '';
+  const sp = SPELLS[s.spell];
+  return `<p class="spell-note"><b>Spellbook · ${sp.name}:</b> ${sp.line}</p>`;
+}
+
+/** Feats earned in play go into the casebook, with a line to say so. */
+function noteFeats() {
+  while (s.featLog.length) {
+    const id = s.featLog.shift()!;
+    const f = FEATS.find((x) => x.id === id)!;
+    if (recordFeat(id, s.level, s.wave)) toast(s, `A feat for the casebook: ${f.name}!`, 'gold');
+  }
+}
 /** Build and Bind are folded away during the first preparation; the player may open them. */
 let foldOpen = { build: false, bind: false };
 let foldWave = -1;
@@ -565,6 +742,7 @@ function renderMargin() {
   let h = '';
   if (s.phase === 'prep') {
     h += `<h2><small>Preparation</small>Wave ${s.wave}: ${esc(def.title)}</h2>`;
+    h += guideCard() + lessonCards() + spellNote();
     h += levelNotice();
     if (s.resetBanner > 0 && !s.traces.length) {
       h += `<div class="notice fade">The ink has faded. Every thread from the last wave is gone, and unspent pulses with it. <b>0 of ${r.traces} traced.</b></div>`;
@@ -579,7 +757,7 @@ function renderMargin() {
     const coach = onboarding();
     if (foldWave !== s.wave) { foldWave = s.wave; foldOpen = { build: false, bind: false }; }
     h += `<section class="card threads"><h3>Threads <span class="need">${s.traces.length} of ${r.traces}</span></h3>
-      ${coach ? '<p class="coach lead">All towers attack. Trace two. During the wave, choose one to pulse.</p>' : ''}
+      ${coach && guide === 'off' ? '<p class="coach lead">All towers attack. Trace two. During the wave, choose one to pulse.</p>' : ''}
       <p class="hint">Press the <b>inkwell</b> beside the castle, follow a leyline and release on a tower${coach ? ', or use the <b>Trace</b> buttons below' : ''}. Each thread prepares one tower for the next wave only.</p>
       <ul class="towers">${s.towers.map((t) => towerRow(t, 'prep')).join('')}</ul>
       <div class="row"><button data-act="undo" ${s.traces.length ? '' : 'disabled'}>Undo last</button><button data-act="clear" ${s.traces.length ? '' : 'disabled'}>Clear all</button></div></section>`;
@@ -611,13 +789,16 @@ function renderMargin() {
     const c = canStartWave(s);
     h += `<div class="start"><button data-act="start" class="primary" ${c.ok ? '' : 'disabled'}>Start wave ${s.wave}</button><p class="sub">${c.ok ? 'Building, tracing and binding lock once the wave begins.' : esc(c.reason)}</p></div>`;
   } else if (s.phase === 'combat') {
-    h += `<h2><small>In battle</small>Wave ${s.wave}: ${esc(def.title)}</h2>${levelNotice()}
-      <section class="card pulses"><h3>Pulses <span class="need">${s.pulsesLeft} of ${r.pulses}</span></h3>
+    // once the shared pulse is spent (and no gilded pulse waits), the instructions fold away and the latest results take their place
+    const spent = s.pulsesLeft <= 0 && !s.towers.some((t) => t.bound && !t.committed);
+    const latest = s.pulseResults.slice(-2).map((x) => `<li class="${x.miss ? 'miss' : ''}">${x.miss ? '✗' : '✓'} ${esc(x.text)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</li>`).join('');
+    h += `<h2><small>In battle</small>Wave ${s.wave}: ${esc(def.title)}</h2>${guideCard()}${spellNote()}${levelNotice()}
+      <section class="card pulses ${spent ? 'spent-card' : ''}"><h3>Pulses <span class="need">${s.pulsesLeft} of ${r.pulses}</span></h3>
       <div class="beads" aria-hidden="true">${Array.from({ length: r.pulses }, (_, i) => `<i class="${i < s.pulsesLeft ? 'on' : ''}"></i>`).join('')}</div>
-      ${sharedNote()}
-      <p class="hint" id="pulse-help">Hover or focus a Pulse button (or the tower on the map), or press and hold on a touch screen, to preview what it would do; nothing is spent until you act. Double-click (or double-tap) a tower with a wet ink drop, press its Pulse button, or press its number, to send the pulse. Shared charges never recharge and vanish at wave end. Gilded towers fire their own free pulse. Every tower keeps attacking on its own.</p>
+      ${spent ? (latest ? `<ul class="results">${latest}</ul>` : '<p class="sub">Pulse sent. Watch where it lands.</p>') : `${sharedNote()}
+      <p class="hint" id="pulse-help">Hover or focus a Pulse button (or the tower on the map), or press and hold on a touch screen, to preview what it would do; nothing is spent until you act. Double-click (or double-tap) a tower with a wet ink drop, press its Pulse button, or press its number, to send the pulse. Shared charges never recharge and vanish at wave end. Gilded towers fire their own free pulse. Every tower keeps attacking on its own.</p>`}
       <ul class="towers">${pulseable().map((t, i) => towerRow(t, 'combat').replace('<span class="ico"', `<kbd>${i + 1}</kbd><span class="ico"`)).join('')}</ul></section>
-      <section class="card"><h3>Unthreaded towers</h3><ul class="towers dim">${s.towers.filter((t) => !t.traced && !t.bound).map((t) => `<li class="tower-row"><span class="ico" data-tower="${t.type}"></span><span class="tw"><b>${esc(tname(t.type))}</b><small>${esc(fname(t.foundation))} · attacking</small></span></li>`).join('') || '<li class="sub">None</li>'}</ul></section>`;
+      ${spent ? '' : `<section class="card"><h3>Unthreaded towers</h3><ul class="towers dim">${s.towers.filter((t) => !t.traced && !t.bound).map((t) => `<li class="tower-row"><span class="ico" data-tower="${t.type}"></span><span class="tw"><b>${esc(tname(t.type))}</b><small>${esc(fname(t.foundation))} · attacking</small></span></li>`).join('') || '<li class="sub">None</li>'}</ul></section>`}`;
   }
   if (s.phase === 'victory') {
     const T = STORY[s.level], next = T.next ? LEVELS.find((l) => l.id === T.next)! : null;
@@ -646,7 +827,7 @@ function renderOverlay() {
     const T = STORY[s.level], L = LEVELS.find((l) => l.id === s.level)!, next = T.next ? LEVELS.find((l) => l.id === T.next)! : null;
     overlay.innerHTML = next
       ? `<div class="plate"><p class="kicker">${L.sub} · ${L.name}</p><h2>${T.plateTitle}</h2><p class="caption">${T.caption}</p>${stats}<button data-act="play" data-level="${next.id}" class="primary">On to ${next.sub}: ${next.name.replace(/^The /, 'the ')}</button> <button data-act="restart">Read it again</button></div>`
-      : `<div class="plate"><p class="kicker">The End</p><h2>Defence of Goosebridge Castle</h2><p class="caption">${T.caption}</p>${stats}<button data-act="menu" class="primary">Back to the menu</button> <button data-act="restart">Read it again</button></div>`;
+      : `<div class="plate"><p class="kicker">The End · The Siege of Goosebridge</p><h2>The Last Ward</h2><p class="caption">${T.caption}</p>${stats}<button data-act="menu" class="primary">Back to the menu</button> <button data-act="restart">Read it again</button></div>`;
     recordWin(s.level, s.castleHp);
   } else if (s.phase === 'defeat') {
     overlay.hidden = false;
@@ -809,7 +990,7 @@ function renderMenu() {
   const canResume = menuCanClose();
   let body = '';
   if (menuView === 'title') {
-    body = `<header><h1>Defence of Goosebridge Castle</h1><p class="lede">A tower defence drawn in pen and ink. Trace threads of ink from the wizard's inkwell to prepare your towers, then pulse them in battle.</p></header>
+    body = `<header><h1>The Last Ward</h1><p class="lede">A tower defence drawn in pen and ink, to hold Goosebridge Castle. Trace threads of ink from the wizard's inkwell to prepare your towers, then pulse them in battle.</p></header>
       <nav class="menu-buttons" aria-label="Main menu">
         <button data-act="menuStart" class="primary">Start</button>
         <button data-act="closeMenu" ${canResume ? '' : 'disabled'}>Resume${canResume ? `<small>${esc(here.sub)}: ${esc(here.name)}, wave ${s.wave}</small>` : '<small>no game in progress</small>'}</button>
@@ -828,7 +1009,7 @@ function renderMenu() {
         <div class="lc-towers">${towers.map((ty) => `<span class="ico" data-tower="${ty}" title="${esc(BALANCE.towers[ty].name)}"></span>`).join('')}</div>
         <button data-act="play" data-level="${L.id}" class="primary">${s.level === L.id && canResume ? 'Start this level again' : `Begin ${esc(L.sub)}`}</button></div></article>`;
     }).join('');
-    body = `<header><h1>Choose a level</h1></header><div class="levels">${cards}</div><p class="menu-back"><button data-act="menuBack">Back</button></p>`;
+    body = `<header><p class="kicker campaign">The campaign</p><h1>The Siege of Goosebridge</h1><p class="lede">Five sheets of the wizard's book, from the fields before Goosebridge Castle to the barrows on the downs. Choose a level.</p></header><div class="levels">${cards}</div><p class="menu-back"><button data-act="menuBack">Back</button></p>`;
   } else if (menuView === 'rewards') {
     const cards = REWARDS.map((r) => {
       const have = owns(r.id), on = isActive(r.id), afford = seals() >= r.cost;
@@ -859,6 +1040,10 @@ function renderMenu() {
     body = `<header><h1>Rare creature casebook</h1><p class="lede">Now and then, in some games but not most, something rare wanders onto the roads. It never harms the castle; catch it for gold and Wizard's Seals before it slips away. Every sighting is written down here.</p>
       <p class="purse"><b>${recordedCount()}</b> of ${RARE_TYPES.length} recorded</p></header>
       <div class="casebook">${entries}</div>
+      <h2 class="feats-h">Feats of the spellbook</h2>
+      <div class="casebook feats">${FEATS.map((f) => { const got = feat(f.id); const where = got ? LEVELS.find((L) => L.id === got.level)! : null;
+        return `<article class="case-card ${got ? '' : 'unseen'}"><span class="fico" data-feat="${f.id}" aria-hidden="true">${FEAT_PICS[f.id]}</span><div><p class="kicker">${f.spell === 'patience' ? 'Patience' : 'Echo'}${got ? ' · earned' : ''}</p><h3>${esc(f.name)}</h3>
+          <p>${esc(got ? f.text : f.clue)}</p>${got ? `<p class="sub">First earned ${esc(new Date(got.date).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))} · ${esc(where!.sub)}: ${esc(where!.name)}, wave ${got.wave}${got.times > 1 ? ` · ${got.times} times` : ''}</p>` : '<p class="sub">Not yet earned.</p>'}</div></article>`; }).join('')}</div>
       <p class="menu-back"><button data-act="menuBack">Back</button></p>`;
   } else {
     body = `<header><h1>The book is closed</h1><p class="lede">The wizard sets down his quill. You can close this tab now${canResume ? '; your game will wait on its page until you do' : ''}.</p></header>
@@ -896,7 +1081,6 @@ function startLevel(id: LevelId) {
   restart();
   iconCache.clear();
   ribbonSig = ''; overlaySig = '';
-  if (!tutorialSeen()) openTutorial();
   toast(s, ({ fields: 'Level 1: Gate Defence. Hold the roads to the castle gate.', courtyard: 'Level 2: the Castle Courtyard. New towers to raise.', keep: 'Level 3: the Keep. Hold the stairs to the wizard\u2019s study.', fen: 'Level 4: the Flooded Fen. Hold the causeways to the weir house.', barrows: 'Level 5: the Barrows. Hold the Ward Ring until dawn.' } as Record<LevelId, string>)[id], 'info');
 }
 menuEl.addEventListener('click', handleAction);
@@ -906,7 +1090,6 @@ $('btnMenu').addEventListener('click', openMenu);
 const tutorialEl = $('tutorial');
 const TUTORIAL_KEY = 'goosebridge.tutorialSeen';
 let tutorialPaused = false;
-function tutorialSeen(): boolean { try { return localStorage.getItem(TUTORIAL_KEY) === '1'; } catch { return false; } }
 function openTutorial() {
   const levelRule = s.level === 'fen'
     ? `<li><b>The Flooded Fen:</b> one road floods each wave. Levy and giants wade it slowly; the dogs swim straight through.</li>`
@@ -923,11 +1106,12 @@ function openTutorial() {
       <li><b>Pulse.</b> During the wave, <b>double-click</b> a traced tower (double-tap on a touch screen), or press its <b>Pulse</b> button, to send ink down its thread. When it arrives, the tower\u2019s special ability fires. Pulses are few: hover over a tower (or press and hold) to preview first.</li>
       <li><b>Build.</b> Spend gold on empty foundations between waves. Click a tower to see its stats.</li>
       <li><b>Bind in gold.</b> Gilded Leaves bind a tower for good: it gets a free pulse every wave, no thread needed.</li>
+      <li><b>The spellbook.</b> After wave 2 you write one rule into it for the run: <b>Patience</b> (holding the shared pulse makes it stronger) or <b>Echo</b> (a second traced tower answers your pulse). Each has a feat in the casebook.</li>
       <li><b>Watch for</b> the warning before the war dogs come, and for the Stone-Bearer: where it falls, its giant kneels and blocks the road, then marches on.</li>
       ${levelRule}
     </ol>
     <p class="tut-foot">Threads fade at the end of every wave. Lose all castle health and the page is lost. Too slow? <b>Speed \u00d72</b> in the top bar (or the F key) runs the battle at double speed.</p>
-    <div class="tut-actions"><button data-act="closeTutorial" class="primary">Got it</button></div>
+    <div class="tut-actions"><button data-act="closeTutorial" class="primary">Got it</button> <button data-act="replayGuide">Play the guided first wave</button></div>
   </div>`;
   tutorialEl.hidden = false;
   if (s.phase === 'combat' && !s.paused) { s.paused = true; tutorialPaused = true; }
@@ -941,6 +1125,7 @@ function closeTutorial() {
 }
 tutorialEl.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
+  if (t.closest('[data-act=replayGuide]')) { handleAction(e); return; }
   if (t === tutorialEl || t.closest('[data-act=closeTutorial]')) closeTutorial();
 });
 $('btnHelp').addEventListener('click', openTutorial);
@@ -998,7 +1183,10 @@ function noteRares() {
 }
 
 function refresh(now: number) {
-  view.coachTrace = onboarding() && s.phase === 'prep';
+  updateGuide(now);
+  view.coachTrace = onboarding() && s.phase === 'prep' && guide === 'off';
+  renderSpellbook();
+  noteFeats();
   if (view.pulsePreview && !previewable(towerById(s, view.pulsePreview))) previewFrom(null, null);
   noteRares();
   payOut();
@@ -1025,7 +1213,8 @@ function refresh(now: number) {
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (!s.paused && !menuOpen) for (let i = 0; i < s.speed; i++) step(s, dt);
+  const slow = guideSlow(now);
+  if (!s.paused && !menuOpen && spellEl.hidden) for (let i = 0; i < s.speed; i++) step(s, dt * slow);
   refresh(now);
   requestAnimationFrame(frame);
 }
@@ -1045,7 +1234,10 @@ Object.assign(window, {
   __refresh: () => refresh(performance.now()),
   __level: (id: LevelId) => startLevel(id),
   __seals: (n: number) => { award(n); if (menuOpen) renderMenu(); return seals(); },
-  __resetRewards: () => { resetRewards(); resetCasebook(); applyLooks(); if (menuOpen) renderMenu(); },
+  __resetRewards: () => { resetRewards(); resetCasebook(); resetFeats(); applyLooks(); if (menuOpen) renderMenu(); },
+  __guide: () => guide,
+  /** Debug: open (or close) a tower's pulse preview as if it were hovered. */
+  __preview: (id: string | null) => { previewFrom(id ? 'margin' : null, id); refresh(performance.now()); },
   /** Debug: make the current game's rare creature appear in the next wave. */
   __rare: (type: RareType) => { s.rare = { type, wave: s.phase === 'prep' ? s.wave : s.wave + 1, lane: 'mill', at: 3 }; return s.rare; },
 });

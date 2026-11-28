@@ -50,6 +50,8 @@ export interface Enemy {
   modeT?: number;
   bearerId?: number;
   stone?: { lane: LaneId; s: number };
+  /** A short jolt when a pulse first catches it (visual). */
+  jolt?: number;
 }
 
 /** A defeated enemy, toppling and fading where it fell (visual only). */
@@ -78,20 +80,30 @@ export interface Projectile {
   dur: number;
 }
 
-export interface Hedge { towerId: string; at: Vec; angle: number; stops: { lane: LaneId; s: number }[]; t: number; dur: number; laneName: string; held: number[]; kind?: 'hedge' | 'shield' | 'eels' }
-export interface Fire { towerId: string; ranges: { lane: LaneId; s0: number; s1: number }[]; pts: Vec[]; t: number; dur: number; hit: number[] }
+export interface Hedge { towerId: string; at: Vec; angle: number; stops: { lane: LaneId; s: number }[]; t: number; dur: number; laneName: string; held: number[]; kind?: 'hedge' | 'shield' | 'eels'; pid: number; passed: number }
+export interface Fire { towerId: string; ranges: { lane: LaneId; s0: number; s1: number }[]; pts: Vec[]; t: number; dur: number; hit: number[]; pid: number; passed: number }
 export interface Ring { x: number; y: number; r: number; t: number; dur: number; kind: 'bell' | 'toll' | 'splash' | 'arrive' | 'spawn' | 'tarnish' | 'corrode' | 'gaze' | 'rally' | 'thud' | 'ink' | 'pages' | 'sleep' | 'dirge' | 'wisp' | 'surge' }
 /** Inkflood: a slowing pool of ink on the road. */
-export interface Pool { towerId: string; ranges: { lane: LaneId; s0: number; s1: number }[]; pts: Vec[]; t: number; dur: number; hit: number[] }
+export interface Pool { towerId: string; ranges: { lane: LaneId; s0: number; s1: number }[]; pts: Vec[]; t: number; dur: number; hit: number[]; pid: number; passed: number }
 /** What a pulse achieved, shown briefly beside its tower. `note` adds a second, smaller line. */
-export interface PulseResult { towerId: string; text: string; note?: string; t: number; dur: number }
+export interface PulseResult { towerId: string; text: string; note?: string; t: number; dur: number; at?: Vec; miss?: boolean }
 /** A Boulder Barrage in flight: counts the distinct enemies its boulders strike. */
-export interface Volley { id: number; towerId: string; left: number; hit: number[]; shared: boolean; what?: 'boulders' | 'chandelier' | 'herons' }
+export interface Volley { id: number; towerId: string; left: number; hit: number[]; shared: boolean; what?: 'boulders' | 'chandelier' | 'herons'; pid: number; at: Vec }
 /** A shared pulse was just spent: the other prepared towers lose their chance this wave. */
 export interface SharedSpend { by: string; others: string[]; t: number; dur: number }
 /** Rally: towers near the banner shoot faster for a while. */
 export interface Rally { x: number; y: number; r: number; t: number; dur: number }
-export interface PulseFlight { towerId: string; path: Vec[]; length: number; s: number; shared: boolean }
+export interface PulseFlight { towerId: string; path: Vec[]; length: number; s: number; shared: boolean; power: Power }
+/** How strongly a pulse lands: plain, grown by Patience, or a weaker Echo pair. */
+export interface Power { mode: 'plain' | 'patience' | 'echo1' | 'echo2'; charge: number; parentPid?: number }
+export type SpellId = 'patience' | 'echo';
+/** Echo: a second tower that will fire on its own once the delay runs out. */
+export interface EchoWait { towerId: string; t: number; dur: number; parentPid: number }
+/** A group of enemies has just come onto the map at a road's entrance. */
+export interface Arrival { lane: LaneId; type: EnemyType; t: number; dur: number }
+/** What one pulse caught, for the spellbook feats. Lasting effects keep adding to `ids`. */
+export interface PulseRecord { pid: number; towerId: string; ids: number[]; power: Power }
+export type FeatId = 'patientInk' | 'echoSnare';
 /** War Dogs: a marker at the bridge shortly before the pack arrives there. */
 export interface Warning { lane: LaneId; type: EnemyType; from: number; to: number; count: number }
 export interface FadingThread { path: Vec[]; t: number; dur: number }
@@ -145,6 +157,16 @@ export interface GameState {
   pulseResults: PulseResult[];
   volleys: Volley[];
   sharedSpend: SharedSpend | null;
+  /** The rule written into the spellbook for this run (from wave 3 on), or null. */
+  spell: SpellId | null;
+  /** Patience: seconds the shared pulse has been held this wave. */
+  patienceT: number;
+  echoes: EchoWait[];
+  arrivals: Arrival[];
+  lastSpawnAt: Record<LaneId, number>;
+  records: PulseRecord[];
+  /** Feats earned this game, drained by the page into the casebook. */
+  featLog: FeatId[];
   /** The fen: the stretch of road under the flood this wave (walkers wade slowly; dogs swim). */
   flood: Flood | null;
   /** The barrows: how dark it has grown this wave, 0 (dusk) to 1 (full night). */
@@ -194,7 +216,7 @@ export function newGame(level: LevelId = 'fields', perks: Perks = {}, rares = fa
     castleHp: castle, castleMax: castle, gold: BALANCE.startGold + (perks.gold ?? 0), leaves: BALANCE.startLeaves + (perks.leaves ?? 0),
     towers: [], traces: [], pulsesLeft: 0, pendingGrant: false, castleCd: 0,
     enemies: [], projectiles: [], hedges: [], fires: [], pools: [], rallies: [], rings: [], flights: [], spawns: [],
-    warnings: [], stones: [], fallen: [], fading: [], toasts: [], pulseResults: [], volleys: [], sharedSpend: null, flood: null, night: 0, waveTime: 0, time: 0, nextId: 1, kills: 0, leaked: 0, leakLog: [], resetBanner: 0,
+    warnings: [], stones: [], fallen: [], fading: [], toasts: [], pulseResults: [], volleys: [], sharedSpend: null, spell: null, patienceT: 0, echoes: [], arrivals: [], lastSpawnAt: { mill: -99, king: -99 }, records: [], featLog: [], flood: null, night: 0, waveTime: 0, time: 0, nextId: 1, kills: 0, leaked: 0, leakLog: [], resetBanner: 0,
   };
   for (const t of BALANCE.startingTowers) addTower(s, t.foundation, t.type);
   s.flood = floodFor(s, 1);
@@ -411,6 +433,9 @@ export function startWave(s: GameState): boolean {
   s.phase = 'combat';
   s.pulsesLeft = rule(s).pulses;
   s.waveTime = 0;
+  s.patienceT = 0;
+  s.echoes = [];
+  s.lastSpawnAt = { mill: -99, king: -99 };
   s.spawns = waveSpawns(s.wave);
   if (s.rare && s.rare.wave === s.wave) {
     s.spawns.push({ type: s.rare.type, lane: s.rare.lane, at: s.rare.at, side: 0 });
@@ -421,6 +446,44 @@ export function startWave(s: GameState): boolean {
   s.stones = [];
   for (const t of s.towers) { t.committed = false; t.cd = 0.3; }
   return true;
+}
+
+// ── Spellbook: Patience and Echo ────────────────────────────────────────────
+
+/** How much stronger (or weaker) a pulse of this family lands: the multiplier on its key quantity. */
+export function keyMul(type: TowerType, power: Power): number {
+  const S = BALANCE.spellbook;
+  if (power.mode === 'patience') return 1 + S.patience.cap[FAMILY[type]] * Math.min(1, Math.max(0, power.charge));
+  if (power.mode === 'echo1') return S.echo.first;
+  if (power.mode === 'echo2') return S.echo.second;
+  return 1;
+}
+/** Patience: how full the held shared pulse is, 0 to 1. */
+export function patienceCharge(s: GameState): number {
+  return s.spell === 'patience' ? Math.min(1, s.patienceT / BALANCE.spellbook.patience.rampSeconds) : 0;
+}
+/** The power a pulse from this tower would have if fired now. Gilded towers' free pulses are never changed. */
+export function powerFor(s: GameState, t: Tower): Power {
+  if (t.bound) return { mode: 'plain', charge: 0 };
+  if (s.spell === 'patience') return { mode: 'patience', charge: patienceCharge(s) };
+  if (s.spell === 'echo') return { mode: 'echo1', charge: 0 };
+  return { mode: 'plain', charge: 0 };
+}
+/**
+ * Echo: the tower that answers a shared pulse. It is the next tower in the order you traced them,
+ * counting on round from the one that fired, that is still traced and has not pulsed this wave.
+ * Gilded towers never echo or answer, and an echo never echoes again.
+ */
+export function echoPartner(s: GameState, t: Tower): Tower | null {
+  if (s.spell !== 'echo' || t.bound) return null;
+  const order = s.traces.map((id) => towerById(s, id)).filter((x): x is Tower => !!x && x.traced && !x.bound);
+  const i = order.findIndex((x) => x.id === t.id);
+  if (i < 0) return null;
+  for (let k = 1; k < order.length; k++) {
+    const o = order[(i + k) % order.length];
+    if (!o.committed && o.id !== t.id) return o;
+  }
+  return null;
 }
 
 // ── Combat: pulses ──────────────────────────────────────────────────────────
@@ -449,8 +512,10 @@ export function pulseTower(s: GameState, towerId: string): boolean {
     // with the last shared charge gone, every other prepared tower's thread is dry for this wave
     if (s.pulsesLeft === 0) s.sharedSpend = { by: t.id, others: s.towers.filter((o) => o.traced && !o.committed && o.id !== t.id).map((o) => o.id), t: 0, dur: 3.5 };
   }
+  const power = powerFor(s, t);
+  if (shared && s.spell === 'patience') s.patienceT = 0; // the held ink is spent; Patience starts again
   const path = routePolyline(t.foundation);
-  s.flights.push({ towerId, path, length: polylineLength(path), s: 0, shared });
+  s.flights.push({ towerId, path, length: polylineLength(path), s: 0, shared, power });
   return true;
 }
 
@@ -509,9 +574,70 @@ function crowdCentre(s: GameState, p: Vec, reach: number, splash: number): Vec |
 }
 
 /** Show what a pulse did, beside its tower. */
-function result(s: GameState, t: Tower, text: string, shared: boolean, note?: string) {
+function result(s: GameState, t: Tower, text: string, shared: boolean, note?: string, at?: Vec, miss = false) {
   s.pulseResults = s.pulseResults.filter((r) => r.towerId !== t.id || r.t > 0.2);
-  s.pulseResults.push({ towerId: t.id, text, note: note ?? (shared ? 'Shared pulse spent · every tower keeps attacking' : undefined), t: 0, dur: 3.4 });
+  s.pulseResults.push({ towerId: t.id, text, note: note ?? (shared ? 'Shared pulse spent · every tower keeps attacking' : undefined), t: 0, dur: miss ? 4.6 : 3.4, at, miss });
+}
+
+/** Seconds until an enemy reaches distance `s` along its road (ignoring hedges). */
+function etaTo(e: Enemy, sAt: number): number {
+  const v = BALANCE.enemies[e.type].speed * (e.slowT ? BALANCE.pulses.inkSlow : 1);
+  return (sAt - e.s) / Math.max(1, v);
+}
+/**
+ * A pulse caught no one: was it early or late? Looks along the roads it covered (each with the stretch
+ * [s0, s1]) for the nearest enemies still to come and those already gone past.
+ */
+export function missVerdict(s: GameState, spans: { lane: LaneId; s0: number; s1: number }[]): { text: string; note: string } {
+  let soonest = Infinity, passed = 0;
+  for (const e of s.enemies) {
+    if (!alive(e) || isRare(e.type)) continue;
+    for (const sp of spans) {
+      if (sp.lane !== e.lane) continue;
+      if (e.s < sp.s0) soonest = Math.min(soonest, etaTo(e, sp.s0));
+      else if (e.s > sp.s1) passed++;
+    }
+  }
+  const coming = s.spawns.length > 0;
+  if (passed > 0 && soonest === Infinity) return { text: 'Missed: too late', note: `${plural(passed, 'enemy had', 'enemies had')} already gone past` };
+  if (soonest < Infinity) return { text: 'Missed: too early', note: `the nearest was still ${Math.max(1, Math.round(soonest))} s away${passed ? ` · ${passed} already past` : ''}` };
+  if (coming) return { text: 'Missed: too early', note: 'no one had reached this road yet' };
+  return { text: 'Missed', note: 'no enemies were on this road' };
+}
+/** The span of road around a point, for judging a miss of an area pulse. */
+function spansNear(p: Vec, r: number): { lane: LaneId; s0: number; s1: number }[] {
+  return roadNear(p, r).ranges;
+}
+
+function record(s: GameState, t: Tower, power: Power, ids: number[]): number {
+  const pid = s.nextId++;
+  s.records.push({ pid, towerId: t.id, ids, power });
+  if (s.records.length > 40) s.records.shift();
+  return pid;
+}
+/** Check the spellbook feats once a pulse's effect is complete. */
+function judgeFeats(s: GameState, pid: number) {
+  const r = s.records.find((x) => x.pid === pid);
+  if (!r) return;
+  const S = BALANCE.spellbook;
+  const n = new Set(r.ids).size;
+  if (r.power.mode === 'patience' && r.power.charge >= S.feats.patientCharge && n >= S.feats.patientCount && !s.featLog.includes('patientInk')) s.featLog.push('patientInk');
+  if (r.power.mode === 'echo2' && r.power.parentPid !== undefined) {
+    const parent = s.records.find((x) => x.pid === r.power.parentPid);
+    if (parent) {
+      const first = new Set(parent.ids);
+      const both = new Set(r.ids.filter((id) => first.has(id))).size;
+      if (both >= S.feats.echoCount && !s.featLog.includes('echoSnare')) s.featLog.push('echoSnare');
+    }
+  }
+}
+/** Echo: once the first pulse has landed, its partner will fire on its own after a short wait. */
+function scheduleEcho(s: GameState, t: Tower, power: Power, pid: number) {
+  if (power.mode !== 'echo1') return;
+  const partner = echoPartner(s, t);
+  if (!partner) return;
+  partner.committed = true; // reserved: it cannot be fired by hand as well
+  s.echoes.push({ towerId: partner.id, t: 0, dur: BALANCE.spellbook.echo.delay, parentPid: pid });
 }
 
 // ── Pulse families: every tower's pulse is one of these effects, tuned per tower ─────────────
@@ -531,18 +657,26 @@ const FAMILY: Record<TowerType, PulseFamily> = {
 export const pulseFamily = (type: TowerType): PulseFamily => FAMILY[type];
 
 /** Hedge-like blocks: how long they stand, what they bite for, and how they read. */
-function blockOf(type: TowerType) {
+function blockOf(type: TowerType, km = 1) {
+  const b = blockBase(type);
+  return { ...b, dur: b.dur * km };
+}
+function blockBase(type: TowerType) {
   const P = BALANCE.pulses;
   if (type === 'armour') return { dur: P.shieldDuration, damage: P.shieldDamage, kind: 'shield' as const, verb: 'Shield wall raised on', noun: 'shield wall' };
   if (type === 'eeltrap') return { dur: P.snareDuration, damage: P.snareDamage, kind: 'eels' as const, verb: 'Eels coiled across', noun: 'eels' };
   return { dur: P.hedgeDuration, damage: 0, kind: 'hedge' as const, verb: 'Hedge grown across', noun: 'hedge' };
 }
-function roadRadius(type: TowerType) {
+function roadRadius(type: TowerType, km = 1) {
   const P = BALANCE.pulses;
-  return type === 'hearth' ? P.draughtRadius : type === 'beacon' ? P.blazeRadius : P.fireRadius;
+  return (type === 'hearth' ? P.draughtRadius : type === 'beacon' ? P.blazeRadius : P.fireRadius) * km;
 }
 /** Area pulses round the tower: reach, ring and the words for what they do. */
-function areaOf(type: TowerType) {
+function areaOf(type: TowerType, km = 1) {
+  const a = areaBase(type);
+  return { ...a, r: a.r * km, knock: a.knock !== undefined ? a.knock * km : undefined };
+}
+function areaBase(type: TowerType) {
   const P = BALANCE.pulses;
   switch (type) {
     case 'gargoyle': return { r: P.gazeRadius, ring: 'gaze' as const, ringY: -60, verb: 'turned to stone' };
@@ -556,7 +690,11 @@ function areaOf(type: TowerType) {
   }
 }
 /** Volleys onto the thickest crowd: boulders, the chandelier, diving herons. */
-function volleyOf(type: TowerType) {
+function volleyOf(type: TowerType, km = 1) {
+  const v = volleyBase(type);
+  return { ...v, damage: v.damage * km };
+}
+function volleyBase(type: TowerType) {
   const P = BALANCE.pulses;
   if (type === 'chandelier') return { count: 1, reach: P.fallRadius, damage: P.fallDamage, splash: P.fallSplash, arc: 140, lift: 80, spread: 0, what: 'chandelier' as const, lead: 0.7 };
   if (type === 'heron') return { count: P.stoopCount, reach: P.stoopRadius, damage: P.stoopDamage, splash: P.stoopSplash, arc: 90, lift: 60, spread: 22, what: 'herons' as const, lead: 0.9 };
@@ -568,58 +706,82 @@ export function volleyResult(what: Volley['what'], hit: number): string {
   return hit ? `Boulders struck ${plural(hit, 'enemy', 'enemies')}` : 'The boulders hit nothing';
 }
 
-function applyPulse(s: GameState, t: Tower, shared = false) {
+function applyPulse(s: GameState, t: Tower, shared = false, power: Power = { mode: 'plain', charge: 0 }) {
   const p = posOf(t);
   const P = BALANCE.pulses;
   t.flash = 1;
   s.rings.push({ x: p.x, y: p.y, r: 40, t: 0, dur: 0.5, kind: 'arrive' });
-  const none = 'No enemies in range';
   const fam = FAMILY[t.type];
+  const km = keyMul(t.type, power);
+  const tag = power.mode === 'patience' && power.charge > 0.05 ? ` · Patience +${Math.round((km - 1) * 100)}%` : power.mode === 'echo2' ? ' · echo' : '';
+  const jolt = (e: Enemy) => { e.jolt = 0.35; };
+  /** The small second line: anything extra, the spell's part, and that the shared charge is gone. */
+  const note = (extra?: string) => [extra, tag ? tag.slice(3) : '', shared ? 'Shared pulse spent · every tower keeps attacking' : ''].filter(Boolean).join(' · ') || undefined;
+  /** An instant pulse: report what it caught at the impact site, or why it missed. */
+  const instant = (ids: number[], text: string, at: Vec, spanP: Vec, spanR: number) => {
+    const pid = record(s, t, power, ids);
+    if (ids.length) result(s, t, text, shared, note(), at);
+    else { const m = missVerdict(s, spansNear(spanP, spanR)); result(s, t, m.text, shared, note(m.note), at, true); }
+    judgeFeats(s, pid);
+    scheduleEcho(s, t, power, pid);
+  };
   if (fam === 'block') {
     const h = hedgeSpot(p);
-    const B = blockOf(t.type);
-    s.hedges.push({ towerId: t.id, at: h.at, angle: h.at.angle, stops: h.stops, t: 0, dur: B.dur, laneName: h.laneName, held: [], kind: B.kind });
-    if (B.damage) for (const e of s.enemies) if (alive(e) && dist(enemyPos(e), h.at) <= 40) hurt(s, e, B.damage);
+    const B = blockOf(t.type, km);
+    const held: number[] = [];
+    const pid = record(s, t, power, held);
+    // those that had already got past the spot when it grew: a sign of firing late
+    const passed = s.enemies.filter((e) => alive(e) && h.stops.some((st) => st.lane === e.lane && e.s > st.s && e.s < st.s + 360)).length;
+    s.hedges.push({ towerId: t.id, at: h.at, angle: h.at.angle, stops: h.stops, t: 0, dur: B.dur, laneName: h.laneName, held, kind: B.kind, pid, passed });
+    if (B.damage) for (const e of s.enemies) if (alive(e) && dist(enemyPos(e), h.at) <= 40) { hurt(s, e, B.damage); jolt(e); }
     const coming = s.enemies.filter((e) => alive(e) && h.stops.some((st) => st.lane === e.lane && e.s < st.s)).length;
     result(s, t, `${B.verb} ${h.laneName.startsWith('the ') ? h.laneName : `the ${h.laneName}`}`, shared,
-      coming ? `${plural(coming, 'enemy', 'enemies')} on the road behind it${shared ? ' · shared pulse spent' : ''}` : (shared ? 'No one behind it yet · shared pulse spent' : 'No one behind it yet'));
+      note(coming ? `${plural(coming, 'enemy', 'enemies')} on the road behind it` : 'No one behind it yet'));
+    scheduleEcho(s, t, power, pid);
   } else if (fam === 'road') {
-    const { ranges, pts } = roadNear(p, roadRadius(t.type));
+    const { ranges, pts } = roadNear(p, roadRadius(t.type, km));
     const now = s.enemies.filter((e) => alive(e) && onRanges(e, ranges));
-    s.fires.push({ towerId: t.id, ranges, pts, t: 0, dur: P.fireDuration, hit: now.map((e) => e.id) });
-    result(s, t, now.length ? `${plural(now.length, 'enemy', 'enemies')} set burning` : none, shared,
-      now.length ? undefined : `the road burns for ${P.fireDuration} s${shared ? ' · shared pulse spent' : ''}`);
+    now.forEach(jolt);
+    const hit = now.map((e) => e.id);
+    const pid = record(s, t, power, hit);
+    const passed = s.enemies.filter((e) => alive(e) && ranges.some((r) => r.lane === e.lane && e.s > r.s1 && e.s < r.s1 + 360)).length;
+    s.fires.push({ towerId: t.id, ranges, pts, t: 0, dur: P.fireDuration, hit, pid, passed });
+    const at = pts[Math.floor(pts.length / 2)] ?? p;
+    if (now.length) result(s, t, `${plural(now.length, 'enemy', 'enemies')} set burning`, shared, note(), at);
+    else result(s, t, 'The road is burning', shared, note(`nobody on it yet · it burns ${P.fireDuration} s`), at);
+    scheduleEcho(s, t, power, pid);
   } else if (fam === 'stun') {
     // Stone: everything nearby is turned to stone for a while; giants only stiffen.
-    const A = areaOf(t.type);
+    const A = areaOf(t.type, km);
     s.rings.push({ x: p.x, y: p.y + A.ringY, r: A.r, t: 0, dur: 1.1, kind: A.ring });
-    let n = 0;
+    const ids: number[] = [];
     for (const e of s.enemies) {
       if (!alive(e) || dist(enemyPos(e), p) > A.r) continue;
       const d = e.type === 'cairn' ? P.gazeGiantStun : P.gazeStun;
       e.stun = Math.max(e.stun, d);
       e.petrifyT = Math.max(e.petrifyT ?? 0, d);
-      hurt(s, e, P.gazeDamage, true);
-      n++;
+      hurt(s, e, P.gazeDamage, true); jolt(e);
+      ids.push(e.id);
     }
-    result(s, t, n ? `${plural(n, 'enemy', 'enemies')} ${A.verb}` : none, shared);
+    instant(ids, `${plural(ids.length, 'enemy', 'enemies')} ${A.verb}`, p, p, A.r);
   } else if (fam === 'slow') {
-    const A = areaOf(t.type);
+    const A = areaOf(t.type, km);
     s.rings.push({ x: p.x, y: p.y + A.ringY, r: A.r, t: 0, dur: 1.2, kind: A.ring });
-    let n = 0;
+    const ids: number[] = [];
     for (const e of s.enemies) {
       if (!alive(e) || dist(enemyPos(e), p) > A.r) continue;
       e.slowT = Math.max(e.slowT ?? 0, A.slow!);
-      hurt(s, e, A.damage!, true);
-      n++;
+      hurt(s, e, A.damage!, true); jolt(e);
+      ids.push(e.id);
     }
-    result(s, t, n ? `${plural(n, 'enemy', 'enemies')} ${A.verb}` : none, shared);
+    instant(ids, `${plural(ids.length, 'enemy', 'enemies')} ${A.verb}`, p, p, A.r);
   } else if (fam === 'volley') {
-    const V = volleyOf(t.type);
+    const V = volleyOf(t.type, km);
     const centre = crowdCentre(s, p, V.reach, V.splash);
     if (centre) {
       const id = s.nextId++;
-      s.volleys.push({ id, towerId: t.id, left: V.count, hit: [], shared, what: V.what });
+      const pid = record(s, t, power, []);
+      s.volleys.push({ id, towerId: t.id, left: V.count, hit: s.records.find((r) => r.pid === pid)!.ids, shared, what: V.what, pid, at: centre });
       for (let i = 0; i < V.count; i++) {
         const a = i * 2.39996, r = (i === 0 ? 0 : V.spread + (i % 3) * 16);
         const tx = centre.x + Math.cos(a) * r, ty = centre.y + Math.sin(a) * r * 0.7;
@@ -628,29 +790,39 @@ function applyPulse(s: GameState, t: Tower, shared = false) {
           damage: V.damage, splash: V.splash, arc: V.arc, t: 0, dur: 0.7 + i * (V.count > 1 ? 0.28 : 0), volley: id,
         });
       }
-    } else result(s, t, none, shared);
+      scheduleEcho(s, t, power, pid);
+    } else instant([], '', p, p, V.reach);
   } else if (fam === 'pool') {
-    const { ranges, pts } = roadNear(p, P.floodRadius);
+    const { ranges, pts } = roadNear(p, P.floodRadius * km);
     const now = s.enemies.filter((e) => alive(e) && onRanges(e, ranges));
-    s.pools.push({ towerId: t.id, ranges, pts, t: 0, dur: P.floodDuration, hit: now.map((e) => e.id) });
-    s.rings.push({ x: p.x, y: p.y, r: P.floodRadius, t: 0, dur: 0.8, kind: 'ink' });
-    result(s, t, now.length ? `${plural(now.length, 'enemy', 'enemies')} slowed in the ink` : none, shared,
-      now.length ? undefined : `the ink lies for ${P.floodDuration} s${shared ? ' · shared pulse spent' : ''}`);
+    const hit = now.map((e) => e.id);
+    const pid = record(s, t, power, hit);
+    const passed = s.enemies.filter((e) => alive(e) && ranges.some((r) => r.lane === e.lane && e.s > r.s1 && e.s < r.s1 + 360)).length;
+    s.pools.push({ towerId: t.id, ranges, pts, t: 0, dur: P.floodDuration, hit, pid, passed });
+    s.rings.push({ x: p.x, y: p.y, r: P.floodRadius * km, t: 0, dur: 0.8, kind: 'ink' });
+    const at = pts[Math.floor(pts.length / 2)] ?? p;
+    if (now.length) result(s, t, `${plural(now.length, 'enemy', 'enemies')} slowed in the ink`, shared, note(), at);
+    else result(s, t, 'The ink lies on the road', shared, note(`nobody in it yet · it lies ${P.floodDuration} s`), at);
+    scheduleEcho(s, t, power, pid);
   } else if (fam === 'rally') {
-    s.rallies.push({ x: p.x, y: p.y, r: P.rallyRadius, t: 0, dur: P.rallyDuration });
+    const dur = P.rallyDuration * km;
+    s.rallies.push({ x: p.x, y: p.y, r: P.rallyRadius, t: 0, dur });
     s.rings.push({ x: p.x, y: p.y, r: P.rallyRadius, t: 0, dur: 1.0, kind: 'rally' });
     const k = s.towers.filter((o) => dist(posOf(o), p) <= P.rallyRadius).length;
-    result(s, t, `${plural(k, 'tower shoots', 'towers shoot')} twice as fast for ${P.rallyDuration} s`, shared);
+    result(s, t, `${plural(k, 'tower shoots', 'towers shoot')} twice as fast for ${Math.round(dur)} s`, shared, note());
+    const pid = record(s, t, power, []);
+    scheduleEcho(s, t, power, pid);
   } else if (fam === 'vuln') {
-    const A = areaOf(t.type);
+    const A = areaOf(t.type, km);
     s.rings.push({ x: p.x, y: p.y + A.ringY, r: A.r, t: 0, dur: 1.4, kind: A.ring });
-    let n = 0;
-    for (const e of s.enemies) if (alive(e) && dist(enemyPos(e), p) <= A.r) { e.vulnT = P.tarnishDuration; n++; }
-    result(s, t, n ? `${plural(n, 'enemy', 'enemies')} ${A.verb}: no armour, +${Math.round(P.tarnishVulnerability * 100)}% damage` : none, shared);
+    const ids: number[] = [];
+    for (const e of s.enemies) if (alive(e) && dist(enemyPos(e), p) <= A.r) { e.vulnT = P.tarnishDuration; jolt(e); ids.push(e.id); }
+    instant(ids, `${plural(ids.length, 'enemy', 'enemies')} ${A.verb}: no armour, +${Math.round(P.tarnishVulnerability * 100)}% damage`, p, p, A.r);
   } else {
-    const A = areaOf(t.type);
+    const A = areaOf(t.type, km);
     s.rings.push({ x: p.x, y: p.y, r: A.r, t: 0, dur: 0.9, kind: A.ring });
     let moved = 0, giants = 0;
+    const ids: number[] = [];
     for (const e of s.enemies) {
       if (!alive(e) || dist(enemyPos(e), p) > A.r) continue;
       // Stone giants do not budge.
@@ -659,11 +831,16 @@ function applyPulse(s: GameState, t: Tower, shared = false) {
         e.stun = Math.max(e.stun, A.stun!);
         moved++;
       } else giants++;
-      hurt(s, e, A.damage!, true);
+      hurt(s, e, A.damage!, true); jolt(e);
+      ids.push(e.id);
     }
     const g = giants ? (giants === 1 ? 'the giant would not budge' : `${giants} giants would not budge`) : '';
-    result(s, t, moved ? `${plural(moved, 'enemy', 'enemies')} ${A.verb}` : giants ? g.charAt(0).toUpperCase() + g.slice(1) : none, shared,
-      moved && giants ? `${g}${shared ? ' · shared pulse spent' : ''}` : undefined);
+    if (!ids.length) { instant([], '', p, p, A.r); return; }
+    const pid = record(s, t, power, ids);
+    result(s, t, moved ? `${plural(moved, 'enemy', 'enemies')} ${A.verb}` : g.charAt(0).toUpperCase() + g.slice(1), shared,
+      note(moved && giants ? g : undefined), p);
+    judgeFeats(s, pid);
+    scheduleEcho(s, t, power, pid);
   }
 }
 
@@ -686,6 +863,11 @@ export interface PulsePreview {
   crowd?: { at: Vec; r: number };
   /** Banner: towers that would be rallied. */
   towers?: string[];
+  /** The spellbook's part: Patience's growth, or Echo's order. */
+  spell?: string;
+  charge?: number;
+  /** Echo: the tower that will answer. */
+  echoTo?: string;
   /** Enemies it would affect if it landed this instant. */
   now: number[];
   /** Enemies not affected now that should be by the time the ink arrives (or that the effect will catch later). */
@@ -717,10 +899,12 @@ export function pulsePreview(s: GameState, towerId: string): PulsePreview | null
     out.later = foes.filter((e) => !inNow(e) && inLater(e)).map((e) => e.id);
   };
   const fam = FAMILY[t.type];
+  const power = powerFor(s, t);
+  const km = keyMul(t.type, power);
   if (fam === 'block') {
     const h = hedgeSpot(p);
     out.hedge = { at: h.at, laneName: h.laneName };
-    const holdFor = blockOf(t.type).dur;
+    const holdFor = Math.round(blockOf(t.type, km).dur * 10) / 10;
     // the hedge holds whoever reaches it while it stands: those already near it, and those further back
     const behind = foes.filter((e) => h.stops.some((st) => st.lane === e.lane && e.s < st.s));
     const soon = (e: Enemy) => h.stops.some((st) => st.lane === e.lane && st.s - e.s <= BALANCE.enemies[e.type].speed * holdFor);
@@ -731,13 +915,13 @@ export function pulsePreview(s: GameState, towerId: string): PulsePreview | null
       ? `${name} on ${road} · would hold ${enemies(out.now.length)} that reach it while it stands (${holdFor} s)${out.later.length ? `; ${out.later.length} more further back` : ''}`
       : out.later.length ? `${name} on ${road} · ${enemies(out.later.length)} coming, but none close enough to be held in its ${holdFor} s` : `${name} on ${road} · no one on that road behind it yet`;
   } else if (fam === 'road' || fam === 'pool') {
-    const r = fam === 'pool' ? P.floodRadius : roadRadius(t.type);
+    const r = fam === 'pool' ? P.floodRadius * km : roadRadius(t.type, km);
     const { ranges, pts } = roadNear(p, r);
     out.road = pts;
     areaSplit((e) => onRanges(e, ranges), (e) => { const q = predicted(e, flight + (fam === 'pool' ? P.floodDuration : P.fireDuration) * 0.5); return ranges.some((rg) => rg.lane === e.lane) && dist(q, p) <= r; });
     out.summary = `${name} · ${out.now.length ? `${enemies(out.now.length)} on that road now` : 'no enemies on that road now'}${out.later.length ? ` · ${out.later.length} more walking into it` : ''} · ink lands in ${fl}`;
   } else if (fam === 'volley') {
-    const V = volleyOf(t.type);
+    const V = volleyOf(t.type, km);
     const splash = V.count > 1 ? V.splash + 34 : V.splash;
     const centre = crowdCentre(s, p, V.reach, V.splash);
     out.radius = V.reach;
@@ -749,12 +933,24 @@ export function pulsePreview(s: GameState, towerId: string): PulsePreview | null
   } else if (fam === 'rally') {
     out.radius = P.rallyRadius;
     out.towers = s.towers.filter((o) => dist(posOf(o), p) <= P.rallyRadius).map((o) => o.id);
-    out.summary = `${name} · ${plural(out.towers.length, 'tower', 'towers')} would shoot twice as fast for ${P.rallyDuration} s`;
+    out.summary = `${name} · ${plural(out.towers.length, 'tower', 'towers')} would shoot twice as fast for ${Math.round(P.rallyDuration * km)} s`;
   } else {
-    const A = areaOf(t.type);
+    const A = areaOf(t.type, km);
     out.radius = A.r;
     areaSplit((e) => dist(enemyPos(e), p) <= A.r, (e) => dist(predicted(e, flight), p) <= A.r);
     out.summary = `${name} · ${out.now.length ? `${enemies(out.now.length)} in reach now` : 'no enemies in reach now'}${out.later.length ? ` · ${out.later.length} more by the time the ink lands (${fl})` : ` · ink lands in ${fl}`} · they would be ${A.verb}`;
+  }
+  // the spellbook's part, said plainly
+  if (power.mode === 'patience') {
+    out.charge = power.charge;
+    const left = Math.max(0, BALANCE.spellbook.patience.rampSeconds - s.patienceT);
+    out.spell = power.charge >= 1 ? `Patience full: +${Math.round((km - 1) * 100)}%` : `Patience +${Math.round((km - 1) * 100)}% · full in ${Math.ceil(left)} s`;
+  } else if (power.mode === 'echo1') {
+    const partner = echoPartner(s, t);
+    out.echoTo = partner?.id;
+    out.spell = partner
+      ? `Echo: this lands at ${Math.round(km * 100)}%, then the ${BALANCE.towers[partner.type].name} answers at ${Math.round(BALANCE.spellbook.echo.second * 100)}% ${BALANCE.spellbook.echo.delay} s later (next in your tracing order)`
+      : `Echo: this lands at ${Math.round(km * 100)}%; no other traced tower is left to answer`;
   }
   return out;
 }
@@ -822,6 +1018,11 @@ function spawnEnemy(s: GameState, sp: Spawn) {
     e.mode = bearer ? 'follow' : 'march';
   }
   s.enemies.push(e);
+  if (!isRare(sp.type)) {
+    // a fresh group coming onto the map: mark its entrance for a moment
+    if (s.waveTime - s.lastSpawnAt[sp.lane] > 4) s.arrivals.push({ lane: sp.lane, type: sp.type === 'bearer' ? 'cairn' : sp.type, t: 0, dur: 3.2 });
+    s.lastSpawnAt[sp.lane] = s.waveTime;
+  }
   if (isRare(sp.type)) s.rareLog.push({ type: sp.type, event: 'seen', wave: s.wave });
 }
 
@@ -905,20 +1106,45 @@ export function step(s: GameState, dtRaw: number) {
     f.s += BALANCE.pulseSpeed * dt;
     if (f.s >= f.length) {
       const t = towerById(s, f.towerId);
-      if (t) applyPulse(s, t, f.shared);
+      if (t) applyPulse(s, t, f.shared, f.power);
     }
   }
   s.flights = s.flights.filter((f) => f.s < f.length);
+  // Echo: the partner fires its own weaker pulse once its wait runs out (game time, so pause and x2 behave)
+  for (const e of s.echoes) e.t += dt;
+  for (const e of s.echoes.filter((x) => x.t >= x.dur)) {
+    const t = towerById(s, e.towerId);
+    if (t) { const path = routePolyline(t.foundation); s.flights.push({ towerId: t.id, path, length: polylineLength(path), s: 0, shared: false, power: { mode: 'echo2', charge: 0, parentPid: e.parentPid } }); }
+  }
+  s.echoes = s.echoes.filter((x) => x.t < x.dur);
+  // Patience: the held shared pulse grows while it waits
+  if (s.spell === 'patience' && s.pulsesLeft > 0) s.patienceT += dt;
+  for (const a of s.arrivals) a.t += dt;
+  s.arrivals = s.arrivals.filter((a) => a.t < a.dur);
 
   // Hedges and fires
   for (const h of s.hedges) h.t += dt;
-  for (const h of s.hedges) if (h.t >= h.dur) { const w = h.kind === 'shield' ? 'The shield wall' : h.kind === 'eels' ? 'The eels' : 'The hedge'; endResult(s, h.towerId, h.held.length ? `${w} held ${plural(h.held.length, 'enemy', 'enemies')}` : `${w} held no one`); }
+  for (const h of s.hedges) if (h.t >= h.dur) {
+    const w = h.kind === 'shield' ? 'The shield wall' : h.kind === 'eels' ? 'The eels' : 'The hedge';
+    // those that reached the spot soon after it withered (and were not held by it): a later pulse would have caught them
+    const after = s.enemies.filter((e) => alive(e) && !isRare(e.type) && !h.held.includes(e.id) && h.stops.some((st) => st.lane === e.lane && e.s < st.s && etaTo(e, st.s) <= h.dur)).length;
+    endVerdict(s, h.towerId, h.held.length, `${w} held`, h.passed, after, 'held', h.at, h.stops.map((st) => ({ lane: st.lane, s0: st.s - 1, s1: st.s })));
+    judgeFeats(s, h.pid);
+  }
   s.hedges = s.hedges.filter((h) => h.t < h.dur);
   for (const f of s.fires) f.t += dt;
-  for (const f of s.fires) if (f.t >= f.dur) endResult(s, f.towerId, f.hit.length ? `The fire burned ${plural(f.hit.length, 'enemy', 'enemies')}` : 'The fire burned no one');
+  for (const f of s.fires) if (f.t >= f.dur) {
+    const after = s.enemies.filter((e) => alive(e) && !isRare(e.type) && !f.hit.includes(e.id) && f.ranges.some((r) => r.lane === e.lane && e.s < r.s0 && etaTo(e, r.s0) <= f.dur)).length;
+    endVerdict(s, f.towerId, f.hit.length, 'The fire burned', f.passed, after, 'hit', f.pts[Math.floor(f.pts.length / 2)], f.ranges);
+    judgeFeats(s, f.pid);
+  }
   s.fires = s.fires.filter((f) => f.t < f.dur);
   for (const pl of s.pools) pl.t += dt;
-  for (const pl of s.pools) if (pl.t >= pl.dur) endResult(s, pl.towerId, pl.hit.length ? `The ink slowed ${plural(pl.hit.length, 'enemy', 'enemies')}` : 'The ink slowed no one');
+  for (const pl of s.pools) if (pl.t >= pl.dur) {
+    const after = s.enemies.filter((e) => alive(e) && !isRare(e.type) && !pl.hit.includes(e.id) && pl.ranges.some((r) => r.lane === e.lane && e.s < r.s0 && etaTo(e, r.s0) <= pl.dur)).length;
+    endVerdict(s, pl.towerId, pl.hit.length, 'The ink slowed', pl.passed, after, 'slowed', pl.pts[Math.floor(pl.pts.length / 2)], pl.ranges);
+    judgeFeats(s, pl.pid);
+  }
   s.pools = s.pools.filter((pl) => pl.t < pl.dur);
   for (const r of s.rallies) r.t += dt;
   s.rallies = s.rallies.filter((r) => r.t < r.dur);
@@ -930,6 +1156,7 @@ export function step(s: GameState, dtRaw: number) {
   // Enemy movement
   for (const e of s.enemies) {
     e.hit = Math.max(0, e.hit - dt);
+    if (e.jolt) e.jolt = Math.max(0, e.jolt - dt);
     if (e.shredT > 0) { e.shredT -= dt; if (e.shredT <= 0) e.shred = 0; }
     if (e.vulnT > 0) e.vulnT = Math.max(0, e.vulnT - dt);
     if (e.slowT) e.slowT = Math.max(0, e.slowT - dt);
@@ -968,7 +1195,7 @@ export function step(s: GameState, dtRaw: number) {
   for (const f of s.fires) {
     for (const e of s.enemies) {
       if (f.ranges.some((r) => r.lane === e.lane && e.s >= r.s0 && e.s <= r.s1)) {
-        if (!f.hit.includes(e.id)) f.hit.push(e.id);
+        if (!f.hit.includes(e.id)) { f.hit.push(e.id); e.jolt = 0.35; }
         hurt(s, e, BALANCE.pulses.fireDps * dt, true);
       }
     }
@@ -977,7 +1204,7 @@ export function step(s: GameState, dtRaw: number) {
   for (const pl of s.pools) {
     for (const e of s.enemies) {
       if (pl.ranges.some((r) => r.lane === e.lane && e.s >= r.s0 && e.s <= r.s1)) {
-        if (!pl.hit.includes(e.id)) pl.hit.push(e.id);
+        if (!pl.hit.includes(e.id)) { pl.hit.push(e.id); e.jolt = 0.35; }
         hurt(s, e, BALANCE.pulses.floodDps * dt, true);
       }
     }
@@ -1049,7 +1276,11 @@ export function step(s: GameState, dtRaw: number) {
         }
         if (v && --v.left <= 0) {
           const t = towerById(s, v.towerId);
-          if (t) result(s, t, volleyResult(v.what, v.hit.length), v.shared);
+          if (t) {
+            if (v.hit.length) result(s, t, volleyResult(v.what, v.hit.length), v.shared, undefined, v.at);
+            else { const m = missVerdict(s, spansNear(v.at, 120)); result(s, t, `${volleyResult(v.what, 0)}: ${m.text.replace('Missed: ', '')}`, v.shared, m.note, v.at, true); }
+          }
+          judgeFeats(s, v.pid);
           s.volleys = s.volleys.filter((x) => x !== v);
         }
       } else {
@@ -1120,6 +1351,10 @@ function endWave(s: GameState) {
   s.volleys = [];
   s.sharedSpend = null;
   s.night = 0;
+  s.echoes = [];
+  s.arrivals = [];
+  s.patienceT = 0;
+  s.lastSpawnAt = { mill: -99, king: -99 };
   s.projectiles = [];
   s.warnings = [];
   s.stones = [];
@@ -1136,8 +1371,20 @@ function endWave(s: GameState) {
 }
 
 /** A follow-up line when a lasting effect (hedge, fire, ink) ends: what it did over its whole life. */
-function endResult(s: GameState, towerId: string, text: string) {
-  s.pulseResults.push({ towerId, text, t: 0, dur: 2.8 });
+function endResult(s: GameState, towerId: string, text: string, note?: string, at?: Vec, miss = false) {
+  s.pulseResults.push({ towerId, text, note, t: 0, dur: 4.2, at, miss });
+}
+/**
+ * When a lasting effect ends, say what it did and whether it was early or late: how many had already
+ * gone past when it began (fire earlier) and how many came along only after it was gone (fire later).
+ */
+function endVerdict(s: GameState, towerId: string, n: number, lead: string, passed: number, after: number, word: string, at: Vec | undefined, spans: { lane: LaneId; s0: number; s1: number }[]) {
+  const bits: string[] = [];
+  if (passed) bits.push(`${passed} had already passed: firing earlier would catch them`);
+  if (after) bits.push(`${after} arrived just after: firing later would catch them`);
+  if (n) endResult(s, towerId, `${lead} ${plural(n, 'enemy', 'enemies')}`, bits.join(' · ') || 'well timed', at);
+  else if (bits.length) endResult(s, towerId, passed && !after ? 'Missed: too late' : after && !passed ? 'Missed: too early' : 'Missed', bits.join(' · '), at, true);
+  else { const m = missVerdict(s, spans); endResult(s, towerId, m.text, m.note || `nobody was ${word}`, at, true); }
 }
 
 /** Pulse flight progress for rendering: point along the thread. */

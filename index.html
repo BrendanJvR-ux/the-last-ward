@@ -4,14 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#93a59c" />
-    <title>Defence of Goosebridge Castle</title>
+    <title>The Last Ward</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M10 30 L12 10 L8 10 L16 2 L24 10 L20 10 L22 30Z' fill='%237a2026' stroke='%232a1f17' stroke-width='1.5'/%3E%3C/svg%3E" />
   </head>
   <body>
     <div id="app">
       <header id="hud" aria-label="Status">
         <div class="brand">
-          <h1>Defence of Goosebridge Castle</h1>
+          <h1>The Last Ward</h1>
         </div>
         <dl class="stats">
           <div class="stat" id="stat-hp"><dt>Castle</dt><dd><span id="hp"></span><span class="hpbar"><i id="hpbar"></i></span></dd></div>
@@ -42,6 +42,7 @@
     </div>
     <div id="menu" class="menu" hidden role="dialog" aria-label="Main menu"></div>
     <div id="tutorial" class="tutorial" hidden role="dialog" aria-modal="true" aria-labelledby="tut-title"></div>
+    <div id="spellbook" class="tutorial spellbook" hidden role="dialog" aria-modal="true" aria-labelledby="spell-title"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

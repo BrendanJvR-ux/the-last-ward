@@ -17,6 +17,9 @@ export const INK = '#3a2212';
 export const INK2 = 'rgba(58,34,18,0.5)';
 export const PAPER = '#e4d3b6';
 export const GOLD = '#c39634';
+/** The fill inside creature drawings: paper normally, a darker wash while enemies are drawn on the battlefield. */
+let FILL = PAPER;
+export function figureFill(c: string | null) { FILL = c ?? PAPER; }
 export const sepia = (a: number) => `rgba(92,58,30,${a})`;
 export const seed = (x: number, y: number, k = 0) => rng(((Math.round(x) * 73856093) ^ (Math.round(y) * 19349663) ^ (k * 83492791)) >>> 0);
 
@@ -79,7 +82,7 @@ export function limbs(ctx: C, segs: Seg[], R: R, shade = true) {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const seg = (s: Seg) => { ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke(); };
   ctx.strokeStyle = INK; for (const s of segs) { ctx.lineWidth = s.w > 2 ? s.w + 1.6 : Math.max(0.5, s.w * 0.8); seg(s); }
-  ctx.strokeStyle = PAPER; for (const s of segs) if (s.w > 2) { ctx.lineWidth = s.w; seg(s); }
+  ctx.strokeStyle = FILL; for (const s of segs) if (s.w > 2) { ctx.lineWidth = s.w; seg(s); }
   const knots: [number, number, number][] = [];
   for (const s of segs) {
     if (s.w <= 3) continue;
@@ -107,7 +110,7 @@ export function limbs(ctx: C, segs: Seg[], R: R, shade = true) {
     ctx.stroke();
     if (s.w > 7 && R() < 0.45) knots.push([s.x1 + dx * 0.5 + nx * (R() - 0.5) * s.w * 0.4, s.y1 + dy * 0.5 + ny * (R() - 0.5) * s.w * 0.4, s.w * 0.22]);
   }
-  for (const [kx, ky, kr] of knots) { ctx.fillStyle = PAPER; ctx.beginPath(); ctx.ellipse(kx, ky, kr * 0.8, kr * 1.1, 0, 0, Math.PI * 2); ctx.fill(); whorl(ctx, kx, ky, kr, R, 0.45); }
+  for (const [kx, ky, kr] of knots) { ctx.fillStyle = FILL; ctx.beginPath(); ctx.ellipse(kx, ky, kr * 0.8, kr * 1.1, 0, 0, Math.PI * 2); ctx.fill(); whorl(ctx, kx, ky, kr, R, 0.45); }
 }
 
 export function eye(ctx: C, x: number, y: number, r: number, look = 0.25, shut = false) {
@@ -162,7 +165,7 @@ export function proteaHead(ctx: C, x: number, y: number, s: number, R: R) {
   for (let i = 0; i < 15; i++) { const a = -Math.PI + (i / 14) * Math.PI; ctx.moveTo(Math.cos(a) * 2, -3 + Math.sin(a) * 2); ctx.lineTo(Math.cos(a) * 6 + (R() - 0.5), -4 + Math.sin(a) * 7); }
   ctx.stroke();
   // bracts
-  ctx.fillStyle = PAPER; ctx.lineWidth = 0.7;
+  ctx.fillStyle = FILL; ctx.lineWidth = 0.7;
   for (let i = 0; i < 7; i++) {
     const a = -Math.PI / 2 + (i - 3) * 0.38, L = 7 + (3 - Math.abs(i - 3)) * 0.8;
     ctx.beginPath(); ctx.moveTo(Math.cos(a + 0.5) * 2, 2); ctx.quadraticCurveTo(Math.cos(a) * L * 0.7 - 1, Math.sin(a) * L * 0.4 + 2, Math.cos(a) * L, Math.sin(a) * L * 0.55 + 0.5);
@@ -387,7 +390,7 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     // leaves off the back
     for (const [ly, la] of [[-17, 0], [-21, -0.5]] as [number, number][]) {
       ctx.save(); ctx.translate(-1, ly); ctx.rotate(la + Math.sin(bob * 0.5) * 0.1);
-      ctx.strokeStyle = INK; ctx.fillStyle = PAPER; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-7, -5, -12, 0); ctx.quadraticCurveTo(-6, 3, 0, 0); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = INK; ctx.fillStyle = FILL; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-7, -5, -12, 0); ctx.quadraticCurveTo(-6, 3, 0, 0); ctx.fill(); ctx.stroke();
       ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-11, 0); for (let v = -2; v > -10; v -= 2) { ctx.moveTo(v, 0); ctx.lineTo(v - 2, -2); ctx.moveTo(v, 0); ctx.lineTo(v - 2, 1.6); } ctx.stroke();
       ctx.restore();
     }
@@ -399,7 +402,7 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     const st = Math.sin(bob) * 1.6;
     ctx.fillStyle = INK; ctx.fillRect(-4 + st, -8, 3, 8); ctx.fillRect(1 - st, -8, 3, 8);
     const coat = () => { ctx.beginPath(); ctx.moveTo(-8, -6); ctx.quadraticCurveTo(-9, -18, -5, -26); ctx.lineTo(5, -26); ctx.quadraticCurveTo(9, -18, 8, -6); ctx.closePath(); };
-    ctx.fillStyle = PAPER; coat(); ctx.fill();
+    ctx.fillStyle = FILL; coat(); ctx.fill();
     ctx.save(); coat(); ctx.clip();
     ctx.fillStyle = INK; ctx.fillRect(-10, -12, 20, 3.5);
     ctx.fillStyle = PAPER; for (let i = -9; i < 10; i += 3) { ctx.beginPath(); ctx.arc(i, -10.2, 0.7, 0, Math.PI * 2); ctx.fill(); }
@@ -411,11 +414,11 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     // sash in oxblood so the bearer still reads as the marked one
     ctx.strokeStyle = 'rgba(122,40,32,0.85)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-6, -24); ctx.lineTo(6, -8); ctx.stroke();
     // scarf coils
-    ctx.fillStyle = PAPER; ctx.strokeStyle = INK; ctx.lineWidth = 0.7;
+    ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 0.7;
     ctx.beginPath(); ctx.ellipse(0, -27, 7, 3.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.beginPath(); for (let i = -6; i <= 6; i += 1.5) { ctx.moveTo(i, -30); ctx.lineTo(i + 0.6, -24); } ctx.stroke();
     // head: long nose, goggles, crest of spikes
-    ctx.fillStyle = PAPER; ctx.beginPath(); ctx.moveTo(-4, -29); ctx.quadraticCurveTo(-5, -38, 1, -38); ctx.lineTo(9, -33); ctx.lineTo(3, -31); ctx.lineTo(3, -29); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = FILL; ctx.beginPath(); ctx.moveTo(-4, -29); ctx.quadraticCurveTo(-5, -38, 1, -38); ctx.lineTo(9, -33); ctx.lineTo(3, -31); ctx.lineTo(3, -29); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.lineWidth = 0.5; ctx.beginPath();
     for (let i = 0; i < 34; i++) { const a = -Math.PI * 0.95 + (i / 33) * Math.PI * 0.8; ctx.moveTo(-1 + Math.cos(a) * 3, -36 + Math.sin(a) * 2); ctx.lineTo(-4 + Math.cos(a) * (15 + R() * 7), -37 + Math.sin(a) * (14 + R() * 7)); }
     ctx.stroke();
@@ -438,7 +441,7 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
       const step = kneel ? 0 : Math.sin(bob + ph) * 3;
       const top = -30 + drop;
       const leg = () => { ctx.beginPath(); ctx.moveTo(lx - 4, top); ctx.quadraticCurveTo(lx - 5 + step, (top - 3) / 2, lx - 3 + step * 1.5, -3); ctx.lineTo(lx + 3 + step * 1.5, -3); ctx.quadraticCurveTo(lx + 4 + step, (top - 3) / 2, lx + 4, top); ctx.closePath(); };
-      ctx.fillStyle = PAPER; leg(); ctx.fill();
+      ctx.fillStyle = FILL; leg(); ctx.fill();
       ctx.save(); leg(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.6; ctx.beginPath();
       for (let r = top + 2; r < -3; r += 3) { ctx.moveTo(lx - 8, r); ctx.quadraticCurveTo(lx, r + 1.5, lx + 8, r); }
       ctx.stroke(); ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 1; leg(); ctx.stroke();
@@ -447,7 +450,7 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     ctx.save(); ctx.translate(0, drop); if (kneel) ctx.rotate(0.06);
     // tail fan, swishing
     const sw = kneel ? 0 : Math.sin(bob * 0.7) * 4;
-    ctx.fillStyle = PAPER; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+    ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 1;
     const tail = () => { ctx.beginPath(); ctx.moveTo(-40, -44); ctx.quadraticCurveTo(-56, -70 + sw, -66, -74 + sw); ctx.quadraticCurveTo(-60, -48, -70, -20 + sw); ctx.quadraticCurveTo(-54, -26, -40, -36); ctx.closePath(); };
     tail(); ctx.fill();
     ctx.save(); tail(); ctx.clip(); ctx.lineWidth = 0.5; ctx.beginPath();
@@ -455,11 +458,11 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     ctx.stroke(); ctx.restore(); ctx.lineWidth = 1; tail(); ctx.stroke();
     // body with scales
     const body = () => { ctx.beginPath(); ctx.moveTo(-42, -40); ctx.bezierCurveTo(-36, -72, 24, -76, 36, -56); ctx.lineTo(38, -30); ctx.bezierCurveTo(20, -18, -30, -18, -42, -40); ctx.closePath(); };
-    ctx.fillStyle = PAPER; body(); ctx.fill();
+    ctx.fillStyle = FILL; body(); ctx.fill();
     ctx.save(); body(); ctx.clip();
     ctx.strokeStyle = INK; ctx.lineWidth = 0.55;
     for (let row = 0, yy = -76; yy < -34; yy += 3.6, row++) { ctx.beginPath(); for (let xx = -46 + (row % 2) * 3; xx < 40; xx += 6) { ctx.moveTo(xx + 3, yy); ctx.arc(xx, yy, 3, 0, Math.PI); } ctx.stroke(); }
-    ctx.fillStyle = PAPER; ctx.beginPath(); ctx.moveTo(-44, -34); ctx.bezierCurveTo(-20, -40, 10, -36, 40, -40); ctx.lineTo(40, -10); ctx.lineTo(-44, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = FILL; ctx.beginPath(); ctx.moveTo(-44, -34); ctx.bezierCurveTo(-20, -40, 10, -36, 40, -40); ctx.lineTo(40, -10); ctx.lineTo(-44, -10); ctx.closePath(); ctx.fill();
     ctx.beginPath(); for (let i = 0; i < 6; i++) { ctx.moveTo(-44, -32 + i * 2.4); ctx.bezierCurveTo(-20, -38 + i * 2.6, 10, -34 + i * 2.2, 40, -38 + i * 2.6); } ctx.stroke();
     ctx.fillStyle = sepia(0.25); ctx.fillRect(-50, -34, 100, 20);
     ctx.restore();
@@ -467,10 +470,10 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(-42, -38); ctx.bezierCurveTo(-30, -42, -20, -34, -10, -40); ctx.bezierCurveTo(0, -44, 10, -36, 22, -41); ctx.stroke();
     // pectoral fin
     const fin = () => { ctx.beginPath(); ctx.moveTo(-4, -46); ctx.lineTo(-22, -54); ctx.lineTo(-20, -40); ctx.closePath(); };
-    ctx.fillStyle = PAPER; fin(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = FILL; fin(); ctx.fill(); ctx.stroke();
     hatch(ctx, fin, [-22, -54, 18, 14], 1.2, 1.6, 0.4);
     // the empty socket where its name-stone belonged
-    ctx.fillStyle = PAPER; ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
+    ctx.fillStyle = FILL; ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.ellipse(8, -50, 7, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     hatch(ctx, () => { ctx.beginPath(); ctx.ellipse(8, -50, 7, 6, 0, Math.PI * 0.95, Math.PI * 2.05); ctx.ellipse(8, -48, 6, 4, 0, 0, Math.PI, true); }, [1, -56, 14, 10], 0.5, 1, 0.5);
     // the cairn town on its back
@@ -478,11 +481,11 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     for (const [tx, tw, th] of towers) {
       const base = -70 + Math.abs(tx) * 0.12;
       const tw2 = tw / 2;
-      ctx.fillStyle = PAPER; ctx.fillRect(tx - tw2, base - th, tw, th);
+      ctx.fillStyle = FILL; ctx.fillRect(tx - tw2, base - th, tw, th);
       hatch(ctx, () => { ctx.beginPath(); ctx.rect(tx + tw2 * 0.2, base - th, tw2 * 0.8, th); }, [tx, base - th, tw2, th], 0.2, 1.3, 0.45);
       ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.strokeRect(tx - tw2, base - th, tw, th);
       ctx.fillStyle = INK; ctx.fillRect(tx - 1, base - th * 0.6, 2, 3.5);
-      ctx.fillStyle = PAPER; ctx.beginPath(); ctx.moveTo(tx - tw2 - 1.5, base - th); ctx.lineTo(tx, base - th - tw * 0.9); ctx.lineTo(tx + tw2 + 1.5, base - th); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = FILL; ctx.beginPath(); ctx.moveTo(tx - tw2 - 1.5, base - th); ctx.lineTo(tx, base - th - tw * 0.9); ctx.lineTo(tx + tw2 + 1.5, base - th); ctx.closePath(); ctx.fill(); ctx.stroke();
       hatch(ctx, () => { ctx.beginPath(); ctx.moveTo(tx, base - th - tw * 0.9); ctx.lineTo(tx + tw2 + 1.5, base - th); ctx.lineTo(tx, base - th); ctx.closePath(); }, [tx, base - th - tw, tw2 + 2, tw], 1.1, 1.2, 0.45);
       const fy = base - th - tw * 0.9;
       ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(tx, fy); ctx.lineTo(tx, fy - 6); ctx.stroke();
@@ -490,7 +493,7 @@ export function enemyInk(ctx: C, type: EnemyType, x: number, y: number, dir: num
     }
     // a ribbed shell hood behind the face
     const hood = () => { ctx.beginPath(); ctx.ellipse(32, -46, 11, 27, 0.05, 0, Math.PI * 2); };
-    ctx.fillStyle = PAPER; hood(); ctx.fill();
+    ctx.fillStyle = FILL; hood(); ctx.fill();
     ctx.save(); hood(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.5; ctx.beginPath();
     for (let i = -26; i <= 26; i += 1.8) { ctx.moveTo(20, -46 + i); ctx.quadraticCurveTo(32, -46 + i * 1.15, 44, -46 + i); }
     ctx.stroke(); ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 1.2; hood(); ctx.stroke();
@@ -1260,7 +1263,7 @@ export function warDog(ctx: C, x: number, y: number, dir: number, bob: number) {
     ctx.quadraticCurveTo(13, -8, 8, -8); ctx.quadraticCurveTo(0, -11, -6, -10);
     ctx.quadraticCurveTo(-12, -9, -14, -13); ctx.closePath();
   };
-  ctx.fillStyle = PAPER; body(); ctx.fill();
+  ctx.fillStyle = FILL; body(); ctx.fill();
   hatch(ctx, body, [-15, -22, 30, 15], -0.9, 2.2, 0.35, INK, R);
   // short coat: ticks along the back
   ctx.save(); body(); ctx.clip(); ctx.fillStyle = sepia(0.35); ctx.fillRect(-16, -22, 32, 5); ctx.restore();
@@ -1275,7 +1278,7 @@ export function warDog(ctx: C, x: number, y: number, dir: number, bob: number) {
     ctx.beginPath(); ctx.moveTo(9, -17); ctx.quadraticCurveTo(13, -25, 18, -25);
     ctx.lineTo(25, -22); ctx.lineTo(25, -20); ctx.lineTo(18, -19); ctx.quadraticCurveTo(14, -15, 12, -13); ctx.closePath();
   };
-  ctx.fillStyle = PAPER; head(); ctx.fill();
+  ctx.fillStyle = FILL; head(); ctx.fill();
   hatch(ctx, head, [9, -27, 17, 15], 0.9, 2.2, 0.3);
   ctx.strokeStyle = INK; ctx.lineWidth = 1.1; head(); ctx.stroke();
   // a soft ear folded back along the skull
