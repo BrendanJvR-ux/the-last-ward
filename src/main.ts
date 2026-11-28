@@ -6,6 +6,7 @@ import {
   towerDamage, fireRate, towerRange, toast, traceCheck, setLevel, RARE_TYPES, pulsePreview, type SpellId,
 } from './game';
 import { forecast } from './forecast';
+import { Ambience } from './audio';
 import {
   MAP_W, MAP_H, NODE, FOUNDATION_IDS, INKWELL, snapToNetwork, nearestOnLane,
   routeToEdgePoint, dist, type Vec,
@@ -358,6 +359,7 @@ function handleAction(e: Event) {
     case 'closeMenu': closeMenu(); break;
     case 'menuStart': menuView = 'levels'; renderMenu(); return;
     case 'howToPlay': openTutorial(); return;
+    case 'menuSound': toggleSound(); renderMenu(); return;
     case 'menuRewards': menuView = 'rewards'; renderMenu(); return;
     case 'menuCasebook': menuView = 'casebook'; renderMenu(); return;
     case 'menuExit': menuView = 'exit'; renderMenu(); return;
@@ -443,6 +445,16 @@ function toggleSpeed() {
   try { localStorage.setItem(SPEED_KEY, String(s.speed)); } catch { /* private mode */ }
 }
 $('btnSpeed').addEventListener('click', toggleSpeed);
+/** Background sound: on unless turned off, remembered in this browser. It starts with the first click or key. */
+const SOUND_KEY = 'goosebridge.sound';
+const sound = new Ambience((() => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } })());
+function toggleSound() {
+  sound.setEnabled(!sound.enabled);
+  try { localStorage.setItem(SOUND_KEY, sound.enabled ? 'on' : 'off'); } catch { /* private mode */ }
+}
+$('btnSound').addEventListener('click', (ev) => { ev.stopPropagation(); toggleSound(); });
+for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => sound.unlock(), { capture: true });
+document.addEventListener('visibilitychange', () => sound.onVisibility());
 $('btnRestart').addEventListener('click', restart);
 
 function togglePause() {
@@ -479,6 +491,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'p' || e.key === 'P' || (e.key === ' ' && tag !== 'BUTTON')) { e.preventDefault(); togglePause(); return; }
   if ((e.key === 'u' || e.key === 'U') && s.phase === 'prep') { undoTrace(s); return; }
   if (e.key === 'f' || e.key === 'F') { toggleSpeed(); return; }
+  if (e.key === 'm' || e.key === 'M') { toggleSound(); return; }
   if (e.key === 'Enter' && tag !== 'BUTTON' && s.phase === 'prep') { markLessons(); startWave(s); return; }
   if (s.phase === 'combat' && /^[1-9]$/.test(e.key)) {
     const prepared = pulseable();
@@ -889,6 +902,9 @@ function renderHud() {
   $('btnSpeed').textContent = fast ? '\u25B6\u25B6 Speed \u00d72' : '\u25B6 Speed \u00d71';
   $('btnSpeed').classList.toggle('on', fast);
   $('btnSpeed').setAttribute('aria-pressed', String(fast));
+  $('btnSound').textContent = sound.enabled ? '\u266A Sound on' : 'Sound off';
+  $('btnSound').classList.toggle('on', sound.enabled);
+  $('btnSound').setAttribute('aria-pressed', String(sound.enabled));
   document.body.dataset.phase = s.phase;
 }
 
@@ -1017,6 +1033,7 @@ function renderMenu() {
         <button data-act="menuCasebook">Rare creature casebook<small>${recordedCount()} of ${RARE_TYPES.length} recorded</small></button>
         <button data-act="menuRewards">Redeem rewards<small>${seals()} Wizard's Seal${seals() === 1 ? '' : 's'}</small></button>
         <button data-act="howToPlay">How to play<small>a short guide on parchment</small></button>
+        <button data-act="menuSound" aria-pressed="${sound.enabled}">Sound: ${sound.enabled ? 'on' : 'off'}<small>${sound.enabled ? 'wind, birds and a quiet tune · M to turn off' : 'press to hear the place and its tune'}</small></button>
         <button data-act="menuExit">Exit</button>
       </nav>`;
   } else if (menuView === 'levels') {
@@ -1222,6 +1239,7 @@ function refresh(now: number) {
   const os = `${s.phase}|${s.paused}`;
   if (os !== overlaySig) { overlaySig = os; renderOverlay(); }
   renderHud();
+  sound.update({ level: s.level, phase: menuOpen ? 'menu' : s.phase, paused: s.paused || !spellEl.hidden });
   renderToasts();
   renderInspect();
   const k = canvas.width / MAP_W;
@@ -1246,6 +1264,7 @@ requestAnimationFrame(frame);
 // Debug / automated-check hooks (harmless in play): inspect state, advance the clock.
 Object.assign(window, {
   __ward: () => s,
+  __sound: () => sound,
   __advance: (seconds: number) => {
     for (let t = 0; t < seconds && !s.paused; t += 1 / 30) step(s, 1 / 30);
     refresh(performance.now());

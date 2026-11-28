@@ -114,6 +114,7 @@ Then open http://localhost:5173/ (the game) or http://localhost:5173/styles.html
 | Pulse | Double-click / double-tap a tower with a wet ink drop or a gold seal, or press its **Pulse** button in the margin. Hover (or press and hold on touch) to preview first | `1`–`9` pulse ready towers in margin order (gilded first); focus a Pulse button to preview |
 | Pause | **Pause** | `P` or `Space` |
 | Speed | **Speed ×1 / ×2** in the top bar runs the battle at double speed (lit while on; remembered in this browser) | `F` |
+| Sound | **Sound on / off** in the top bar (and on the title menu) turns the background sound on or off, remembered in this browser. Each level has its own ambience (wind and birds over the fields, crows and a chapel bell in the courtyard, the hearth crackling and water dripping in the keep, lapping water and frogs in the fen, a howling wind and owls on the downs) under a quiet modal tune that quickens, with a soft drumbeat, while a wave is on. It is all made in the browser with Web Audio; there are no sound files. It starts with your first click or key press, as browsers require. | `M` |
 | Inspect an enemy | Click / tap it during a wave | |
 | Restart | **Restart** (immediate) | |
 | Wave preview | The ▴/▾ on the bookmark folds it (it folds itself during battle) | |
