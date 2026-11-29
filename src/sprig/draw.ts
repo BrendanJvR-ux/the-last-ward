@@ -811,7 +811,7 @@ export function gearIcon(ctx: C, slot: Slot, id: string) {
   if (slot === 'armour') {
     if (id !== 'none') { ctx.translate(-1, 50); ctx.scale(2, 2); armourInk(ctx, id as ArmourId, 1); }
   } else if (slot === 'spell') {
-    if (id !== 'none') spellIcon(ctx, id as SpellId, 1);
+    if (id !== 'none') spellIcon(ctx, id as SpellId, 1.35);
   } else if (slot === 'main') {
     if (id === 'whip') { ctx.translate(-14, 14); whip(ctx, { x: 0, y: 0 }, 0.6, rng(2), 30); }
     else if (id === 'pike') { shaft(ctx, -18, 16, 12, -12, 1.4); thornHead(ctx, 12, -12, Math.atan2(-28, 30)); }
