@@ -9,7 +9,8 @@ import { talk, marks } from './talk';
 import { NPC_NAME, setUseKeyLabel } from './scenery';
 import { ACTIONS, loadBindings, saveBindings, defaultBindings, bind, unbind, codesOf, jumpCodes, keyName, keysFor, RESERVED, type Action } from './controls';
 import { hadedaPortrait } from './cape';
-import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
+import { arrivalCard, leavingLine, type Arrival } from './arrive';
+import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
@@ -32,6 +33,15 @@ let banner: { text: string; t: number } | null = null;
 let offer: UpgradeId[] = [];
 /** A fade between areas: counts down while the next one comes in. */
 let fade = 0;
+/** The card naming the place Sprig has just come into. */
+let arrival: { card: Arrival; t: number; life: number } | null = null;
+/** Sprig walking out of a place: the screen darkens, a word says where he goes, then the next place comes in. */
+let leaving: { to: AreaId; entry: string; heal: boolean; t: number } | null = null;
+/** The word on the dark screen, kept until the next place has faded in. */
+let darkWord = '';
+const LEAVE = 0.6, ARRIVE = 5.5;
+/** Whether this visit has named the first place yet. */
+let greeted = false;
 /** Who Sprig is talking to. */
 let talking: NpcId | null = null;
 /** Which shelf of the stall is open. */
@@ -100,18 +110,25 @@ document.querySelector<HTMLButtonElement>('[data-journal]')?.addEventListener('p
 function startRun() {
   if (world.state !== 'play') { save.area = 'green'; save.entry = 'start'; world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); }
   keys.clear();
+  if (!greeted) { greeted = true; arrival = { card: arrivalCard(save, save.area, save.area), t: ARRIVE, life: ARRIVE }; }
   show('play');
 }
 /** Walk out of one area into the next: a short fade, and the new place comes in where the way leads. */
 function travel(to: AreaId, entry: string) {
-  const hp = world.player.hp;
+  const hp = world.player.hp, from = save.area;
   save.area = to; save.entry = entry;
   if (!save.visited.includes(to)) save.visited.push(to);
   writeSave(save);
   world = enterArea(statsOf(save), to, entry, save, hp);
   layers = buildLayers(world);
   snapCamera(); fade = 1; keys.clear();
-  banner = { text: AREA_NAME[to], t: 2.2 };
+  banner = null;
+  if (to !== from) arrival = { card: arrivalCard(save, to, from), t: ARRIVE, life: ARRIVE };
+}
+/** Begin walking out: darken, name the leaving, then travel. */
+function depart(to: AreaId, entry: string, heal = false) {
+  if (leaving) return;
+  leaving = { to, entry, heal, t: LEAVE }; darkWord = leavingLine(save.area, to); keys.clear();
 }
 function snapCamera() {
   const p = world.player;
@@ -481,7 +498,7 @@ function levelsPanel() {
   </section>`;
   ui.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.level as AreaId;
-    travel(a, LEVEL_ENTRY[a]); world.player.hp = world.stats.hearts; show('play');
+    show('play'); depart(a, LEVEL_ENTRY[a], true);
   }));
   wire();
 }
@@ -512,16 +529,20 @@ const DT = 1 / 120;
 let acc = 0, last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  if (screen === 'play') {
+  if (screen === 'play' && leaving) {
+    acc = 0; leaving.t -= dt; fade = Math.min(1, 1 - leaving.t / LEAVE);
+    if (leaving.t <= 0) { const l = leaving; leaving = null; travel(l.to, l.entry); if (l.heal) world.player.hp = world.stats.hearts; }
+  } else if (screen === 'play') {
     acc += dt;
     while (acc >= DT) {
       step(world, input(), DT); onEvents(world); acc -= DT;
-      if (world.exitTo) { const x = world.exitTo; world.exitTo = null; travel(x.to, x.entry); break; }
+      if (world.exitTo) { const x = world.exitTo; world.exitTo = null; depart(x.to, x.entry); break; }
       if (screen !== 'play') break;
     }
   } else acc = 0;
-  fade = Math.max(0, fade - dt * 2.5);
+  if (!leaving) fade = Math.max(0, fade - dt * 1.8);
   if (banner && screen === 'play') banner.t -= dt;
+  if (arrival && screen === 'play' && !leaving) { arrival.t -= dt; if (banner && banner.t > 0) arrival.t = Math.min(arrival.t, 0.6); if (arrival.t <= 0) arrival = null; }
   const p = world.player;
   const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
   camX += (target - camX) * Math.min(1, dt * 5);
@@ -538,7 +559,9 @@ function draw(t: number) {
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Level ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
-  if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
+  if (arrival && !leaving && screen !== 'title') drawArrival(ctx, arrival.card, arrival.t, arrival.life);
+  if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); if (darkWord) drawLeaving(ctx, darkWord, fade * 1.4 - 0.2); }
+  if (fade <= 0 && !leaving) darkWord = '';
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);
 }
 function resize() {
@@ -564,7 +587,8 @@ Object.assign(window, {
       camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
       camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
       if (banner) banner.t -= DT;
-      fade = Math.max(0, fade - DT * 2.5);
+      if (arrival) { arrival.t -= DT; if (arrival.t <= 0) arrival = null; }
+      fade = Math.max(0, fade - DT * 1.8);
       if (world.exitTo) { const x = world.exitTo; world.exitTo = null; travel(x.to, x.entry); }
     }
     draw(performance.now() / 1000);

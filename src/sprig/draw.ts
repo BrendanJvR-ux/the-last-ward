@@ -972,3 +972,28 @@ export function drawCard(ctx: C, title: string, lines: string[], foot: string) {
   lines.forEach((l, i) => ctx.fillText(l, VIEW.w / 2, y + 112 + i * 34));
   ctx.font = 'italic 600 20px Palatino, Georgia, serif'; ctx.fillStyle = RED; ctx.fillText(foot, VIEW.w / 2, y + ch - 30);
 }
+
+/** The card that names a place as Sprig comes into it: a parchment ribbon high on the screen that eases in and fades. `t` counts down from `life`. */
+export function drawArrival(ctx: C, card: { eyebrow: string; title: string; lines: string[] }, t: number, life: number) {
+  if (t <= 0) return;
+  const age = life - t, a = Math.min(1, age / 0.5, t / 0.8), drop = (1 - Math.min(1, age / 0.5)) * -18;
+  const cw = 700, ch = 122 + card.lines.length * 28, x = VIEW.w / 2 - cw / 2, y = 96 + drop;
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(239,228,204,0.94)'; ctx.fillRect(x, y, cw, ch);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.strokeRect(x + 6, y + 6, cw - 12, ch - 12); ctx.lineWidth = 0.9; ctx.strokeRect(x + 12, y + 12, cw - 24, ch - 24);
+  ctx.textAlign = 'center';
+  ctx.font = 'italic 600 16px Palatino, Georgia, serif'; ctx.fillStyle = RED; ctx.fillText(card.eyebrow.toUpperCase().split('').join(' '), VIEW.w / 2, y + 40);
+  ctx.font = 'italic 600 40px Palatino, Georgia, serif'; ctx.fillStyle = INK; ctx.fillText(card.title, VIEW.w / 2, y + 82);
+  const tw = ctx.measureText(card.title).width / 2 + 24;
+  ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(VIEW.w / 2 - tw - 60, y + 70); ctx.lineTo(VIEW.w / 2 - tw, y + 70); ctx.moveTo(VIEW.w / 2 + tw, y + 70); ctx.lineTo(VIEW.w / 2 + tw + 60, y + 70); ctx.stroke();
+  ctx.font = 'italic 19px Palatino, Georgia, serif'; ctx.fillStyle = 'rgba(58,34,18,0.88)';
+  card.lines.forEach((l, i) => ctx.fillText(l, VIEW.w / 2, y + 116 + i * 28));
+  ctx.restore();
+}
+
+/** A word on the dark screen while Sprig walks out of a place. */
+export function drawLeaving(ctx: C, text: string, a: number) {
+  ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.textAlign = 'center';
+  ctx.font = 'italic 600 30px Palatino, Georgia, serif'; ctx.fillStyle = '#e4d3b6'; ctx.fillText(text, VIEW.w / 2, VIEW.h / 2 + 10);
+  ctx.restore();
+}
