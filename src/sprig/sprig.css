@@ -81,3 +81,5 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .map .room.here { background: rgba(195,150,52,0.3); }
 .map .room small { font-size: 11px; color: #a3201f; }
 @media (max-width: 760px) { .talk .split, .journal .split { grid-template-columns: 1fr; } }
+.pad.top { top: 12px; bottom: auto; right: 12px; z-index: 4; }
+.pad.top button { width: auto; height: 40px; border-radius: 6px; padding: 0 14px; font-size: 16px; }

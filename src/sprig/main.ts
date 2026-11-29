@@ -65,6 +65,11 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
   b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
 }
 canvas.addEventListener('pointerdown', () => { sound.unlock(); sfx.unlock(); if (screen === 'paused') show('play'); });
+// touch screens: a journal button (the keyboard uses Q or Tab); a second tap closes it again
+document.querySelector<HTMLButtonElement>('[data-journal]')?.addEventListener('pointerdown', (ev) => {
+  ev.preventDefault(); sound.unlock(); sfx.unlock();
+  if (screen === 'play') { backTo = 'play'; show('journal'); } else if (screen === 'journal') show('play');
+});
 
 function startRun() {
   if (world.state !== 'play') { save.area = 'green'; save.entry = 'start'; world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); }
