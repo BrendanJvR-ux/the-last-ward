@@ -200,7 +200,7 @@ function rock(ctx: C, s: Solid, R: () => number) {
 function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
   const hgt = Math.min(VIEW.h - s.y + 4, s.h);
   const body = () => { ctx.beginPath(); ctx.rect(s.x, s.y, s.w, hgt); };
-  ctx.fillStyle = theme === 'cave' ? '#7a6650' : theme === 'barrows' ? '#9a917e' : theme === 'wood' ? '#b8a684' : theme === 'vines' ? '#c49a74' : EARTH; body(); ctx.fill();
+  ctx.fillStyle = theme === 'cave' ? '#7a6650' : theme === 'barrows' ? '#9a917e' : theme === 'wood' ? '#b8a684' : theme === 'vines' ? '#dcbc98' : EARTH; body(); ctx.fill();
   hatch(ctx, body, [s.x, s.y, s.w, VIEW.h - s.y], 0.9, 3.2, 0.5, INK2, R);
   // chalk and flints in the bank
   ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
