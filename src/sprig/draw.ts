@@ -785,6 +785,12 @@ export function drawNpcOnly(ctx: C, w: World) { drawSceneryLive(ctx, w, 0, {}, f
 
 export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null, lvl: { level: number; into: number; need: number; purse: number; area?: string; quest?: string }) {
   const p = w.player;
+  // on the night and underground themes, ink text sinks into the dark: give it a parchment halo there
+  const dark = w.theme === 'cave' || w.theme === 'barrows';
+  const say = (txt: string, x: number, y: number) => {
+    if (dark) { ctx.save(); ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(239,228,204,0.88)'; ctx.strokeText(txt, x, y); ctx.restore(); }
+    ctx.fillText(txt, x, y);
+  };
   // hearts: little protea buds, filled while you have them
   for (let i = 0; i < w.stats.hearts; i++) {
     const x = 34 + i * 34, y = 40;
@@ -796,32 +802,34 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
   const lx = 40 + w.stats.hearts * 34;
   goldLeaf(ctx, lx, 44, 0);
   ctx.fillStyle = INK; ctx.font = 'italic 600 24px Palatino, Georgia, serif'; ctx.textAlign = 'left';
-  ctx.fillText(`${lvl.purse}`, lx + 18, 52);
+  say(`${lvl.purse}`, lx + 18, 52);
   // level and the sap gathered toward the next one
   const bx = lx + 90;
-  ctx.font = 'italic 600 20px Palatino, Georgia, serif'; ctx.fillText(`Level ${lvl.level}`, bx, 50);
+  ctx.font = 'italic 600 20px Palatino, Georgia, serif'; say(`Level ${lvl.level}`, bx, 50);
   const barX = bx + 82, barW = 150;
+  if (dark) { ctx.fillStyle = 'rgba(239,228,204,0.75)'; ctx.fillRect(barX - 1, 37, barW + 2, 14); }
   ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.strokeRect(barX, 38, barW, 12);
   ctx.fillStyle = '#6b8a3a'; ctx.fillRect(barX + 2, 40, (barW - 4) * Math.min(1, lvl.into / lvl.need), 8);
-  ctx.fillStyle = INK; ctx.font = 'italic 13px Palatino, Georgia, serif'; ctx.fillText('sap', barX + barW + 8, 49);
+  ctx.fillStyle = INK; ctx.font = 'italic 13px Palatino, Georgia, serif'; say('sap', barX + barW + 8, 49);
   // the hunt chain, while it runs
   const ch = w.chain;
   if (ch.n >= 2) {
     const mul = ch.n >= PHYS.spoils.chain3 ? 3 : ch.n >= PHYS.spoils.chain2 ? 2 : 1;
     ctx.font = 'italic 600 17px Palatino, Georgia, serif'; ctx.fillStyle = mul > 1 ? '#a3201f' : INK;
-    ctx.fillText(`Hunt chain ${ch.n}${mul > 1 ? ` · sap ×${mul}` : ''}`, bx, 76);
+    say(`Hunt chain ${ch.n}${mul > 1 ? ` · sap ×${mul}` : ''}`, bx, 76);
+    if (dark) { ctx.fillStyle = 'rgba(239,228,204,0.75)'; ctx.fillRect(bx - 1, 81, 152, 7); }
     ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(bx, 82, 150, 5);
     ctx.fillStyle = mul > 1 ? '#a3201f' : INK2; ctx.fillRect(bx + 1, 83, 148 * (ch.t / PHYS.spoils.chainT), 3);
   }
   // where Sprig is, the quest he is on, and the tally of this place's creeps
   ctx.textAlign = 'right'; ctx.fillStyle = INK;
-  if (lvl.area) { ctx.font = 'italic 600 18px Palatino, Georgia, serif'; ctx.fillText(lvl.area, VIEW.w - 30, 74); }
-  if (lvl.quest) { ctx.font = 'italic 15px Palatino, Georgia, serif'; ctx.fillStyle = '#7a2a1a'; ctx.fillText(`\u25C6 ${lvl.quest}`, VIEW.w - 30, 96); ctx.fillStyle = INK; }
-  if (w.foesTotal) { ctx.font = 'italic 14px Palatino, Georgia, serif'; ctx.fillText(`creeps ${w.kills} / ${w.foesTotal}`, VIEW.w - 30, lvl.quest ? 116 : 96); }
+  if (lvl.area) { ctx.font = 'italic 600 18px Palatino, Georgia, serif'; say(lvl.area, VIEW.w - 30, 74); }
+  if (lvl.quest) { ctx.font = 'italic 15px Palatino, Georgia, serif'; ctx.fillStyle = '#7a2a1a'; say(`\u25C6 ${lvl.quest}`, VIEW.w - 30, 96); ctx.fillStyle = INK; }
+  if (w.foesTotal) { ctx.font = 'italic 14px Palatino, Georgia, serif'; say(`creeps ${w.kills} / ${w.foesTotal}`, VIEW.w - 30, lvl.quest ? 116 : 96); }
   ctx.textAlign = 'left';
   ctx.textAlign = 'right'; ctx.font = 'italic 20px Palatino, Georgia, serif';
   const tm = Math.floor(w.time);
-  ctx.fillText(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);
+  say(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);
   const b = w.boss;
   if (b && b.closed && (b.state !== 'fallen' || b.t < 2)) {
     // the Hunt-Master's health, at the foot of the screen
