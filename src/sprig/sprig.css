@@ -83,3 +83,12 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 @media (max-width: 760px) { .talk .split, .journal .split { grid-template-columns: 1fr; } }
 .pad.top { top: 12px; bottom: auto; right: 12px; z-index: 4; }
 .pad.top button { width: auto; height: 40px; border-radius: 6px; padding: 0 14px; font-size: 16px; }
+/* the stall's shelves: weapons, armour, spells, charms */
+.shop .cols.two { grid-template-columns: 1fr 1fr; }
+.shop .tabs { display: flex; gap: 6px; margin: 4px 0 12px; border-bottom: 1px solid #3a2212; flex-wrap: wrap; }
+.shop .tabs button { border-bottom: none; border-radius: 4px 4px 0 0; padding: 6px 16px; opacity: 0.7; margin-bottom: -1px; }
+.shop .tabs button.on { opacity: 1; background: rgba(195,150,52,0.22); font-weight: 600; }
+.shop .shelf { min-height: 320px; }
+.shop .shelf > ul { max-width: 640px; }
+@media (max-width: 760px) { .shop .cols.two { grid-template-columns: 1fr; } }
+.quests .reward { display: block; font-size: 12.5px; font-style: italic; opacity: 0.75; margin-top: 2px; }

@@ -218,9 +218,9 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 - **The Old Tunnel**, down the well (press **E** at the well): dark, with a chest, a sleeping levy and a bramble wall that only a heavy blow breaks (a hammer, or a Bramble-Knight).
 - **The Barrows**, past that bramble: the barrow downs at night, and the last sail.
 
-**Quests** (the journal, **Q** or **Tab**, keeps them, with a map of places found): *The Miller's Lost Sails* (find four), *Gander's Training* (war dogs drop collars while it is on; he teaches the Leaf Glide), and *The Hunt on the Downs* (the wizard's). People with something for you show a gold **!**, or **?** when a quest is ready to hand in.
+**Quests** (the journal, **Q** or **Tab**, keeps them, with a map of places found): *The Miller's Lost Sails* (find four), *Gander's Training* (war dogs drop collars while it is on; he teaches the Leaf Glide), and *The Hunt on the Downs* (the wizard's). Every quest pays Gilded Leaves and sap when handed in (sails 30 and 60, collars 25 and 45, the Hunt 40 and 50), shown in the journal. People with something for you show a gold **!**, or **?** when a quest is ready to hand in.
 
-Controls: ← → run · Space (or ↑) jump · ↑ ↓ climb ladders · E talk, open, use doors · X close weapon · C ranged weapon · Q journal · P pause · M sound.
+Controls: ← → run · Space (or ↑) jump · ↑ ↓ climb ladders · E talk, open, use doors · X close weapon · C ranged weapon · V cast a spell · Q journal · P pause · M sound.
 
 The stage runs a long way across the downs before the Hunt-Master's arena (about two minutes for a typical run): the first pit and ledges, the drifting raft, the hound field and the broken causeway; then the **Chalk Steps** up to a high plateau, the **Two Rafts** over a wide gap, the **Hound Run** with ledges overhead, the **Barrow Lift** up the face of a ridge, **Bramble Hollow**'s thorn beds and hopping ledges, and the **Broken Bridge** of stepping stones; then the last stretch to the gate. Six lanterns and thirty-one Gilded Leaves along the way.
 
@@ -234,9 +234,13 @@ It has a light RPG layer, kept in this browser:
 
 - **Sap and levels.** Foes you bring down and leaves you pick up give sap. Each level offers three upgrades to choose one from (more hearts, reach, speed, jump, a mid-air glide, thick bark, quicker attacks, more shots).
 - **Growing up.** Little Sprig grows into Sprig at level 3; at level 6 he chooses a path for good, the **Scout** (quicker, glides, more shots, brings a Reed Blowpipe) or the **Bramble-Knight** (an extra heart, harder blows, barely knocked back, brings an Acorn Hammer); at level 10 he comes into **Bloom**. Each form has its own look.
-- **Gear from the wizard's shop**, bought with Gilded Leaves: a close weapon (Root Whip, Thorn Pike, Acorn Hammer, Cone-Mace Staff), a ranged one (Seed Sling, Twig Slingshot, Reed Blowpipe, Leaf Boomerang, Bramble Longbow) and a charm (Sugarbird Feather, Acorn Cap, Protea Charm, Little Lantern). Better gear opens up at higher levels.
+- **Gear from Mistress Heron's stall** in Hollow Green, bought with Gilded Leaves and kept for good, level after level. Four shelves:
+  - **Weapons**: a close weapon (Root Whip, Thorn Pike, Acorn Hammer, Cone-Mace Staff) and a ranged one (Seed Sling, Twig Slingshot, Reed Blowpipe, Leaf Boomerang, Bramble Longbow).
+  - **Armour**, worn on Sprig and drawn on him: Moss Cloak (+1 heart, longer grace after a hit; 20), Bark Mail (+1 heart, knocked back far less; 35, from level 3), Heartwood Plate (+2 hearts, barely knocked back, 5% slower; 60, from level 6).
+  - **Spells**, cast with **V** (or **✦ Spell** on a touch screen), each resting a while after: Sap Mend (heal a heart, every 18 s; 25, from level 2), Gale of Leaves (hurts and flings away every creep nearby, every 7 s; 40, from level 3), Thornbloom (a heavy blow to everything close, shields or no, every 11 s; 55, from level 5). The HUD shows the spell under the hearts, with a ring that fills as it readies.
+  - **Charms**: Sugarbird Feather, Acorn Cap, Protea Charm, Little Lantern.
 
-The rules live in `src/sprig/rpg.ts` (levels, upgrades, forms, gear and prices) and `src/sprig/world.ts` (movement, combat and the stage).
+The rules live in `src/sprig/rpg.ts` (levels, upgrades, forms, gear and prices) and `src/sprig/world.ts` (movement, combat, spells and the stage).
 
 ## Tuning
 

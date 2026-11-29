@@ -1,6 +1,6 @@
 // Sprig: a side-on exploration RPG in pen and ink.
 // Keyboard: arrows or A/D to run, Space/Z (or Up/W) to jump, Up/Down on a ladder to climb, E to talk or use a door,
-// X/J for the close weapon, C/K for the ranged one, Q or Tab for the journal. Progress is kept in this browser.
+// X/J for the close weapon, C/K for the ranged one, V/L to cast a spell, Q or Tab for the journal. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
 import { step, type World, type Input, type Player, type NpcId } from './world';
@@ -10,7 +10,7 @@ import { NPC_NAME } from './scenery';
 import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
-  buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, GROWTH, MAX_LEVEL, picksOf,
+  buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
   AREA_NAME, QUESTS, type Save, type UpgradeId, type Slot, type Form, type Stats, type AreaId, type QuestId,
 } from './rpg';
 
@@ -32,16 +32,18 @@ let offer: UpgradeId[] = [];
 let fade = 0;
 /** Who Sprig is talking to. */
 let talking: NpcId | null = null;
+/** Which shelf of the stall is open. */
+let shopTab: 'weapons' | 'armour' | 'spells' | 'charms' = 'weapons';
 
 const FORM_NAME: Record<Form, string> = { little: 'Little Sprig', sprig: 'Sprig', scout: 'Sprig the Scout', knight: 'Sprig the Bramble-Knight', bloom: 'Sprig in Bloom' };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 // ── input ──
 const keys = new Set<string>();
-const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ'], SLING = ['KeyC', 'KeyK'], UP = ['ArrowUp', 'KeyW'], DOWN = ['ArrowDown', 'KeyS'], USE = ['KeyE', 'Enter'];
+const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ'], SLING = ['KeyC', 'KeyK'], UP = ['ArrowUp', 'KeyW'], DOWN = ['ArrowDown', 'KeyS'], USE = ['KeyE', 'Enter'], CAST = ['KeyV', 'KeyL'];
 const any = (codes: string[]) => codes.some((c) => keys.has(c));
 // on a ladder, Up climbs rather than jumps
-const input = (): Input => { const up = any(UP), climbing = world.player.climbing; return { left: any(LEFT), right: any(RIGHT), jump: climbing ? keys.has('Space') || keys.has('KeyZ') : any(JUMP), lash: any(LASH), sling: any(SLING), up, down: any(DOWN), interact: any(USE) }; };
+const input = (): Input => { const up = any(UP), climbing = world.player.climbing; return { left: any(LEFT), right: any(RIGHT), jump: climbing ? keys.has('Space') || keys.has('KeyZ') : any(JUMP), lash: any(LASH), sling: any(SLING), up, down: any(DOWN), interact: any(USE), cast: any(CAST) }; };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
   if (screen === 'play' && [...LEFT, ...RIGHT, ...JUMP, 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -145,6 +147,11 @@ function onEvents(w: World) {
       case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); writeSave(save); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
       case 'collar': save.collars++; writeSave(save); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
       case 'exit': sfx.noise(0.2, 900, 0.05); break;
+      case 'cast':
+        if (e.id === 'mend') sfx.chord([660, 880, 1100]);
+        else if (e.id === 'gust') { sfx.noise(0.5, 1200, 0.14); sfx.tone(300, 900, 0.4, 'triangle', 0.05); }
+        else { sfx.noise(0.3, 500, 0.16); sfx.tone(140, 70, 0.4, 'sawtooth', 0.06); }
+        break;
       case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;
       case 'leaf': sfx.tone(1320, 1760, 0.12, 'sine', 0.07); setTimeout(() => sfx.tone(1760, 2200, 0.16, 'sine', 0.06), 70); save.leaves++; addSap(Math.max(1, Math.round(SAP.leaf * mul))); break;
       case 'lantern': banner = { text: 'A lantern lit: you will wake here', t: 2.6 }; sfx.tone(660, 655, 1.4, 'sine', 0.07); sfx.tone(990, 985, 1.2, 'sine', 0.04); break;
@@ -203,7 +210,7 @@ function titlePanel() {
       <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
     </nav>
-    <p class="keys">← → run · Space jump · ↑ ↓ climb ladders · E talk, open, use doors · X ${esc(MAINS[save.equip.main].name.toLowerCase())} · C ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · Q journal · P pause · M sound</p>
+    <p class="keys">← → run · Space jump · ↑ ↓ climb ladders · E talk, open, use doors · X ${esc(MAINS[save.equip.main].name.toLowerCase())} · C ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · V spell · Q journal · P pause · M sound</p>
   </section>`;
   wire(); portraits();
 }
@@ -235,12 +242,11 @@ function talkPanel() {
     </section>`;
     ui.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => btn.addEventListener('click', () => {
       const c = choices[Number(btn.dataset.choice)];
-      const before = save.level;
       const said = c.act?.(save);
       writeSave(save); applyStats();
       if (c.shop) { backTo = 'play'; show('shop'); return; }
       if (said) { sfx.chord([523, 659]); render([said], [{ label: 'Goodbye' }]); return; }
-      show(save.level > before && save.pending > 0 ? 'levelup' : 'play');
+      show(save.pending > 0 ? 'levelup' : 'play');
     }));
     ui.querySelector<HTMLElement>('[autofocus]')?.focus();
     npcPortrait(who);
@@ -252,7 +258,7 @@ function journalPanel() {
   const quest = (id: QuestId) => {
     const st = save.quests[id], Q = QUESTS[id];
     if (st === 'none') return `<li class="q none"><b>?</b> <span>Someone in Hollow Green may need help (${esc(Q.giver)}).</span></li>`;
-    return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}</span></li>`;
+    return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}<small class="reward"><span class="leaf"></span> ${Q.reward.leaves} leaves · ${Q.reward.sap} sap${st === 'done' ? ' (paid)' : ''}</small></span></li>`;
   };
   // the map of places: where each lies, found or not
   const AT: Record<AreaId, [number, number]> = { wood: [0, 0], green: [1, 0], downs: [2, 0], tunnel: [1, 1], barrows: [2, 1] };
@@ -316,23 +322,28 @@ function shopPanel() {
       : c.ok ? `<button data-buy="${slot}:${id}" class="primary"><span class="leaf"></span> ${it.price}</button>` : `<span class="no"><span class="leaf"></span> ${it.price}<small>${esc(c.reason)}</small></span>`;
     return `<li class="${on ? 'carried' : ''}"><canvas width="64" height="64" data-icon="${slot}:${id}"></canvas><div><b>${esc(it.name)}</b><span>${esc(it.text)}</span></div>${act}</li>`;
   };
+  const list = (slot: Slot, ids: string[]) => `<ul>${ids.map((id) => row(slot, id)).join('')}</ul>`;
+  const TABS = { weapons: 'Weapons', armour: 'Armour', spells: 'Spells', charms: 'Charms' } as const;
+  const shelf = shopTab === 'weapons'
+    ? `<div class="cols two"><div><h2>Close weapon <small>X</small></h2>${list('main', Object.keys(MAINS))}</div><div><h2>Ranged weapon <small>C</small></h2>${list('ranged', Object.keys(RANGEDS))}</div></div>`
+    : shopTab === 'armour' ? `<h2>Armour <small>worn all the time</small></h2>${list('armour', Object.keys(ARMOURS))}`
+      : shopTab === 'spells' ? `<h2>Spells <small>V to cast · each one needs a rest before the next</small></h2>${list('spell', Object.keys(SPELLS))}`
+        : `<h2>Charms</h2>${list('charm', Object.keys(CHARMS))}`;
   ui.innerHTML = `<section class="panel shop">
     <header><h1>Mistress Heron's Stall</h1><p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p></header>
-    <p class="lede">"Leaves for the stall, gear for the road," says Mistress Heron, and lays out what the downs have given her.</p>
-    <div class="cols">
-      <div><h2>Close weapon <small>X</small></h2><ul>${(Object.keys(MAINS)).map((id) => row('main', id)).join('')}</ul></div>
-      <div><h2>Ranged weapon <small>C</small></h2><ul>${(Object.keys(RANGEDS)).map((id) => row('ranged', id)).join('')}</ul></div>
-      <div><h2>Charm</h2><ul>${(Object.keys(CHARMS)).map((id) => row('charm', id)).join('')}</ul></div>
-    </div>
+    <p class="lede">"Leaves for the stall, gear for the road," says Mistress Heron. What you buy is yours for good: it grows with you, level after level.</p>
+    <nav class="tabs" role="tablist">${(Object.keys(TABS) as (keyof typeof TABS)[]).map((k) => `<button role="tab" data-tab="${k}" aria-selected="${k === shopTab}" class="${k === shopTab ? 'on' : ''}">${TABS[k]}</button>`).join('')}</nav>
+    <div class="shelf">${shelf}</div>
     <nav class="row"><button data-go="${backTo}" autofocus>Done</button></nav>
   </section>`;
+  ui.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => { shopTab = b.dataset.tab as typeof shopTab; sfx.tone(600, 700, 0.06, 'triangle', 0.04); shopPanel(); }));
   ui.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => b.addEventListener('click', () => {
     const [slot, id] = b.dataset.buy!.split(':') as [Slot, string];
-    if (buy(save, slot, id)) { writeSave(save); sfx.chord([660, 880]); shopPanel(); }
+    if (buy(save, slot, id)) { writeSave(save); applyStats(); sfx.chord([660, 880]); shopPanel(); }
   }));
   ui.querySelectorAll<HTMLButtonElement>('[data-equip]').forEach((b) => b.addEventListener('click', () => {
     const [slot, id] = b.dataset.equip!.split(':') as [Slot, string];
-    equip(save, slot, id); writeSave(save); sfx.tone(700, 900, 0.1, 'triangle', 0.05); shopPanel();
+    equip(save, slot, id); writeSave(save); applyStats(); sfx.tone(700, 900, 0.1, 'triangle', 0.05); shopPanel();
   }));
   ui.querySelectorAll<HTMLCanvasElement>('[data-icon]').forEach((c) => {
     const [slot, id] = c.dataset.icon!.split(':') as [Slot, string];
@@ -358,6 +369,8 @@ function sprigPanel() {
           <div><dt>${esc(MAINS[save.equip.main].name)}</dt><dd>hits ${st.main.damage} · reach ${Math.round(st.main.reach)}</dd></div>
           <div><dt>${esc(RANGEDS[save.equip.ranged].name)}</dt><dd>hits ${st.ranged.damage} · ${st.shots} at a time</dd></div>
           <div><dt>Charm</dt><dd>${esc(CHARMS[save.equip.charm].name)}</dd></div>
+          <div><dt>Armour</dt><dd>${esc(ARMOURS[save.equip.armour].name)}</dd></div>
+          <div><dt>Spell</dt><dd>${st.spell ? `${esc(st.spell.name)} · every ${st.spell.cd} s` : 'none'}</dd></div>
         </dl>
         <p class="taken"><b>Upgrades:</b> ${taken.length ? esc(taken.join(' · ')) : 'none yet'}</p>
         <p class="taken"><b>Places found:</b> ${save.visited.length} of 5 · <b>Sails:</b> ${save.sails.length} of 4</p>

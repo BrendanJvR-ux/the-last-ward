@@ -1,6 +1,6 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
-import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId } from './rpg';
+import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId, type SpellId } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Solid extends Rect {
@@ -89,6 +89,9 @@ export interface Player extends Rect {
   airJumps: number;
   /** On a ladder. */
   climbing: boolean;
+  /** The spell: seconds until it can be cast again, and since the last cast (for the pose). */
+  spellCd: number;
+  spellT: number;
 }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 /** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
@@ -96,7 +99,9 @@ export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number
 /** A word rising from where something happened ("+8 sap"). */
 export interface Float { x: number; y: number; text: string; t: number; gold?: boolean }
 export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean }
+/** A spell going off where it was cast, for the drawing: how far it has spread, and for how long. */
+export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
 // ── The wider world: areas joined at their edges, people, things to find, gates to break ──
 export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows';
@@ -147,6 +152,7 @@ export interface World {
   seeds: Seed[];
   drops: Drop[];
   floats: Float[];
+  casts: Cast[];
   /** The hunt chain: creeps brought down in quick succession, and the seconds left to keep it going. */
   chain: { n: number; t: number; best: number };
   /** The stage's own creeps brought down, out of how many there were. */
@@ -160,18 +166,18 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
-  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean };
+  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean };
 }
 
 /** A world with nothing in it yet: the areas fill it in. */
 export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: number, spawn: { x: number; y: number }): World {
   return {
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
-    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [],
+    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
     chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
-    player: newPlayer(spawn, stats), spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false },
+    player: newPlayer(spawn, stats), spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
 
@@ -414,22 +420,43 @@ function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fro
   return true;
 }
 
+/** Cast the spell Sprig carries. Mend heals; the Gale and Thornbloom strike everything within reach of him. */
+function castSpell(w: World, id: SpellId) {
+  const p = w.player, S = w.stats, sp = S.spell!;
+  const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  if (id === 'mend') {
+    if (p.hp >= S.hearts) { w.floats.push({ x: cx, y: p.y - 10, text: 'not hurt', t: 0 }); return; }
+    p.hp = Math.min(S.hearts, p.hp + 1);
+    w.floats.push({ x: cx, y: p.y - 10, text: '+1 heart', t: 0, gold: true });
+  } else {
+    const r = sp.radius, near = (b: Rect) => Math.abs(b.x + b.w / 2 - cx) < r + b.w / 2 && Math.abs(b.y + b.h / 2 - cy) < r * 0.6 + b.h / 2;
+    for (const f of w.foes) if (f.deadT === 0 && near(f)) strike(w, f, sp.damage, cx, id === 'gust' ? 620 : 300, id === 'thornbloom');
+    const b = w.boss;
+    if (b && b.state !== 'asleep' && b.state !== 'fallen' && near(b)) hitBoss(w, b, sp.damage);
+  }
+  p.spellCd = sp.cd; p.spellT = 0;
+  w.casts.push({ kind: id, x: cx, y: p.y + p.h, t: 0, r: sp.radius || 40 });
+  w.events.push({ kind: 'cast', x: cx, y: cy, id });
+}
+
 export function newPlayer(at: { x: number; y: number }, st: Stats): Player {
-  return { x: at.x, y: at.y, w: st.body.w, h: st.body.h, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: st.hearts, invuln: 0, airJumps: 0, climbing: false, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null };
+  return { x: at.x, y: at.y, w: st.body.w, h: st.body.h, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: st.hearts, invuln: 0, airJumps: 0, climbing: false, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null, spellCd: 0, spellT: 9 };
 }
 
 // ── One step ───────────────────────────────────────────────────────────────
 
 export function step(w: World, input: Input, dt: number) {
   w.events = [];
-  if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact }; return; }
+  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast }; };
+  if (w.state !== 'play') { hold(); return; }
   w.time += dt;
   const p = w.player, S = w.stats;
   const jumpPressed = input.jump && !w.held.jump;
   const lashPressed = input.lash && !w.held.lash;
   const slingPressed = !!input.sling && !w.held.sling;
   const interactPressed = !!input.interact && !w.held.interact;
-  w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact };
+  const castPressed = !!input.cast && !w.held.cast;
+  hold();
 
   // movers drift first, so a rider is carried with them
   for (const m of w.movers) {
@@ -541,6 +568,13 @@ export function step(w: World, input: Input, dt: number) {
     p.slingCd = RW.cd; p.slingT = 0;
     w.events.push({ kind: 'sling', x: p.x, y: p.y });
   }
+  // the spell, if he carries one
+  p.spellCd = Math.max(0, p.spellCd - dt);
+  p.spellT += dt;
+  if (castPressed && S.spell && p.spellCd === 0) castSpell(w, S.spell.id);
+  for (const c of w.casts) c.t += dt;
+  w.casts = w.casts.filter((c) => c.t < 0.8);
+
   for (const sd of w.seeds) {
     sd.t += dt; sd.spin += dt * 18;
     if (RW.returns && sd.kind === 'boomerang') {

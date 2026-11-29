@@ -1,8 +1,8 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
-import { arenaWalls, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave } from './world';
-import type { Stats, Form, MainId, RangedId } from './rpg';
+import { arenaWalls, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast } from './world';
+import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
 export const VIEW = { w: 1280, h: 720 };
@@ -257,6 +257,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : lanceInFlight(ctx, l.x, l.y, l.vx, l.vy);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   for (const d of w.drops) dropInk(ctx, d, t);
+  for (const c of w.casts) castInk(ctx, c);
   drawSprig(ctx, w.player, t, w.stats);
   for (const fl of w.floats) {
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - fl.t / 1.4);
@@ -544,6 +545,9 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
   segs.push({ x1: 4, y1: -28, x2: (4 + hand.x) / 2 + 2, y2: (hand.y - 28) / 2 - 2, w: 2.4 }, { x1: (4 + hand.x) / 2 + 2, y1: (hand.y - 28) / 2 - 2, x2: hand.x, y2: hand.y, w: 1.8 });
   limbs(ctx, segs, R, true);
   whorl(ctx, 1.5, hip - 6, 1.6, R, 0.35);
+  if (S.armour.id !== 'none') armourInk(ctx, S.armour.id, stout);
+  // a glow about him just after a spell
+  if (S.spell && p.spellT < 0.35) { const g = ctx.createRadialGradient(2, -30, 2, 2, -30, 30); g.addColorStop(0, `rgba(250,220,140,${0.55 * (1 - p.spellT / 0.35)})`); g.addColorStop(1, 'rgba(250,220,140,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(2, -30, 30, 0, Math.PI * 2); ctx.fill(); }
   // the Knight's woven bramble shield on the back arm
   if (form === 'knight') brambleShield(ctx, -11 - back, -19, 7);
   // the Scout's seed satchel
@@ -562,6 +566,57 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
   // weapons in use
   if (shot) rangedInHand(ctx, S.ranged.id, hand, shot);
   if (lash) mainInUse(ctx, S, hand, lash, R);
+  ctx.restore();
+}
+
+/** Armour over Sprig's middle: a moss cloak on the shoulders, a bark breastplate, or heartwood plate. */
+function armourInk(ctx: C, id: ArmourId, k: number) {
+  ctx.save(); ctx.scale(k, 1);
+  if (id === 'moss') {
+    const cloak = () => { ctx.beginPath(); ctx.moveTo(-7, -32); ctx.quadraticCurveTo(1, -35, 8, -31); ctx.quadraticCurveTo(7, -25, 4, -22); ctx.quadraticCurveTo(-1, -21, -9, -19); ctx.quadraticCurveTo(-10, -26, -7, -32); ctx.closePath(); };
+    ctx.fillStyle = '#9aa777'; cloak(); ctx.fill(); hatch(ctx, cloak, [-10, -35, 19, 16], 1.1, 1.4, 0.35, INK2);
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.9; cloak(); ctx.stroke();
+    ctx.lineWidth = 0.6; for (const x of [-6, -2, 2]) { ctx.beginPath(); ctx.moveTo(x, -21); ctx.lineTo(x - 1, -18); ctx.stroke(); }
+  } else {
+    const heavy = id === 'heartwood';
+    const plate = () => { ctx.beginPath(); ctx.moveTo(-5, -31); ctx.lineTo(6, -31); ctx.quadraticCurveTo(8, -24, 5, heavy ? -16 : -18); ctx.lineTo(-4, heavy ? -16 : -18); ctx.quadraticCurveTo(-7, -24, -5, -31); ctx.closePath(); };
+    ctx.fillStyle = heavy ? '#a98a5e' : BARK; plate(); ctx.fill();
+    ctx.save(); plate(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.5;
+    if (heavy) { for (let r = 3; r < 16; r += 2.5) { ctx.beginPath(); ctx.ellipse(0.5, -16, r, r * 0.8, 0, Math.PI, Math.PI * 2); ctx.stroke(); } }
+    else for (let yy = -31; yy < -17; yy += 2.6) for (let xx = -6; xx < 8; xx += 3) { ctx.beginPath(); ctx.arc(xx + (Math.round(yy) % 2 ? 1.5 : 0), yy, 1.4, 0, Math.PI); ctx.stroke(); }
+    ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 1; plate(); ctx.stroke();
+    if (heavy) { const pad = () => { ctx.beginPath(); ctx.ellipse(-4, -30, 5, 3.2, -0.3, 0, Math.PI * 2); }; ctx.fillStyle = '#a98a5e'; pad(); ctx.fill(); ctx.stroke(); ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(1, -24, 1.5, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+}
+
+/** A spell going off: a ring of healing light, a whirl of leaves flung outward, or thorns bursting up from the ground. */
+function castInk(ctx: C, c: Cast) {
+  const k = c.t / 0.8, a = Math.max(0, 1 - k);
+  ctx.save();
+  if (c.kind === 'mend') {
+    ctx.globalAlpha = a; ctx.strokeStyle = '#6b8a3a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(c.x, c.y - 4, 18 + k * 20, 5 + k * 5, 0, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 7; i++) { const x = c.x + Math.sin(i * 2.4) * 16, y = c.y - 10 - k * 60 - (i % 3) * 10; ctx.fillStyle = i % 2 ? GOLD : '#9dbb5a'; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill(); }
+  } else if (c.kind === 'gust') {
+    ctx.globalAlpha = a;
+    const r = 20 + k * c.r;
+    ctx.strokeStyle = INK2; ctx.lineWidth = 1; ctx.setLineDash([6, 8]);
+    ctx.beginPath(); ctx.ellipse(c.x, c.y - 26, r, r * 0.45, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    for (let i = 0; i < 14; i++) { const an = i / 14 * Math.PI * 2 + k * 4; leafShape(ctx, c.x + Math.cos(an) * r, c.y - 26 + Math.sin(an) * r * 0.45, an + Math.PI / 2, 10); }
+  } else if (c.kind === 'thornbloom') {
+    const up = k < 0.3 ? k / 0.3 : Math.max(0, 1 - (k - 0.3) / 0.7);
+    for (let i = -6; i <= 6; i++) {
+      if (i === 0) continue;
+      const x = c.x + i * (c.r / 6.5), h = (26 + (Math.abs(i * 37) % 17)) * up * (1 - Math.abs(i) / 9);
+      if (h < 1) continue;
+      const lean = i * 0.03;
+      ctx.fillStyle = '#7d5a3a'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x - 5, c.y); ctx.lineTo(x + lean * h, c.y - h); ctx.lineTo(x + 5, c.y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + lean * h * 0.5, c.y - h * 0.5); ctx.lineTo(x + lean * h * 0.5 + (i > 0 ? 6 : -6), c.y - h * 0.62); ctx.stroke();
+    }
+    ctx.globalAlpha = a * 0.5; ctx.fillStyle = RED; ctx.beginPath(); ctx.ellipse(c.x, c.y, c.r * up, 4, 0, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -751,9 +806,13 @@ function whip(ctx: C, hand: { x: number; y: number }, k: number, R: () => number
 }
 
 /** A small picture of a piece of gear, for the shop (centred at 0,0, about 40 px tall). */
-export function gearIcon(ctx: C, slot: 'main' | 'ranged' | 'charm', id: string) {
+export function gearIcon(ctx: C, slot: Slot, id: string) {
   ctx.save();
-  if (slot === 'main') {
+  if (slot === 'armour') {
+    if (id !== 'none') { ctx.translate(-1, 50); ctx.scale(2, 2); armourInk(ctx, id as ArmourId, 1); }
+  } else if (slot === 'spell') {
+    if (id !== 'none') spellIcon(ctx, id as SpellId, 1);
+  } else if (slot === 'main') {
     if (id === 'whip') { ctx.translate(-14, 14); whip(ctx, { x: 0, y: 0 }, 0.6, rng(2), 30); }
     else if (id === 'pike') { shaft(ctx, -18, 16, 12, -12, 1.4); thornHead(ctx, 12, -12, Math.atan2(-28, 30)); }
     else if (id === 'hammer') { shaft(ctx, -10, 18, 4, -6, 1.8); acornHead(ctx, 4, -6, Math.atan2(-24, 14), 1); }
@@ -778,6 +837,23 @@ export function gearIcon(ctx: C, slot: 'main' | 'ranged' | 'charm', id: string) 
   ctx.restore();
 }
 
+/** A spell's sign: a green drop for Mend, a whirl of leaves for the Gale, thorns for Thornbloom. */
+function spellIcon(ctx: C, id: SpellId, k: number) {
+  ctx.save(); ctx.scale(k, k);
+  if (id === 'mend') {
+    const drop = () => { ctx.beginPath(); ctx.moveTo(0, -14); ctx.bezierCurveTo(8, -4, 10, 4, 0, 10); ctx.bezierCurveTo(-10, 4, -8, -4, 0, -14); ctx.closePath(); };
+    ctx.fillStyle = '#9dbb5a'; drop(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.2; drop(); ctx.stroke();
+    ctx.strokeStyle = PAPER; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(4, 0); ctx.moveTo(0, -4); ctx.lineTo(0, 4); ctx.stroke();
+  } else if (id === 'gust') {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.1; ctx.beginPath(); for (let a = 0; a < 9; a += 0.2) { const r = 2 + a * 1.4; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.7); } ctx.stroke();
+    for (let i = 0; i < 4; i++) { const a = i * 1.6 + 0.5; leafShape(ctx, Math.cos(a) * 12, Math.sin(a) * 9, a + 1.6, 8); }
+  } else if (id === 'thornbloom') {
+    for (const [x, h] of [[-10, 14], [-3, 22], [5, 17], [11, 11]] as const) { ctx.fillStyle = '#7d5a3a'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - 4, 10); ctx.lineTo(x, 10 - h); ctx.lineTo(x + 4, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(-3, -13, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
 // ── HUD ────────────────────────────────────────────────────────────────────
 
 /** Just the people of an area, for a portrait. */
@@ -798,6 +874,19 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
     proteaHead(ctx, x, y + 10, 1.2, rng(9 + i));
     if (i < p.hp) { ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, y + 6, 3, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
+  }
+  // the spell, under the hearts: its sign, a ring that fills as it readies, and the key
+  const sp = w.stats.spell;
+  if (sp) {
+    const ready = p.spellCd === 0, cx = 46, cy = 92;
+    ctx.save();
+    ctx.fillStyle = ready ? 'rgba(250,226,160,0.85)' : 'rgba(228,211,182,0.6)'; ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.save(); ctx.translate(cx, cy); ctx.globalAlpha = ready ? 1 : 0.45; spellIcon(ctx, sp.id, 0.85); ctx.restore();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.stroke();
+    if (!ready) { ctx.strokeStyle = '#6b8a3a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - p.spellCd / sp.cd)); ctx.stroke(); }
+    ctx.fillStyle = INK; ctx.font = 'italic 600 13px Palatino, Georgia, serif'; ctx.textAlign = 'left';
+    say(ready ? 'V' : `${Math.ceil(p.spellCd)}s`, cx + 24, cy + 5);
   }
   const lx = 40 + w.stats.hearts * 34;
   goldLeaf(ctx, lx, 44, 0);

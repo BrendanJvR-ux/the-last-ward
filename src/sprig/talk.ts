@@ -1,5 +1,5 @@
 // What the people of Hollow Green say, and the quests they give: pure, so it can be tested.
-import { SAILS, COLLARS, gainSap, picksOf, type Save } from './rpg';
+import { SAILS, COLLARS, picksOf, completeQuest, rewardText, type Save } from './rpg';
 import type { NpcId } from './world';
 
 export interface Choice {
@@ -39,7 +39,7 @@ export function talk(s: Save, who: NpcId): Talk {
       };
       if (q === 'active' && s.bossBeaten) return {
         lines: ['You brought him down! I heard the horn go quiet from here. The road to Goosebridge is open.'],
-        choices: [{ label: 'It was nothing', act: (v) => { v.quests.hunt = 'done'; v.leaves += 40; gainSap(v, 50); return 'Forty Gilded Leaves, from the wizard’s own purse. And the castle gate stands open.'; } }],
+        choices: [{ label: 'It was nothing', act: (v) => { completeQuest(v, 'hunt'); return `The wizard pays you from his own purse: ${rewardText('hunt')}. And the castle gate stands open.`; } }],
       };
       return { lines: ['Goosebridge is waiting for you, little one, whenever you are ready.'], choices: [bye] };
     }
@@ -59,7 +59,7 @@ export function talk(s: Save, who: NpcId): Talk {
       };
       if (q === 'active') return {
         lines: ['All four! Look at them. Help me hang them back up.'],
-        choices: [{ label: 'Hang the sails', act: (v) => { v.quests.sails = 'done'; v.leaves += 30; gainSap(v, 60); if (!v.owned.charm.includes('protea')) v.owned.charm.push('protea'); return 'The mill turns again! The Miller gives you thirty leaves and a Protea Charm (+1 heart), to wear from the shop.'; } }],
+        choices: [{ label: 'Hang the sails', act: (v) => { completeQuest(v, 'sails'); if (!v.owned.charm.includes('protea')) v.owned.charm.push('protea'); return `The mill turns again! The Miller gives you ${rewardText('sails')}, and a Protea Charm (+1 heart) to wear from the stall.`; } }],
       };
       return { lines: ['Hear her turn! Flour for the whole green, thanks to you.'], choices: [bye] };
     }
@@ -79,9 +79,9 @@ export function talk(s: Save, who: NpcId): Talk {
       if (q === 'active') return {
         lines: [`${COLLARS} collars! Now no one can say I am not a proper squire. Here, let me show you something.`],
         choices: [{ label: 'Show me', act: (v) => {
-          v.quests.collars = 'done';
-          if (picksOf(v, 'double') === 0) { v.picks.push('double'); return 'Gander teaches you the Leaf Glide: jump again in mid-air.'; }
-          v.leaves += 40; return 'You glide already! Gander gives you forty leaves instead.';
+          completeQuest(v, 'collars');
+          if (picksOf(v, 'double') === 0) { v.picks.push('double'); return `Gander teaches you the Leaf Glide (jump again in mid-air), and pays ${rewardText('collars')}.`; }
+          v.leaves += 15; return `You glide already! Gander pays ${rewardText('collars')}, and fifteen leaves more.`;
         } }],
       };
       return { lines: ['Hup! Hup! Practising my charge. Thank you, friend.'], choices: [bye] };
@@ -90,7 +90,7 @@ export function talk(s: Save, who: NpcId): Talk {
       const tips = [
         'The bramble in the tunnel? Nothing gets through. Only a heavy blow: a hammer, or a Bramble-Knight’s whip.',
         'Up in the Old Wood the trees have ladders. The tallest has a sail in it! I saw it.',
-        'Mistress Heron sells weapons. The pike reaches far.',
+        'Mistress Heron sells weapons, armour and even spells. The pike reaches far.',
         'The well goes down and down. My mum says don’t, so I don’t.',
       ];
       return { lines: [tips[(s.met.length + s.sails.length + s.collars) % tips.length]], choices: [bye] };
