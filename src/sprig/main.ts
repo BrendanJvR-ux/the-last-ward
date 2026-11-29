@@ -12,7 +12,7 @@ import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNp
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
-  AREA_NAME, QUESTS, type Save, type UpgradeId, type Slot, type Form, type Stats, type AreaId, type QuestId,
+  AREA_NAME, QUESTS, LEVELS, LEVEL_SUGGEST, LEVEL_BOSS, levelOpen, levelCleared, tierOf, type Save, type UpgradeId, type Slot, type Form, type Stats, type AreaId, type QuestId,
 } from './rpg';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -22,7 +22,7 @@ const ui = document.getElementById('ui') as HTMLDivElement;
 let save: Save = loadSave();
 let world: World = enterArea(statsOf(save), save.area, save.entry, save);
 let layers: Layers = buildLayers(world);
-type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal';
+type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels';
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
 let backTo: 'title' | 'play' = 'title';
@@ -133,7 +133,10 @@ function onEvents(w: World) {
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); writeSave(save); banner = { text: BOSSES[k].fall, t: 4 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
+      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); writeSave(save);
+        // the level is cleared: the road home opens, and the next level with it
+        const next = LEVELS[LEVELS.indexOf(save.area) + 1];
+        banner = { text: k === 'huntmaster' ? BOSSES[k].fall : `${BOSSES[k].fall} The road home is open${next ? `, and ${AREA_NAME[next]} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
@@ -151,6 +154,9 @@ function onEvents(w: World) {
       case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); writeSave(save); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
       case 'collar': save.collars++; writeSave(save); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
       case 'exit': sfx.noise(0.2, 900, 0.05); break;
+      case 'tower': sfx.noise(0.5, 350, 0.18); sfx.tone(160, 60, 0.6, 'square', 0.05); addSap(e.sap ?? 6); break;
+      case 'locked': sfx.tone(220, 180, 0.2, 'triangle', 0.06); break;
+      case 'waystone': if (screen === 'play') { sfx.chord([392, 523]); backTo = 'play'; show('levels'); } break;
       case 'hadeda': // the hadeda's call: a loud, falling ha-ha-haaa as it takes off
         [0, 170, 360].forEach((d, i) => setTimeout(() => sfx.tone(620 - i * 60, 420 - i * 50, 0.22 + i * 0.08, 'sawtooth', 0.045), d));
         break;
@@ -199,6 +205,7 @@ function show(s: Screen) {
   else if (s === 'journal') journalPanel();
   else if (s === 'shop') shopPanel();
   else if (s === 'sprig') sprigPanel();
+  else if (s === 'levels') levelsPanel();
   ui.querySelector<HTMLElement>('[autofocus], button')?.focus();
 }
 function sapBar() {
@@ -404,6 +411,33 @@ function sprigPanel() {
   });
   wire(); portraits();
 }
+/** Where Sprig sets out from on each level's road. */
+const LEVEL_ENTRY: Record<AreaId, string> = { green: 'start', wood: 'east', mountain: 'east', tunnel: 'shaft', barrows: 'west', downs: 'start' };
+/** The Waystone in Hollow Green: every level in order, what it asks of Sprig, and the road to those that are open. */
+function levelsPanel() {
+  const row = (a: AreaId) => {
+    const n = tierOf(a), open = levelOpen(save, a), done = levelCleared(save, a), sg = LEVEL_SUGGEST[a]!;
+    const boss = BOSSES[LEVEL_BOSS[a]!].name;
+    const ready = save.level >= sg.level;
+    return `<li class="lv ${done ? 'done' : open ? 'open' : 'shut'}">
+      <b>${n}</b>
+      <span><i>${esc(AREA_NAME[a])}</i>${done ? ' <small class="ok">cleared</small>' : ''}<br>
+        <small>${open ? `Boss: ${esc(boss)} · for Sprig level ${sg.level}+${ready ? '' : ` (you are ${save.level})`} · ${esc(sg.gear)}` : `Clear ${esc(AREA_NAME[LEVELS[n - 2]])} to open this road.`}</small></span>
+      ${open ? `<button data-level="${a}">${done ? 'Again' : 'Set out'}</button>` : '<button disabled>Shut</button>'}
+    </li>`;
+  };
+  ui.innerHTML = `<section class="panel wide levels">
+    <h1>The Waystone</h1>
+    <p class="lede">Five roads lead out of Hollow Green, one after another. Each has a boss at its end; bring it down and the road home opens, and the next road with it. The further the road, the fiercer what waits on it: grow, and visit Mistress Heron's stall, between roads.</p>
+    <ol class="lvs">${LEVELS.map(row).join('')}</ol>
+    <nav class="row"><button data-go="play" autofocus>Stay in Hollow Green</button></nav>
+  </section>`;
+  ui.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.level as AreaId;
+    travel(a, LEVEL_ENTRY[a]); world.player.hp = world.stats.hearts; show('play');
+  }));
+  wire();
+}
 /** Buttons that just move between panels. */
 function wire() {
   ui.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.addEventListener('click', () => {
@@ -456,7 +490,7 @@ function draw(t: number) {
   drawWorld(ctx, world, layers, camX, camY, t, marks(save), save.quests.sails === 'done');
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
-  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: AREA_NAME[save.area], quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
+  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Level ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
   if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], 'Press P to go on');
 }

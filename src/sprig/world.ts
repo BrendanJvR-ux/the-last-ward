@@ -17,7 +17,37 @@ export interface Mover extends Rect {
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
-export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' }
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | TowerShot }
+/** What the hostile towers fire: thorns, coals, stone shards, rune-chips and firebrands. */
+export type TowerShot = 'thorn' | 'coal' | 'shard' | 'rune' | 'brand';
+/** Shots that fly straight (the rest fall in an arc). */
+const STRAIGHT = new Set<FoeShot['kind']>(['thorn', 'shard', 'rune']);
+const shotGravity = (k: FoeShot['kind']) => !k || k === 'lance' ? P.lancer.lanceG : STRAIGHT.has(k) ? 0 : 900;
+
+/** Towers from the old war, gone wild: they stand in the levels and fire on Sprig until he breaks them. */
+export type TurretKind = 'bramble' | 'ember' | 'bell' | 'gargoyle' | 'menhir' | 'beacon';
+export interface Turret extends Rect {
+  id: number; kind: TurretKind; hp: number; maxHp: number;
+  /** Seconds to its next shot, since it was last struck, and since it fell (0 while it stands). */
+  cd: number; hurtT: number; broken: number;
+}
+export const TURRETS: Record<TurretKind, { name: string; hp: number; reach: number; cd: number; shot: TowerShot | 'toll'; speed: number }> = {
+  bramble: { name: 'Bramble Tower', hp: 5, reach: 430, cd: 1.7, shot: 'thorn', speed: 520 },
+  ember: { name: 'Ember Kiln', hp: 7, reach: 520, cd: 2.6, shot: 'coal', speed: 0 },
+  bell: { name: 'Bell Spire', hp: 7, reach: 320, cd: 3.4, shot: 'toll', speed: 0 },
+  gargoyle: { name: 'Gargoyle Perch', hp: 9, reach: 640, cd: 2.8, shot: 'shard', speed: 700 },
+  menhir: { name: 'Standing Stone', hp: 11, reach: 520, cd: 2.3, shot: 'rune', speed: 560 },
+  beacon: { name: 'Barrow Beacon', hp: 11, reach: 500, cd: 2.4, shot: 'brand', speed: 0 },
+};
+export const TURRET_SIZE = { w: 46, h: 104 };
+export function makeTurret(id: number, kind: TurretKind, x: number, base: number): Turret {
+  const T = TURRETS[kind];
+  return { id, kind, x: x - TURRET_SIZE.w / 2, y: base - TURRET_SIZE.h, w: TURRET_SIZE.w, h: TURRET_SIZE.h, hp: T.hp, maxHp: T.hp, cd: 1 + (id % 3) * 0.4, hurtT: 0, broken: 0 };
+}
+/** How much harder each level is than the first: foes' toughness, what they pay, and how hard they hit. */
+export const tierScale = (tier: number) => ({ hp: 1 + 0.5 * (tier - 1), boss: 1 + 0.25 * (tier - 1), pay: 1 + 0.35 * (tier - 1), hurt: tier >= 4 ? 2 : 1, rate: Math.max(0.7, 1 - 0.07 * (tier - 1)) });
+/** Gilded Leaves a boss spills: its own share, and more the further along it waits. */
+export const bossLeaves = (kind: BossKind, tier: number) => BOSSES[kind].leaves + 3 * Math.max(0, tier - 1);
 
 /** A boss, waiting in its arena: the Hunt-Master on the downs, and one in each of the other wild places. */
 export type BossState = 'asleep' | 'stalk' | 'spear' | 'crouch' | 'leap' | 'horn' | 'winded' | 'fallen';
@@ -67,7 +97,7 @@ export const BOSSES: Record<BossKind, BossKindDef> = {
     wake: 'The Old Pincushion guards the rockfall!', fall: 'The Old Pincushion rolls away. The rockfall is yours.' },
 };
 /** A shockwave running along the ground from his landing: jump it. */
-export interface Wave { x: number; dir: 1 | -1; t: number; floor: number }
+export interface Wave { x: number; dir: 1 | -1; t: number; floor: number; /** A Bell Spire's toll, running free of any arena. */ free?: boolean }
 export interface Foe {
   id: number;
   kind: FoeKind;
@@ -135,7 +165,13 @@ export interface Cast { kind: SpellId; x: number; y: number; t: number; r: numbe
 // ── The wider world: areas joined at their edges, people, things to find, gates to break ──
 export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape';
 /** Walking into this sends Sprig to another area, arriving at the named entry. */
-export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean }
+export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean
+  /** Why it is shut (a level not yet open): Sprig is turned back with this. */
+  locked?: string;
+  /** The road home, open once a level's boss is down. */
+  home?: boolean;
+  /** The Waystone: it opens the list of levels instead of leading anywhere. */
+  waystone?: boolean }
 export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child' | 'hadeda';
 export interface Npc { id: NpcId; x: number; y: number; face: 1 | -1 }
 /** A sail or an egg lying somewhere, or a chest that holds a sail. */
@@ -144,7 +180,7 @@ export interface Item extends Rect { id: string; kind: 'sail' | 'chest' | 'egg';
 export interface Gate extends Rect { id: string; hp: number; broken: boolean; need: number }
 /** Scenery drawn into the stage (houses, the well, a stall, a signpost, trees, mounds, mushrooms). */
 export interface Decor {
-  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda';
+  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda' | 'waystone';
   x: number; y: number; w?: number; h?: number; text?: string[]; lit?: boolean;
   /** A hadeda on the ground: which way it faces, and seconds since Sprig startled it into the air (unset while it feeds). */
   face?: 1 | -1; flown?: number;
@@ -153,6 +189,14 @@ export interface Decor {
 export interface Seed { kind: RangedId; x: number; y: number; vx: number; vy: number; t: number; spin: number; hit: number[]; back: boolean }
 
 export interface World {
+  /** Which level this is (0 for Hollow Green), and so how hard it is. */
+  tier: number;
+  /** Hearts lost to each hurt (more in the later levels). */
+  hurt: number;
+  /** The wild towers standing (or fallen) here. */
+  turrets: Turret[];
+  /** Seconds before a shut way can say so again. */
+  lockT: number;
   /** What Sprig can do: from his level, form, upgrades and gear. */
   stats: Stats;
   /** Which area this is, and how it looks. */
@@ -200,7 +244,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean };
 }
@@ -208,6 +252,7 @@ export interface World {
 /** A world with nothing in it yet: the areas fill it in. */
 export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: number, spawn: { x: number; y: number }): World {
   return {
+    tier: 1, hurt: 1, turrets: [], lockT: 0,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
     chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
@@ -425,7 +470,7 @@ function fell(w: World, f: Foe) {
   const c = w.chain;
   c.n = c.t > 0 ? c.n + 1 : 1; c.t = S.chainT; c.best = Math.max(c.best, c.n);
   const mul = c.n >= S.chain3 ? 3 : c.n >= S.chain2 ? 2 : 1;
-  const sap = Math.max(1, Math.round(SAP[f.kind] * mul * w.stats.sapMul));
+  const sap = Math.max(1, Math.round(SAP[f.kind] * mul * w.stats.sapMul * tierScale(w.tier).pay));
   const x = f.x + f.w / 2, y = f.y;
   w.events.push({ kind: 'fell', x, y, foe: f.kind, sap });
   w.floats.push({ x, y: y - 6, text: `+${sap} sap${mul > 1 ? ` ×${mul}` : ''}`, t: 0 });
@@ -467,6 +512,7 @@ function castSpell(w: World, id: SpellId) {
     for (const f of w.foes) if (f.deadT === 0 && near(f)) strike(w, f, sp.damage, cx, id === 'gust' ? 620 : 300, id === 'thornbloom');
     const b = w.boss;
     if (b && b.state !== 'asleep' && b.state !== 'fallen' && near(b)) hitBoss(w, b, sp.damage);
+    for (const tw of w.turrets) if (!tw.broken && near(tw)) hitTurret(w, tw, sp.damage);
   }
   p.spellCd = sp.cd; p.spellT = 0;
   w.casts.push({ kind: id, x: cx, y: p.y + p.h, t: 0, r: sp.radius || 40 });
@@ -577,6 +623,10 @@ export function step(w: World, input: Input, dt: number) {
         w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: 'too tough: it needs a heavy blow', t: 0 });
       }
     }
+    for (const tw of w.turrets) {
+      if (tw.broken || p.lashHit.includes(-100 - tw.id) || p.lashT < M.dur * 0.22 || p.lashT > M.dur * 0.7 || !overlap(lashBox(p, S), tw)) continue;
+      p.lashHit.push(-100 - tw.id); hitTurret(w, tw, M.damage);
+    }
     const b = w.boss;
     if (b && b.state !== 'asleep' && b.state !== 'fallen' && !p.lashHit.includes(-1) && p.lashT >= M.dur * 0.22 && p.lashT <= M.dur * 0.7 && overlap(lashBox(p, S), b)) {
       p.lashHit.push(-1); hitBoss(w, b, M.damage);
@@ -627,6 +677,11 @@ export function step(w: World, input: Input, dt: number) {
       sd.hit.push(-1); hitBoss(w, bs, RW.damage);
       if (!RW.pierce) { sd.t = 99; continue; }
     }
+    const tw = w.turrets.find((t) => !t.broken && !sd.hit.includes(-100 - t.id) && overlap(box, t));
+    if (tw) {
+      sd.hit.push(-100 - tw.id); hitTurret(w, tw, RW.damage);
+      if (!RW.pierce) { sd.t = 99; continue; }
+    }
     const foe = w.foes.find((f) => f.deadT === 0 && !sd.hit.includes(f.id) && overlap(box, f));
     if (foe) {
       sd.hit.push(foe.id);
@@ -642,11 +697,12 @@ export function step(w: World, input: Input, dt: number) {
   for (const f of [...w.foes]) stepFoe(w, f, dt);
   w.foes = w.foes.filter((f) => f.deadT < 0.9);
   if (w.boss) stepBoss(w, w.boss, dt);
+  stepTurrets(w, dt);
   for (const wv of w.waves) { wv.t += dt; wv.x += wv.dir * P.hunt.waveV * dt; }
-  w.waves = w.waves.filter((wv) => wv.t < P.hunt.waveLife && !!w.boss && wv.x > w.boss.arena.x0 && wv.x < w.boss.arena.x1);
+  w.waves = w.waves.filter((wv) => wv.t < P.hunt.waveLife && (wv.free || (!!w.boss && wv.x > w.boss.arena.x0 && wv.x < w.boss.arena.x1)));
   // lances and spears in flight
   for (const l of w.foeShots) {
-    l.t += dt; l.vy += (l.kind && l.kind !== 'lance' ? 900 : P.lancer.lanceG) * dt; l.x += l.vx * dt; l.y += l.vy * dt;
+    l.t += dt; l.vy += shotGravity(l.kind) * dt; l.x += l.vx * dt; l.y += l.vy * dt;
     if (w.solids.some((s) => s.kind === 'ground' && overlap({ x: l.x - 3, y: l.y - 3, w: 6, h: 6 }, s))) { l.t = 99; w.events.push({ kind: 'thud', x: l.x, y: l.y }); }
   }
   w.foeShots = w.foeShots.filter((l) => l.t < 2.5);
@@ -663,7 +719,7 @@ export function step(w: World, input: Input, dt: number) {
     if (lance) lance.t = 99;
     if (foe || thorn || lance || bb || wave) {
       const from = foe ? foe.x + foe.w / 2 : bb ? bb.x + bb.w / 2 : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
-      p.hp -= 1; p.invuln = S.invuln;
+      p.hp -= w.hurt; p.invuln = S.invuln;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
       if (p.hp <= 0) die(w);
@@ -719,7 +775,13 @@ export function step(w: World, input: Input, dt: number) {
   // the way on to another area: walk into an edge, or use a door
   w.doorHere = near ? null : w.exits.find((e) => e.door && overlap(p, e)) ?? null;
   const ex = w.exits.find((e) => overlap(p, e) && (!e.door || (interactPressed && !near)));
-  if (ex && !w.exitTo) { w.exitTo = { to: ex.to, entry: ex.entry }; w.events.push({ kind: 'exit', x: p.x, y: p.y, id: ex.to }); }
+  w.lockT = Math.max(0, w.lockT - dt);
+  if (ex && ex.locked) {
+    // a level not yet open: turned back at the edge, and told why
+    if (!ex.door) { p.x = ex.x + ex.w / 2 < p.x + p.w / 2 ? ex.x + ex.w : ex.x - p.w; p.vx = 0; }
+    if (w.lockT === 0) { w.floats.push({ x: p.x + p.w / 2, y: p.y - 16, text: ex.locked, t: 0 }); w.events.push({ kind: 'locked', x: p.x, y: p.y, id: ex.to }); w.lockT = 2.5; }
+  } else if (ex && ex.waystone) { w.events.push({ kind: 'waystone', x: p.x, y: p.y }); }
+  else if (ex && !w.exitTo) { w.exitTo = { to: ex.to, entry: ex.entry }; w.events.push({ kind: 'exit', x: p.x, y: p.y, id: ex.to }); }
 
   // leaves, lanterns, the gate
   for (const l of w.leaves) {
@@ -851,9 +913,10 @@ function hitBoss(w: World, b: Boss, dmg: number) {
     // what it called up runs off, and the Gilded Leaves it hoarded spill out
     for (const f of w.foes) if (f.deadT === 0 && !f.native && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === K.summon) f.deadT = 0.0001;
     w.foeShots = w.foeShots.filter((l) => !l.kind || l.kind === 'lance'); w.waves = [];
-    const n = b.kind === 'huntmaster' ? H.leaves : K.leaves;
+    const n = b.kind === 'huntmaster' ? H.leaves : bossLeaves(b.kind, w.tier);
     for (let i = 0; i < n; i++) w.leaves.push({ x: Math.max(b.arena.x0 + 20, Math.min(b.arena.x1 - 20, b.x + b.w / 2 + (i - (n - 1) / 2) * 26)), y: b.arena.floor - 60 - (i % 3) * 30, got: false, t: i });
-    const sap = Math.round(K.sap * w.stats.sapMul);
+    const sap = Math.round(K.sap * w.stats.sapMul * tierScale(w.tier).pay);
+    if (b.kind !== 'huntmaster') openRoadHome(w, b.arena);
     w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y, sap, id: b.kind });
     w.floats.push({ x: b.x + b.w / 2, y: b.y - 10, text: `+${sap} sap`, t: 0, gold: true });
   }
@@ -944,6 +1007,51 @@ function stepBoss(w: World, b: Boss, dt: number) {
   b.vy = Math.min(P.fallMax, b.vy + P.gravity * dt);
   moveBody(w, b, dt, false);
   b.x = Math.max(b.arena.x0, Math.min(b.arena.x1 - b.w, b.x));
+}
+
+/** The wild towers: each fires on Sprig while he is in its reach, until he breaks it. */
+function stepTurrets(w: World, dt: number) {
+  const p = w.player, rate = tierScale(w.tier).rate;
+  for (const tw of w.turrets) {
+    if (tw.broken) { tw.broken += dt; continue; }
+    tw.hurtT = Math.max(0, tw.hurtT - dt);
+    tw.cd -= dt;
+    const T = TURRETS[tw.kind], cx = tw.x + tw.w / 2, top = tw.y + 22;
+    const px = p.x + p.w / 2, py = p.y + p.h / 2, dx = px - cx, dy = py - top;
+    if (tw.cd > 0 || Math.abs(dx) > T.reach || Math.abs(dy) > 320) continue;
+    tw.cd = T.cd * rate;
+    if (T.shot === 'toll') {
+      // the bell tolls: a ring of sound runs out along the ground both ways (jump it)
+      for (const d of [-1, 1] as const) w.waves.push({ x: cx + d * 30, dir: d, t: 0, floor: tw.y + tw.h, free: true });
+      w.events.push({ kind: 'stomp', x: cx, y: tw.y + tw.h });
+    } else if (STRAIGHT.has(T.shot)) {
+      const d = Math.hypot(dx, dy) || 1;
+      w.foeShots.push({ kind: T.shot, x: cx + Math.sign(dx) * 14, y: top, vx: (dx / d) * T.speed, vy: (dy / d) * T.speed, t: 0 });
+    } else {
+      // lobbed in a high arc to land where Sprig stands
+      const fly = Math.max(0.6, Math.min(1.2, Math.abs(dx) / 480));
+      w.foeShots.push({ kind: T.shot, x: cx, y: top - 8, vx: dx / fly, vy: (py - (top - 8)) / fly - 0.5 * 900 * fly, t: 0 });
+    }
+    w.events.push({ kind: 'throw', x: cx, y: top });
+  }
+}
+function hitTurret(w: World, tw: Turret, dmg: number) {
+  tw.hp -= dmg; tw.hurtT = 0.2;
+  const cx = tw.x + tw.w / 2;
+  w.events.push({ kind: 'hit', x: cx, y: tw.y + 30 });
+  if (tw.hp > 0) return;
+  tw.hp = 0; tw.broken = 0.0001;
+  const sap = Math.round(6 * w.stats.sapMul * tierScale(w.tier).pay);
+  const n = 1 + Math.ceil(w.tier / 2);
+  for (let i = 0; i < n; i++) w.leaves.push({ x: cx + (i - (n - 1) / 2) * 24, y: tw.y + tw.h - 50 - (i % 2) * 24, got: false, t: i });
+  w.events.push({ kind: 'tower', x: cx, y: tw.y, sap, id: tw.kind });
+  w.floats.push({ x: cx, y: tw.y - 10, text: `${TURRETS[tw.kind].name} falls · +${sap} sap`, t: 0, gold: true });
+}
+/** Once a level's boss is down, the road home to Hollow Green opens in the middle of its arena. */
+export function openRoadHome(w: World, a: Arena) {
+  if (w.exits.some((e) => e.home)) return;
+  const x = (a.x0 + a.x1) / 2;
+  w.exits.push({ x: x - 34, y: a.floor - 130, w: 68, h: 130, to: 'green', entry: 'start', label: 'take the road home to Hollow Green', door: true, home: true });
 }
 
 /** Move a body by its velocity, x then y, against ground (all sides), ledges and movers (from above only). */

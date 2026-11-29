@@ -219,6 +219,20 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 - **The Old Tunnel**, down the well (press **E** at the well): dark, with a chest, a sleeping levy and a bramble wall that only a heavy blow breaks (a hammer, or a Bramble-Knight).
 - **The Barrows**, past that bramble: the barrow downs at night, and the last sail.
 
+**Five levels, one after another.** Hollow Green is home; the other places are levels, played in order: **1 The Old Wood → 2 The Mountain Road → 3 The Old Tunnel → 4 The Barrows → 5 The Downs**. Each ends in a boss; bring it down and a glowing **road home** to Hollow Green opens in its arena, and the next level with it. Ways into a level that is not yet open turn Sprig back ("Not yet: clear … first"). The **Waystone** by the signpost on the green (press **E**) lists every level, its boss, the Sprig level and gear it suggests, and sets out on any open road.
+
+| Level | Suggested | Foes' toughness | Hurts for |
+| --- | --- | --- | --- |
+| 1 The Old Wood | level 1, the Root Whip | ×1 | 1 heart |
+| 2 The Mountain Road | level 3, Thorn Pike and Moss Cloak | ×1.5 | 1 heart |
+| 3 The Old Tunnel | level 5, Acorn Hammer and Bark Mail | ×2 | 1 heart |
+| 4 The Barrows | level 7, a spell and Bark Mail or better | ×2.5 | 2 hearts |
+| 5 The Downs | level 9, Heartwood Plate and the Cone-Mace or Longbow | ×3 | 2 hearts |
+
+Bosses grow a quarter tougher per level; creeps, towers and bosses pay more sap the further along they are, and bosses spill three more leaves per level. Nothing is locked behind gear, but the later levels are hard going without it.
+
+**Wild towers.** Towers from the tower game stand in the levels, gone wild, and fire on Sprig while he is in reach: the **Bramble Tower** (thorns, straight), the **Ember Kiln** (coals lobbed to where he stands), the **Bell Spire** (its toll runs along the ground both ways: jump it), the **Gargoyle Perch** (fast stone shards from far off), the **Standing Stone** (rune-chips) and the **Barrow Beacon** (lobbed firebrands). Strike them with weapons, shots or spells; each has a strength bar once struck, and falls to a stump and rubble, spilling leaves and sap. Two stand in the Old Wood, three on the Mountain Road and in the Old Tunnel, four on the Barrows and seven along the Downs, tougher the further the level.
+
 **Quests** (the journal, **Q** or **Tab**, keeps them, with a map of places found): *The Miller's Lost Sails* (find four), *Gander's Training* (war dogs drop collars while it is on; he teaches the Leaf Glide), *The Hunt on the Downs* (the wizard's), and on the Mountain Road *Mevrou Hadeda's Eggs* (the wind blew her nest out of the silver tree: find her three eggs, on the high lookout, on the sandstone shelf past the pit, and at the rockfall; she gives a Hadeda Quill charm, run 12% faster). Every quest pays Gilded Leaves and sap when handed in (sails 30 and 60, collars 25 and 45, eggs 35 and 55, the Hunt 40 and 50), shown in the journal. People with something for you show a gold **!**, or **?** when a quest is ready to hand in.
 
 Controls: ← → run · Space (or ↑) jump · ↑ ↓ climb ladders · E talk, open, use doors · X close weapon · C ranged weapon · V cast a spell · Q journal · P pause · M sound.

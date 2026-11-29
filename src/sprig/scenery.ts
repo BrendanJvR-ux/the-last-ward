@@ -3,6 +3,7 @@
 import { INK, INK2, PAPER, GOLD, rng, hatch, limbs, proteaHead, enemyInk, figureFill, inkFlame, wizard, goose, windmillBody, windmillSails, type Seg } from '../ink';
 import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './world';
 import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
+import { waystone } from './bosses';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
@@ -73,6 +74,7 @@ export function paintDecor(ctx: C, decor: Decor[], theme: Theme) {
     else if (d.kind === 'well') well(ctx, d.x, d.y);
     else if (d.kind === 'stall') stall(ctx, d.x, d.y);
     else if (d.kind === 'sign') signpost(ctx, d.x, d.y, d.text ?? []);
+    else if (d.kind === 'waystone') waystone(ctx, d.x, d.y);
     else if (d.kind === 'tree') bigTree(ctx, d.x, d.y, d.h ?? 1, R, theme);
     else if (d.kind === 'mound') mound(ctx, d.x, d.y, d.w ?? 300, R);
     else if (d.kind === 'roots') hangingRoots(ctx, d.x, d.y, R);

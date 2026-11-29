@@ -1,8 +1,8 @@
 // The bosses of the wild places, in pen and ink: Old Gnarl (the Old Wood), the Burrow Mother (the Old Tunnel),
 // the Barrow-Wight (the Barrows) and the Old Pincushion (the Mountain Road). The Hunt-Master is drawn in draw.ts.
 // Each is drawn with its feet at the bottom centre of its box, facing the way it faces, posed by its state.
-import { INK, INK2, PAPER, GOLD, rng, limbs, eye, hatch, whorl, groundWash, enemyInk, figureFill, type Seg } from '../ink';
-import { P as PHYS, type Boss, type FoeShot } from './world';
+import { INK, INK2, PAPER, GOLD, rng, limbs, eye, hatch, whorl, groundWash, enemyInk, figureFill, towerInk, inkFlame, type Seg } from '../ink';
+import { P as PHYS, TURRETS, type Boss, type FoeShot, type Turret, type Exit } from './world';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
@@ -280,6 +280,26 @@ export function bossShot(ctx: C, l: FoeShot, t: number) {
     ctx.strokeStyle = PAPER; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(5, 0); ctx.stroke();
     ctx.strokeStyle = INK2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-22, Math.sin(l.t * 30) * 2); ctx.stroke();
     ctx.restore();
+  } else if (l.kind === 'thorn' || l.kind === 'shard' || l.kind === 'rune') {
+    // straight shots: a bramble thorn, a sliver of gargoyle stone, a glowing chip of rune-stone
+    ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(a);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.1;
+    if (l.kind === 'thorn') { ctx.fillStyle = '#6e5640'; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -4); ctx.quadraticCurveTo(-5, 0, -8, 4); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    else {
+      if (l.kind === 'rune') { const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 14); g.addColorStop(0, 'rgba(232,200,110,0.7)'); g.addColorStop(1, 'rgba(232,200,110,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = l.kind === 'rune' ? '#b9b2a0' : '#a9a294'; ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(2, -6); ctx.lineTo(-9, -3); ctx.lineTo(-7, 4); ctx.lineTo(3, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (l.kind === 'rune') { ctx.strokeStyle = GOLD; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-3, -2); ctx.lineTo(1, 2); ctx.lineTo(4, -2); ctx.stroke(); }
+    }
+    ctx.strokeStyle = INK2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(-26, 0); ctx.stroke();
+    ctx.restore();
+  } else if (l.kind === 'coal' || l.kind === 'brand') {
+    // lobbed fire: a glowing coal from the kiln, a burning brand from the beacon
+    ctx.save(); ctx.translate(l.x, l.y);
+    const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 16); g.addColorStop(0, 'rgba(240,150,60,0.75)'); g.addColorStop(1, 'rgba(240,150,60,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+    if (l.kind === 'coal') { ctx.fillStyle = '#3a2212'; ctx.strokeStyle = INK; ctx.beginPath(); ctx.ellipse(0, 0, 6, 5, l.t * 6, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#e07a2a'; ctx.beginPath(); ctx.arc(1.5, -1, 2, 0, Math.PI * 2); ctx.fill(); }
+    else { ctx.rotate(l.t * 8); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(8, 0); ctx.stroke(); ctx.strokeStyle = BARK; ctx.lineWidth = 2; ctx.stroke(); ctx.rotate(-l.t * 8); inkFlame(ctx, 6 * Math.cos(l.t * 8), 6 * Math.sin(l.t * 8), 12, -l.vx / 900); }
+    ctx.restore();
   } else if (l.kind === 'quill') {
     ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(a);
     ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(10, 0); ctx.stroke();
@@ -287,4 +307,79 @@ export function bossShot(ctx: C, l: FoeShot, t: number) {
     ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(-12, 0); ctx.moveTo(-22, 0); ctx.lineTo(-26, -2); ctx.moveTo(-22, 0); ctx.lineTo(-26, 2); ctx.stroke();
     ctx.restore();
   }
+}
+
+// ── The wild towers, the road home, and the Waystone ─────────────────────
+
+/** A wild tower, drawn as in the tower game, or broken down to a stump and rubble once Sprig has felled it. */
+export function drawTurret(ctx: C, tw: Turret, t: number) {
+  const cx = tw.x + tw.w / 2, base = tw.y + tw.h, R = rng(tw.id * 31 + 7);
+  ctx.save();
+  if (tw.broken) {
+    ctx.save(); ctx.beginPath(); ctx.rect(cx - 80, base - 34, 160, 40); ctx.clip();
+    ctx.translate(cx, base); ctx.scale(1.15, 1.15); towerInk(ctx, tw.kind, 0, 0, null, 0); ctx.restore();
+    // the fallen stones, and a little smoke while it settles
+    for (let i = 0; i < 9; i++) {
+      const rx = cx + (R() - 0.5) * 80, ry = base - 3 - R() * 8, rr = 4 + R() * 6;
+      ctx.fillStyle = '#b8ab92'; ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.ellipse(rx, ry, rr * 1.3, rr, R() * 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    if (tw.broken < 2) { ctx.globalAlpha = 1 - tw.broken / 2; ctx.fillStyle = 'rgba(120,108,92,0.5)'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(cx + (i - 1.5) * 14, base - 30 - tw.broken * 40 - i * 6, 12 + tw.broken * 10, 0, Math.PI * 2); ctx.fill(); } }
+    ctx.restore();
+    return;
+  }
+  if (tw.hurtT > 0) ctx.globalAlpha = 0.6;
+  ctx.translate(cx, base); ctx.scale(1.15, 1.15);
+  towerInk(ctx, tw.kind, 0, 0, null, t);
+  ctx.restore();
+  // its strength, once it has been struck
+  if (tw.hp < tw.maxHp) {
+    const bw = 54, bx = cx - bw / 2, by = tw.y - 22;
+    ctx.fillStyle = 'rgba(228,211,182,0.85)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 9);
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.strokeRect(bx - 2, by - 2, bw + 4, 9);
+    ctx.fillStyle = RED; ctx.fillRect(bx, by, bw * (tw.hp / tw.maxHp), 5);
+    ctx.fillStyle = INK; ctx.font = 'italic 11px Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(TURRETS[tw.kind].name, cx, by - 5);
+  }
+}
+
+/** The road home: a wicker arch hung with a lantern, glowing gold, open once the level's boss is down. */
+export function roadHome(ctx: C, e: Exit, t: number) {
+  const cx = e.x + e.w / 2, base = e.y + e.h;
+  const glow = ctx.createRadialGradient(cx, base - 60, 6, cx, base - 60, 110);
+  glow.addColorStop(0, `rgba(232,196,110,${0.4 + Math.sin(t * 2.2) * 0.08})`); glow.addColorStop(1, 'rgba(232,196,110,0)');
+  ctx.fillStyle = glow; ctx.fillRect(cx - 110, base - 170, 220, 180);
+  groundWash(ctx, cx, base + 2, 50, 7, 0.4);
+  // two bent willow posts bound into an arch
+  ctx.strokeStyle = INK; ctx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx + s * 34, base); ctx.bezierCurveTo(cx + s * 38, base - 70, cx + s * 30, base - 118, cx, base - 126); ctx.stroke();
+    ctx.strokeStyle = BARK; ctx.lineWidth = 3.4; ctx.stroke(); ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8; ctx.beginPath(); for (let y = base - 10; y > base - 100; y -= 9) { ctx.moveTo(cx + s * 37, y); ctx.lineTo(cx + s * 31, y - 4); } ctx.stroke();
+  }
+  // the lantern under the arch
+  const lx = cx + Math.sin(t * 1.6) * 2, ly = base - 104;
+  ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, base - 126); ctx.lineTo(lx, ly - 8); ctx.stroke();
+  ctx.fillStyle = '#f1d48a'; ctx.beginPath(); ctx.roundRect(lx - 6, ly - 8, 12, 16, 3); ctx.fill(); ctx.stroke();
+  // a little board: home
+  ctx.fillStyle = '#e8dcc2'; ctx.beginPath(); ctx.rect(cx - 30, base - 64, 60, 20); ctx.fill(); ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = INK; ctx.font = 'italic 600 12px Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('home \u2192', cx, base - 50);
+}
+
+/** The Waystone on the green: a tall standing stone carved with five roads, a notch for each. */
+export function waystone(ctx: C, x: number, y: number) {
+  const R = rng(503);
+  groundWash(ctx, x, y + 2, 40, 8, 0.4);
+  const stone = () => { ctx.beginPath(); ctx.moveTo(x - 22, y); ctx.lineTo(x - 26, y - 70); ctx.quadraticCurveTo(x - 20, y - 118, x + 2, y - 122); ctx.quadraticCurveTo(x + 22, y - 116, x + 24, y - 70); ctx.lineTo(x + 22, y); ctx.closePath(); };
+  ctx.fillStyle = '#c4baa4'; stone(); ctx.fill();
+  hatch(ctx, stone, [x - 26, y - 122, 50, 122], 1.2, 2.4, 0.45, INK2, R);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.6; stone(); ctx.stroke();
+  // five roads fanning up from one root, a notch at the end of each
+  ctx.lineWidth = 1.4; ctx.strokeStyle = '#6a5038';
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i - 2) * 0.32, ex = x + Math.cos(a) * 34, ey = y - 30 + Math.sin(a) * 60;
+    ctx.beginPath(); ctx.moveTo(x, y - 26); ctx.quadraticCurveTo(x + Math.cos(a) * 10, y - 50, ex, ey); ctx.stroke();
+    ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(ex, ey, 2.6, 0, Math.PI * 2); ctx.fill();
+  }
+  // lichen and grass at its foot
+  ctx.fillStyle = 'rgba(140,150,100,0.55)'; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.ellipse(x - 14 + R() * 30, y - 10 - R() * 90, 3 + R() * 4, 2 + R() * 2, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath(); for (let i = 0; i < 14; i++) { const gx = x - 30 + i * 4.4; ctx.moveTo(gx, y); ctx.lineTo(gx + (R() - 0.5) * 6, y - 6 - R() * 8); } ctx.stroke();
 }

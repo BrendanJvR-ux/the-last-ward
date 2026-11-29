@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { step, arenaWalls, BOSSES, type Input, type World, type BossKind } from '../src/sprig/world';
+import { step, arenaWalls, BOSSES, bossLeaves, type Input, type World, type BossKind } from '../src/sprig/world';
 import { enterArea, ENTRIES } from '../src/sprig/areas';
-import { newSave, statsOf, gainSap, LEVEL_SAP, GROWTH, type AreaId } from '../src/sprig/rpg';
+import { newSave, statsOf, gainSap, LEVEL_SAP, GROWTH, tierOf, type AreaId } from '../src/sprig/rpg';
 
 const DT = 1 / 120;
 const none: Input = { left: false, right: false, jump: false, lash: false };
@@ -72,7 +72,8 @@ describe('a boss in every wild place', () => {
       }
       expect(fell, kind).toBe(true);
       expect(b.state).toBe('fallen');
-      expect(w.leaves.length - leaves).toBe(BOSSES[kind].leaves);
+      expect(w.leaves.length - leaves).toBe(bossLeaves(kind, tierOf(area)));
+      expect(w.exits.some((e) => e.home && e.to === 'green'), `${kind}: the road home`).toBe(true);
       expect(arenaWalls(b)).toHaveLength(0);
     }
   });

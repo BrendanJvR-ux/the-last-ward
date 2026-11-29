@@ -2,7 +2,7 @@
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
 import { capeSkyBirds } from './cape';
-import { drawBoss, bossShot } from './bosses';
+import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
 import { arenaWalls, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
@@ -253,6 +253,8 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const c of w.checkpoints) lanternPost(ctx, c.x, c.y, c.lit, t);
   if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   drawSceneryLive(ctx, w, t, marks, millTurns);
+  for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
+  for (const tw of w.turrets) drawTurret(ctx, tw, t);
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
   if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); if (w.boss.kind === 'huntmaster') drawHuntMaster(ctx, w.boss, t); else drawBoss(ctx, w.boss, t); }

@@ -4,13 +4,27 @@
 // Each wild place has a boss waiting in an arena of bramble: the Hunt-Master on the downs, Old Gnarl in the wood,
 // the Burrow Mother in the tunnel, the Barrow-Wight on the barrows and the Old Pincushion at the rockfall.
 // Past the Old Wood, the Mountain Road climbs the fynbos slopes under Table Mountain, where the hadedas feed.
-import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, type World, type Solid, type FoeKind, type Foe } from './world';
-import type { Stats, Save, AreaId } from './rpg';
+import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoadHome, tierScale, type TurretKind, type World, type Solid, type FoeKind, type Foe } from './world';
+import { tierOf, levelOpen, LEVELS, AREA_NAME, type Stats, type Save, type AreaId } from './rpg';
 
 const ground = (x0: number, x1: number, top: number): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 920 - top });
 const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y, w, h: 14 });
 /** A low ceiling of rock, for the tunnel. */
 const roof = (x0: number, x1: number, bottom: number): Solid => ({ kind: 'ground', x: x0, y: -400, w: x1 - x0, h: bottom + 400 });
+
+/** The top of the ground at x (null over a pit), for standing things on. */
+function groundAt(w: World, x: number): number | null {
+  const tops = w.solids.filter((g) => g.kind === 'ground' && x - 30 >= g.x && x + 30 <= g.x + g.w && g.y > 0).map((g) => g.y);
+  return tops.length ? Math.min(...tops) : null;
+}
+/** The wild towers of each level: [kind, x], stood on the ground there. */
+const TOWERS: Partial<Record<AreaId, [TurretKind, number][]>> = {
+  wood: [['bramble', 2540], ['bramble', 620]],
+  mountain: [['ember', 2860], ['bell', 1720], ['bramble', 1120]],
+  tunnel: [['bell', 700], ['gargoyle', 1300], ['bramble', 1800]],
+  barrows: [['menhir', 640], ['beacon', 1060], ['bell', 1580], ['gargoyle', 1880]],
+  downs: [['bramble', 1500], ['ember', 3300], ['gargoyle', 5200], ['menhir', 7600], ['beacon', 9800], ['bell', 11600], ['gargoyle', 12700]],
+};
 
 /** Where Sprig arrives, for each way into each area. */
 export const ENTRIES: Record<AreaId, Record<string, { x: number; y: number; face: 1 | -1 }>> = {
@@ -36,6 +50,8 @@ function build(area: AreaId, stats: Stats): World {
         { x: -200, y: 300, w: 30, h: 320, to: 'wood', entry: 'east', label: 'the Old Wood' },
         { x: 2370, y: 300, w: 40, h: 320, to: 'downs', entry: 'start', label: 'the Downs, and Goosebridge' },
         { x: 1290, y: 520, w: 80, h: 80, to: 'tunnel', entry: 'shaft', label: 'climb down the well', door: true },
+        // the Waystone: the road to every level that is open
+        { x: 2160, y: 480, w: 60, h: 120, to: 'green', entry: 'start', label: 'read the Waystone: the roads', door: true, waystone: true },
       );
       w.npcs.push({ id: 'miller', x: 420, y: G, face: 1 }, { id: 'heron', x: 700, y: G, face: -1 }, { id: 'wizard', x: 1020, y: G, face: -1 }, { id: 'child', x: 1480, y: G, face: -1 }, { id: 'gander', x: 1820, y: G, face: -1 });
       w.decor.push(
@@ -47,6 +63,7 @@ function build(area: AreaId, stats: Stats): World {
         { kind: 'cottage', x: 1560, y: G, w: 150, h: 112, lit: false },
         { kind: 'cottage', x: 1940, y: G, w: 170, h: 124, lit: true },
         { kind: 'sign', x: 2250, y: G, text: ['the Downs →', 'Goosebridge →'] },
+        { kind: 'waystone', x: 2190, y: G },
         { kind: 'sign', x: 120, y: G, text: ['← the Old Wood'] },
         { kind: 'tree', x: 40, y: G, h: 1.2 },
         { kind: 'tree', x: 2140, y: G, h: 0.9 },
@@ -167,6 +184,18 @@ function build(area: AreaId, stats: Stats): World {
 /** Build an area for Sprig to enter, with what the save says is already found, opened or done. */
 export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save, hp?: number): World {
   const w = build(area, stats);
+  // the level: how hard it is here
+  const tier = Math.max(1, tierOf(area)), k = tierScale(tier);
+  w.tier = tierOf(area); w.hurt = k.hurt;
+  for (const f of w.foes) f.hp = Math.ceil(f.hp * k.hp);
+  if (w.boss) { w.boss.hp = w.boss.maxHp = Math.round(w.boss.maxHp * k.boss); }
+  let tid = 1;
+  for (const [kind, x] of TOWERS[area] ?? []) {
+    const g = groundAt(w, x); if (g === null) continue;
+    const t = makeTurret(tid++, kind, x, g); t.hp = t.maxHp = Math.ceil(t.maxHp * k.hp); w.turrets.push(t);
+  }
+  // ways into levels not yet open are shut, and say which level must be cleared first
+  for (const e of w.exits) if (!levelOpen(save, e.to)) e.locked = `Not yet: clear ${AREA_NAME[LEVELS[LEVELS.indexOf(e.to) - 1]]} first`;
   const at = ENTRIES[area][entry] ?? Object.values(ENTRIES[area])[0];
   w.player = newPlayer({ x: at.x, y: at.y - stats.body.h }, stats);
   w.player.face = at.face;
@@ -175,7 +204,7 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   for (const it of w.items) if (save.sails.includes(it.id) || save.eggs.includes(it.id) || save.chests.includes(it.id)) it.got = true;
   for (const g of w.gates) if (save.gates.includes(g.id)) g.broken = true;
   if (area === 'downs' && save.bossBeaten) w.boss = null;
-  if (w.boss && save.bosses.includes(w.boss.kind)) w.boss = null;
+  if (w.boss && save.bosses.includes(w.boss.kind)) { openRoadHome(w, w.boss.arena); w.boss = null; }
   w.wantCollars = save.quests.collars === 'active';
   return w;
 }

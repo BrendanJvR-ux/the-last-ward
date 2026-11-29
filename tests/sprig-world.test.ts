@@ -8,7 +8,8 @@ const DT = 1 / 120;
 const none: Input = { left: false, right: false, jump: false, lash: false };
 const run = (w: World, secs: number, inp: Partial<Input> = {}) => { for (let t = 0; t < secs && !w.exitTo; t += DT) step(w, { ...none, ...inp }, DT); };
 const AREAS: AreaId[] = ['green', 'downs', 'tunnel', 'wood', 'barrows', 'mountain'];
-const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s.pending = 0; return s; };
+/** A save with every level open (the bosses before the Downs brought down), so any way can be walked. */
+const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s.pending = 0; s.bosses.push('gnarl', 'pincushion', 'burrow', 'wight'); return s; };
 const at = (area: AreaId, entry: string, s = save()) => { const w = enterArea(statsOf(s), area, entry, s); w.foes = []; w.boss = null; run(w, 0.3); return w; };
 
 describe('the world, side-on', () => {

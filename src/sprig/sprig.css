@@ -92,3 +92,15 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .shop .shelf > ul { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
 @media (max-width: 760px) { .shop .cols.two, .shop .shelf > ul { grid-template-columns: 1fr; } }
 .quests .reward { display: block; font-size: 12.5px; font-style: italic; opacity: 0.75; margin-top: 2px; }
+
+/* the Waystone: the five roads */
+.levels .lvs { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 8px; }
+.levels .lv { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid rgba(58,34,18,0.35); background: rgba(255,250,238,0.35); }
+.levels .lv > b { font: italic 600 24px Palatino, Georgia, serif; text-align: center; }
+.levels .lv i { font-weight: 600; font-size: 17px; }
+.levels .lv small { opacity: 0.85; }
+.levels .lv .ok { color: #3d6a2a; font-style: italic; }
+.levels .lv.shut { opacity: 0.55; }
+.levels .lv.done { background: rgba(195,150,52,0.12); }
+.levels .lv button { min-width: 96px; }
+@media (max-width: 560px) { .levels .lv { grid-template-columns: 26px 1fr; } .levels .lv button { grid-column: 1 / -1; } }
