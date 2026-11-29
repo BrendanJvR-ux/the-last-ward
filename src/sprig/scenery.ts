@@ -138,7 +138,7 @@ function bigTree(ctx: C, x: number, g: number, k: number, R: () => number, theme
   const segs: Seg[] = [{ x1: x, y1: g, x2: x + 4, y2: g - 260 * k, w: 34 * k }];
   for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.45; segs.push({ x1: x + 4, y1: g - 200 * k, x2: x + 4 + Math.cos(a) * 110 * k, y2: g - 200 * k + Math.sin(a) * 110 * k, w: 10 * k }); }
   limbs(ctx, segs, R, true);
-  ctx.fillStyle = theme === 'wood' ? 'rgba(96,86,58,0.6)' : theme === 'vines' ? 'rgba(150,164,100,0.45)' : 'rgba(140,118,90,0.5)';
+  ctx.fillStyle = theme === 'wood' ? 'rgba(96,86,58,0.6)' : theme === 'vines' ? 'rgba(124,130,96,0.45)' : 'rgba(140,118,90,0.5)';
   for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(x + (R() - 0.5) * 220 * k, g - 280 * k + (R() - 0.5) * 120 * k, (60 + R() * 40) * k, 0, Math.PI * 2); ctx.fill(); }
 }
 function mound(ctx: C, x: number, g: number, w: number, R: () => number) {

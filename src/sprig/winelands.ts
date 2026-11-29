@@ -11,10 +11,10 @@ const GRAPE = '#5b3550', GRAPE2 = '#7a4a68', LEAF = '#7f8a48', LEAF2 = '#a0a35a'
 export function paintVinesFar(ctx: C, wd: number, h: number) {
   const R = rng(61);
   const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#e8e4d6'); sky.addColorStop(0.45, '#f6ead0'); sky.addColorStop(1, '#f3e4c4');
+  sky.addColorStop(0, '#dcd8ca'); sky.addColorStop(0.45, '#e9dfc6'); sky.addColorStop(1, '#e4d6ba');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, wd, h);
   const sun = ctx.createRadialGradient(wd * 0.25, 260, 8, wd * 0.25, 260, 360);
-  sun.addColorStop(0, 'rgba(252,214,140,0.65)'); sun.addColorStop(1, 'rgba(252,214,140,0)');
+  sun.addColorStop(0, 'rgba(240,212,160,0.45)'); sun.addColorStop(1, 'rgba(252,214,140,0)');
   ctx.fillStyle = sun; ctx.fillRect(0, 0, wd, h);
   // thin high cloud, inked in a few strokes
   ctx.strokeStyle = 'rgba(58,34,18,0.16)'; ctx.lineWidth = 1;
@@ -23,12 +23,12 @@ export function paintVinesFar(ctx: C, wd: number, h: number) {
     for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 6, x + L - k * 14, y + k * 5); ctx.stroke(); }
   }
   // three ranges of fold mountains, far to near: ragged crests, sheer kloofs, blue going to violet-brown
-  range(ctx, wd, R, 300, 150, 'rgba(190,198,212,0.6)', 0.07, 61);
-  range(ctx, wd, R, 360, 120, 'rgba(176,172,190,0.7)', 0.11, 67);
-  range(ctx, wd, R, 430, 80, 'rgba(190,178,154,0.8)', 0.14, 71);
+  range(ctx, wd, R, 300, 150, 'rgba(168,172,182,0.68)', 0.1, 61);
+  range(ctx, wd, R, 360, 120, 'rgba(150,146,156,0.78)', 0.15, 67);
+  range(ctx, wd, R, 430, 80, 'rgba(160,150,132,0.85)', 0.2, 71);
   const haze = ctx.createLinearGradient(0, 400, 0, 480);
-  haze.addColorStop(0, 'rgba(220,206,170,0)'); haze.addColorStop(1, 'rgba(210,198,156,0.9)');
-  ctx.fillStyle = haze; ctx.fillRect(0, 400, wd, 80); ctx.fillStyle = 'rgba(210,198,156,0.9)'; ctx.fillRect(0, 480, wd, h - 480);
+  haze.addColorStop(0, 'rgba(200,188,156,0)'); haze.addColorStop(1, 'rgba(188,176,140,0.9)');
+  ctx.fillStyle = haze; ctx.fillRect(0, 400, wd, 80); ctx.fillStyle = 'rgba(188,176,140,0.9)'; ctx.fillRect(0, 480, wd, h - 480);
 }
 /** One range: peaks and crags along a ridge at `base`, up to `amp` high, hatched down its kloofs. */
 function range(ctx: C, wd: number, R: () => number, base: number, amp: number, col: string, ink: number, seed: number) {
@@ -61,9 +61,9 @@ export function paintVinesMid(ctx: C, wd: number, h: number) {
     return shape;
   };
   // the far slope: vine rows as fine stripes following the hill
-  const far = hill(470, 60, 'rgba(198,192,136,0.9)', 320, 5);
+  const far = hill(470, 60, 'rgba(172,166,126,0.9)', 320, 5);
   ctx.save(); far(); ctx.clip();
-  ctx.strokeStyle = 'rgba(118,130,70,0.4)'; ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(100,106,68,0.42)'; ctx.lineWidth = 1.6;
   for (let x = -200; x < wd + 200; x += 9) { ctx.beginPath(); ctx.moveTo(x, 520); ctx.lineTo(x + 70, 400); ctx.stroke(); }
   ctx.restore();
   for (let x = 120; x < wd; x += 300 + R() * 380) {
@@ -73,18 +73,18 @@ export function paintVinesMid(ctx: C, wd: number, h: number) {
     else for (let i = 0; i < 4; i++) cypress(ctx, x + i * 22, 478, 0.6 + R() * 0.2);
   }
   // the near slope: wider rows, bending over the curve of the hill
-  const near = hill(540, 40, 'rgba(210,198,146,0.94)', 260, 9);
+  const near = hill(540, 40, 'rgba(186,174,134,0.94)', 260, 9);
   ctx.save(); near(); ctx.clip();
-  ctx.strokeStyle = 'rgba(126,136,72,0.42)'; ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(106,112,70,0.48)'; ctx.lineWidth = 2.6;
   for (let x = -260; x < wd + 260; x += 16) { ctx.beginPath(); ctx.moveTo(x, 640); ctx.quadraticCurveTo(x + 40, 560, x + 120, 480); ctx.stroke(); }
   ctx.restore();
 }
 function oakClump(ctx: C, x: number, y: number, k: number, R: () => number) {
   ctx.strokeStyle = 'rgba(58,34,18,0.55)'; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 2, y - 40 * k); ctx.stroke();
-  for (let i = 0; i < 6; i++) { ctx.fillStyle = `rgba(${112 + i * 5},${124 + i * 4},${76 + i * 3},0.85)`; ctx.beginPath(); ctx.arc(x + (R() - 0.5) * 60 * k, y - 60 * k - R() * 40 * k, (22 + R() * 14) * k, 0, Math.PI * 2); ctx.fill(); }
+  for (let i = 0; i < 6; i++) { ctx.fillStyle = `rgba(${98 + i * 4},${104 + i * 3},${72 + i * 3},0.85)`; ctx.beginPath(); ctx.arc(x + (R() - 0.5) * 60 * k, y - 60 * k - R() * 40 * k, (22 + R() * 14) * k, 0, Math.PI * 2); ctx.fill(); }
 }
 function cypress(ctx: C, x: number, y: number, k: number) {
-  ctx.fillStyle = 'rgba(96,110,66,0.88)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - 12 * k, y - 50 * k, x, y - 120 * k); ctx.quadraticCurveTo(x + 12 * k, y - 50 * k, x, y); ctx.fill();
+  ctx.fillStyle = 'rgba(84,92,62,0.88)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - 12 * k, y - 50 * k, x, y - 120 * k); ctx.quadraticCurveTo(x + 12 * k, y - 50 * k, x, y); ctx.fill();
   ctx.strokeStyle = 'rgba(58,34,18,0.4)'; ctx.lineWidth = 0.8; ctx.stroke();
 }
 
