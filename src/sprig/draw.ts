@@ -1,6 +1,7 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
-import { arenaWalls, P as PHYS, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave } from './world';
+import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
+import { arenaWalls, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave } from './world';
 import type { Stats, Form, MainId, RangedId } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -18,6 +19,8 @@ export interface Layers {
   far: HTMLCanvasElement; mid: HTMLCanvasElement; stage: HTMLCanvasElement; farK: number; midK: number;
   /** Where smoke rises from chimneys (in each strip's own coordinates), and where the windmill's sails turn. */
   smokeFar: { x: number; y: number }[]; smokeMid: { x: number; y: number }[]; mills: { x: number; y: number }[];
+  /** Open country (the downs and the green): clouds, birds and seed fluff drift over it. */
+  open: boolean;
 }
 
 export function buildLayers(w: World): Layers {
@@ -25,10 +28,11 @@ export function buildLayers(w: World): Layers {
   const far = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * farK) + 40, VIEW.h);
   const mid = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * midK) + 40, VIEW.h);
   const stage = strip(w.width, VIEW.h);
-  const smokeFar = paintFar(far.getContext('2d')!, far.width);
-  const { smoke: smokeMid, mills } = paintMid(mid.getContext('2d')!, mid.width);
+  const open = w.theme === 'downs' || w.theme === 'green';
+  const smokeFar = open ? paintFar(far.getContext('2d')!, far.width) : (paintFarTheme(far.getContext('2d')!, far.width, VIEW.h, w.theme), []);
+  const { smoke: smokeMid, mills } = open ? paintMid(mid.getContext('2d')!, mid.width) : (paintMidTheme(mid.getContext('2d')!, mid.width, VIEW.h, w.theme), { smoke: [], mills: [] });
   paintStage(stage.getContext('2d')!, w);
-  return { far, mid, stage, farK, midK, smokeFar, smokeMid, mills };
+  return { far, mid, stage, farK, midK, smokeFar, smokeMid, mills, open };
 }
 function strip(wd: number, h: number) { const c = document.createElement('canvas'); c.width = wd; c.height = h; return c; }
 
@@ -173,14 +177,25 @@ function castleSil(ctx: C) {
 
 function paintStage(ctx: C, w: World) {
   const R = rng(11);
-  for (const s of w.solids) s.kind === 'ground' ? earth(ctx, s, R) : ledge(ctx, s, R);
+  paintDecor(ctx, w.decor, w.theme);
+  for (const s of w.solids) s.y < 0 ? rock(ctx, s, R) : s.kind === 'ground' ? earth(ctx, s, R, w.theme) : ledge(ctx, s, R);
   for (const t of w.thorns) thornBed(ctx, t, R);
+  for (const l of w.ladders) ladderInk(ctx, l);
   // signposts and scenery at the start
-  sign(ctx, 260, 600, 'to Goosebridge');
+  if (w.areaId === 'downs') sign(ctx, 260, 600, 'to Goosebridge');
 }
-function earth(ctx: C, s: Solid, R: () => number) {
-  const body = () => { ctx.beginPath(); ctx.rect(s.x, s.y, s.w, VIEW.h - s.y + 4); };
-  ctx.fillStyle = EARTH; body(); ctx.fill();
+/** The tunnel's roof: rock hanging down, with roots through it. */
+function rock(ctx: C, s: Solid, R: () => number) {
+  const top = Math.max(0, s.y), bot = s.y + s.h;
+  const body = () => { ctx.beginPath(); ctx.rect(s.x, top, s.w, bot - top); };
+  ctx.fillStyle = '#5a4a3a'; body(); ctx.fill(); hatch(ctx, body, [s.x, top, s.w, bot - top], 1.1, 3, 0.6, 'rgba(20,16,12,0.6)', R);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x, bot); ctx.lineTo(s.x + s.w, bot); ctx.stroke();
+  ctx.fillStyle = '#5a4a3a'; for (let x = s.x + 10; x < s.x + s.w - 10; x += 30 + R() * 40) { ctx.beginPath(); ctx.moveTo(x - 8, bot); ctx.lineTo(x, bot + 10 + R() * 18); ctx.lineTo(x + 8, bot); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+}
+function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
+  const hgt = Math.min(VIEW.h - s.y + 4, s.h);
+  const body = () => { ctx.beginPath(); ctx.rect(s.x, s.y, s.w, hgt); };
+  ctx.fillStyle = theme === 'cave' ? '#7a6650' : theme === 'barrows' ? '#9a917e' : theme === 'wood' ? '#b8a684' : EARTH; body(); ctx.fill();
   hatch(ctx, body, [s.x, s.y, s.w, VIEW.h - s.y], 0.9, 3.2, 0.5, INK2, R);
   // chalk and flints in the bank
   ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
@@ -223,17 +238,18 @@ function sign(ctx: C, x: number, y: number, text: string) {
 
 // ── Moving things ──────────────────────────────────────────────────────────
 
-export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number) {
+export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
-  ambientFar(ctx, L, camX, camY, t);
+  if (L.open) ambientFar(ctx, L, camX, camY, t);
   ctx.drawImage(L.mid, -camX * L.midK, -camY * 0.6);
-  ambientMid(ctx, L, camX, camY, t);
+  if (L.open) ambientMid(ctx, L, camX, camY, t);
   ctx.translate(-camX, -camY);
   ctx.drawImage(L.stage, 0, 0);
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
   for (const c of w.checkpoints) lanternPost(ctx, c.x, c.y, c.lit, t);
-  gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
+  if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
+  drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
   if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); drawHuntMaster(ctx, w.boss, t); }
@@ -250,7 +266,8 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
     ctx.restore();
   }
   ctx.translate(camX, camY);
-  ambientNear(ctx, camX, t);
+  if (L.open) ambientNear(ctx, camX, t);
+  lightOver(ctx, w.theme, w.player.x + w.player.w / 2 - camX, w.player.y + w.player.h / 2 - camY, SEE.w, SEE.h);
   ctx.restore();
 }
 
@@ -274,11 +291,18 @@ function liftSlab(ctx: C, m: Rect & { lift?: { y0: number } }) {
   ctx.fillStyle = '#cbb99a'; ctx.beginPath(); ctx.ellipse(m.x - 8, cy + 10, 9, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 }
 /** A fallen creep's spoils on the ground: a Gilded Leaf, or a drop of protea nectar. They blink as they fade. */
-function dropInk(ctx: C, d: { kind: 'leaf' | 'nectar'; x: number; y: number; w: number; h: number; t: number }, t: number) {
+function dropInk(ctx: C, d: { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number; w: number; h: number; t: number }, t: number) {
   const left = PHYS.spoils.fade - d.t;
   if (left < 2.5 && Math.floor(left * 8) % 2 === 0) return;
   const cx = d.x + d.w / 2, cy = d.y + d.h / 2 + Math.sin(t * 3 + d.x) * 1.5;
   if (d.kind === 'leaf') { ctx.save(); ctx.translate(cx, cy); ctx.scale(0.8, 0.8); goldLeaf(ctx, 0, 0, t + d.x); ctx.restore(); return; }
+  if (d.kind === 'collar') {
+    // a studded war-dog collar
+    ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(cx, cy, 9, 6, 0.3, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#a3201f'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = '#d8c7a8'; for (let i = 0; i < 5; i++) { const a = i * 1.25; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * 9, cy + Math.sin(a) * 6, 1.4, 0, Math.PI * 2); ctx.fill(); }
+    return;
+  }
   const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, 18);
   g.addColorStop(0, 'rgba(240,120,110,0.55)'); g.addColorStop(1, 'rgba(240,120,110,0)');
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 18, 0, Math.PI * 2); ctx.fill();
@@ -756,7 +780,10 @@ export function gearIcon(ctx: C, slot: 'main' | 'ranged' | 'charm', id: string) 
 
 // ── HUD ────────────────────────────────────────────────────────────────────
 
-export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null, lvl: { level: number; into: number; need: number; purse: number }) {
+/** Just the people of an area, for a portrait. */
+export function drawNpcOnly(ctx: C, w: World) { drawSceneryLive(ctx, w, 0, {}, false); }
+
+export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null, lvl: { level: number; into: number; need: number; purse: number; area?: string; quest?: string }) {
   const p = w.player;
   // hearts: little protea buds, filled while you have them
   for (let i = 0; i < w.stats.hearts; i++) {
@@ -786,9 +813,12 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
     ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(bx, 82, 150, 5);
     ctx.fillStyle = mul > 1 ? '#a3201f' : INK2; ctx.fillRect(bx + 1, 83, 148 * (ch.t / PHYS.spoils.chainT), 3);
   }
-  // the tally of the stage's creeps
-  ctx.textAlign = 'right'; ctx.font = 'italic 15px Palatino, Georgia, serif'; ctx.fillStyle = INK;
-  ctx.fillText(`creeps ${w.kills} / ${w.foesTotal}`, VIEW.w - 30, 74); ctx.textAlign = 'left';
+  // where Sprig is, the quest he is on, and the tally of this place's creeps
+  ctx.textAlign = 'right'; ctx.fillStyle = INK;
+  if (lvl.area) { ctx.font = 'italic 600 18px Palatino, Georgia, serif'; ctx.fillText(lvl.area, VIEW.w - 30, 74); }
+  if (lvl.quest) { ctx.font = 'italic 15px Palatino, Georgia, serif'; ctx.fillStyle = '#7a2a1a'; ctx.fillText(`\u25C6 ${lvl.quest}`, VIEW.w - 30, 96); ctx.fillStyle = INK; }
+  if (w.foesTotal) { ctx.font = 'italic 14px Palatino, Georgia, serif'; ctx.fillText(`creeps ${w.kills} / ${w.foesTotal}`, VIEW.w - 30, lvl.quest ? 116 : 96); }
+  ctx.textAlign = 'left';
   ctx.textAlign = 'right'; ctx.font = 'italic 20px Palatino, Georgia, serif';
   const tm = Math.floor(w.time);
   ctx.fillText(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);

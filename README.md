@@ -206,9 +206,21 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 | **Barrow Warden** (a hooded warden of the dead with a spear) | Javelins | **The Old Watch**: every tower nearby shoots twice as fast for 8 s. Towers beside a warden always shoot a little faster. |
 | **Sugarbird Spire** (a twisted protea stem under a woolly crown, sugarbirds perched) | Fast pecking birds, single target | **Flock Dive**: the flock drives everything nearby back down the road and dazes it. Giants stand firm. |
 
-## Sprig (a platformer, beside the tower game)
+## Sprig (a side-on exploration RPG, beside the tower game)
 
-`sprig.html` (also **Play Sprig** on the title menu) is a small side-scrolling platformer set on the same downs: Sprig, a root-walker who left the hunt, runs home to Goosebridge. Run, jump (hold for higher), crack the close weapon (**X**/**J**) and throw the ranged one (**C**/**K**); lanterns are checkpoints and the castle gate ends the stage.
+`sprig.html` (also **Play Sprig** on the title menu) is a side-on exploration RPG set on the same downs. Sprig, a root-walker who left the hunt, finds his way home to Goosebridge.
+
+**The world** is five areas joined at their edges and doors, saved as you go:
+
+- **Hollow Green**, the village in the middle: the **Miller** (whose sails the hunt tore off), the **old wizard**, **Mistress Heron**'s stall (the shop), **Gander** the gosling squire, and Little Burr, who knows things. Press **E** to talk.
+- **The Old Wood** to the west: tall trees with ladders up their trunks, and a sail in the highest crown.
+- **The Downs** to the east: the long road (below) to the Hunt-Master and the castle gate, where the first chapter ends.
+- **The Old Tunnel**, down the well (press **E** at the well): dark, with a chest, a sleeping levy and a bramble wall that only a heavy blow breaks (a hammer, or a Bramble-Knight).
+- **The Barrows**, past that bramble: the barrow downs at night, and the last sail.
+
+**Quests** (the journal, **Q** or **Tab**, keeps them, with a map of places found): *The Miller's Lost Sails* (find four), *Gander's Training* (war dogs drop collars while it is on; he teaches the Leaf Glide), and *The Hunt on the Downs* (the wizard's). People with something for you show a gold **!**, or **?** when a quest is ready to hand in.
+
+Controls: ← → run · Space (or ↑) jump · ↑ ↓ climb ladders · E talk, open, use doors · X close weapon · C ranged weapon · Q journal · P pause · M sound.
 
 The stage runs a long way across the downs before the Hunt-Master's arena (about two minutes for a typical run): the first pit and ledges, the drifting raft, the hound field and the broken causeway; then the **Chalk Steps** up to a high plateau, the **Two Rafts** over a wide gap, the **Hound Run** with ledges overhead, the **Barrow Lift** up the face of a ridge, **Bramble Hollow**'s thorn beds and hopping ledges, and the **Broken Bridge** of stepping stones; then the last stretch to the gate. Six lanterns and thirty-one Gilded Leaves along the way.
 

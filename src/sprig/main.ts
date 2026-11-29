@@ -1,15 +1,17 @@
-// Sprig: a playable slice with a little RPG in it.
-// Keyboard: arrows or A/D to run, Space/W/Up/Z to jump (hold for higher, again in mid-air with a glide),
-// X/J for the close weapon, C/K for the ranged one. Sap from fallen foes and leaves levels Sprig up;
-// Gilded Leaves buy gear from the wizard. Progress is kept in this browser.
+// Sprig: a side-on exploration RPG in pen and ink.
+// Keyboard: arrows or A/D to run, Space/Z (or Up/W) to jump, Up/Down on a ladder to climb, E to talk or use a door,
+// X/J for the close weapon, C/K for the ranged one, Q or Tab for the journal. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
-import { newWorld, step, leafCount, P, type World, type Input, type Player } from './world';
-import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, gearIcon, type Layers } from './draw';
+import { step, type World, type Input, type Player, type NpcId } from './world';
+import { enterArea } from './areas';
+import { talk, marks } from './talk';
+import { NPC_NAME } from './scenery';
+import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, GROWTH, MAX_LEVEL, picksOf,
-  type Save, type UpgradeId, type Slot, type Form, type Stats,
+  AREA_NAME, QUESTS, type Save, type UpgradeId, type Slot, type Form, type Stats, type AreaId, type QuestId,
 } from './rpg';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -17,36 +19,41 @@ const ctx = canvas.getContext('2d')!;
 const ui = document.getElementById('ui') as HTMLDivElement;
 
 let save: Save = loadSave();
-let world: World = newWorld(statsOf(save));
+let world: World = enterArea(statsOf(save), save.area, save.entry, save);
 let layers: Layers = buildLayers(world);
-type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'clear' | 'shop' | 'sprig';
+type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal';
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
-let backTo: 'title' | 'clear' = 'title';
+let backTo: 'title' | 'play' = 'title';
 let camX = 0, camY = 166;
 let banner: { text: string; t: number } | null = null;
 let offer: UpgradeId[] = [];
-/** The last run brought down every creep on the stage. */
-let sweptLast = false;
+/** A fade between areas: counts down while the next one comes in. */
+let fade = 0;
+/** Who Sprig is talking to. */
+let talking: NpcId | null = null;
 
 const FORM_NAME: Record<Form, string> = { little: 'Little Sprig', sprig: 'Sprig', scout: 'Sprig the Scout', knight: 'Sprig the Bramble-Knight', bloom: 'Sprig in Bloom' };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 // ── input ──
 const keys = new Set<string>();
-const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ'], SLING = ['KeyC', 'KeyK'];
+const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ'], SLING = ['KeyC', 'KeyK'], UP = ['ArrowUp', 'KeyW'], DOWN = ['ArrowDown', 'KeyS'], USE = ['KeyE', 'Enter'];
 const any = (codes: string[]) => codes.some((c) => keys.has(c));
-const input = (): Input => ({ left: any(LEFT), right: any(RIGHT), jump: any(JUMP), lash: any(LASH), sling: any(SLING) });
+// on a ladder, Up climbs rather than jumps
+const input = (): Input => { const up = any(UP), climbing = world.player.climbing; return { left: any(LEFT), right: any(RIGHT), jump: climbing ? keys.has('Space') || keys.has('KeyZ') : any(JUMP), lash: any(LASH), sling: any(SLING), up, down: any(DOWN), interact: any(USE) }; };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
   if (screen === 'play' && [...LEFT, ...RIGHT, ...JUMP, 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyM') { sound.setEnabled(!sound.enabled); sfx.on = sound.enabled; saveSound(); return; }
   if (screen === 'levelup' && /^Digit[1-3]$/.test(e.code)) { ui.querySelectorAll<HTMLButtonElement>('[data-pick]')[Number(e.code.slice(5)) - 1]?.click(); return; }
-  if ((screen === 'shop' || screen === 'sprig') && e.code === 'Escape') { show(backTo); return; }
+  if ((screen === 'shop' || screen === 'sprig' || screen === 'journal' || screen === 'talk') && e.code === 'Escape') { show(screen === 'talk' ? 'play' : backTo); return; }
+  if (screen === 'journal' && (e.code === 'KeyQ' || e.code === 'Tab')) { e.preventDefault(); show('play'); return; }
+  if (screen === 'talk' && /^Digit[1-4]$/.test(e.code)) { ui.querySelectorAll<HTMLButtonElement>('[data-choice]')[Number(e.code.slice(5)) - 1]?.click(); return; }
   if (screen !== 'play' && screen !== 'paused') return; // the panels take their own keys (Tab, Enter)
+  if (screen === 'play' && (e.code === 'KeyQ' || e.code === 'Tab')) { e.preventDefault(); backTo = 'play'; show('journal'); return; }
   keys.add(e.code);
-  if (e.code === 'KeyR' && screen === 'play') { startRun(); return; }
   if (e.code === 'KeyP' || e.code === 'Escape') { show(screen === 'play' ? 'paused' : 'play'); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -60,10 +67,25 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
 canvas.addEventListener('pointerdown', () => { sound.unlock(); sfx.unlock(); if (screen === 'paused') show('play'); });
 
 function startRun() {
-  sweptLast = false;
-  world = newWorld(statsOf(save)); layers = buildLayers(world);
-  camX = 0; camY = 166; banner = null; keys.clear();
+  if (world.state !== 'play') { save.area = 'green'; save.entry = 'start'; world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); }
+  keys.clear();
   show('play');
+}
+/** Walk out of one area into the next: a short fade, and the new place comes in where the way leads. */
+function travel(to: AreaId, entry: string) {
+  const hp = world.player.hp;
+  save.area = to; save.entry = entry;
+  if (!save.visited.includes(to)) save.visited.push(to);
+  writeSave(save);
+  world = enterArea(statsOf(save), to, entry, save, hp);
+  layers = buildLayers(world);
+  snapCamera(); fade = 1; keys.clear();
+  banner = { text: AREA_NAME[to], t: 2.2 };
+}
+function snapCamera() {
+  const p = world.player;
+  camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
+  camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
 }
 
 // ── sound ──
@@ -103,7 +125,7 @@ function onEvents(w: World) {
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': banner = { text: 'The Hunt-Master falls! The gate is open.', t: 4 }; sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
+      case 'bossFell': save.bossBeaten = true; writeSave(save); banner = { text: 'The Hunt-Master falls! The gate is open.', t: 4 }; sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
@@ -111,16 +133,21 @@ function onEvents(w: World) {
       case 'fell': sfx.tone(240, 70, 0.3, 'triangle', 0.08); addSap(e.sap ?? Math.round(SAP[e.foe ?? 'levy'] * mul)); break;
       case 'nectar': sfx.tone(660, 990, 0.2, 'sine', 0.07); setTimeout(() => sfx.tone(990, 1320, 0.25, 'sine', 0.05), 90); break;
       case 'chain': banner = { text: e.n! >= 6 ? 'Hunt chain! Sap ×3' : 'Hunt chain! Sap ×2', t: 1.8 }; sfx.chord(e.n! >= 6 ? [523, 659, 784] : [440, 554]); break;
-      case 'sweep': save.leaves += e.n ?? 0; sweptLast = true; break;
+      case 'sweep': break;
+      case 'talk': talking = e.id as NpcId; if (!save.met.includes(talking)) { /* marked as met after the first words */ } show('talk'); break;
+      case 'item': if (e.id && !save.sails.includes(e.id)) save.sails.push(e.id); writeSave(save); banner = { text: `One of the Miller\u2019s sails! (${save.sails.length} of 4)`, t: 2.6 }; sfx.chord([523, 659, 784]); break;
+      case 'chest': if (e.id && !save.chests.includes(e.id)) save.chests.push(e.id); writeSave(save); sfx.tone(300, 600, 0.3, 'triangle', 0.07); break;
+      case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); writeSave(save); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
+      case 'collar': save.collars++; writeSave(save); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
+      case 'exit': sfx.noise(0.2, 900, 0.05); break;
       case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;
       case 'leaf': sfx.tone(1320, 1760, 0.12, 'sine', 0.07); setTimeout(() => sfx.tone(1760, 2200, 0.16, 'sine', 0.06), 70); save.leaves++; addSap(Math.max(1, Math.round(SAP.leaf * mul))); break;
       case 'lantern': banner = { text: 'A lantern lit: you will wake here', t: 2.6 }; sfx.tone(660, 655, 1.4, 'sine', 0.07); sfx.tone(990, 985, 1.2, 'sine', 0.04); break;
       case 'die': banner = { text: 'Back to the last lantern', t: 2 }; sfx.tone(300, 110, 0.6, 'triangle', 0.08); break;
       case 'clear':
         save.runs++;
-        if (save.bestTime === null || w.time < save.bestTime) save.bestTime = w.time;
         writeSave(save); sfx.chord([523, 659, 784, 1046]);
-        show(save.pending > 0 ? 'levelup' : 'clear');
+        show(save.pending > 0 ? 'levelup' : 'chapter');
         break;
     }
   }
@@ -148,7 +175,9 @@ function show(s: Screen) {
   if (ui.hidden) { ui.innerHTML = ''; canvas.focus(); return; }
   if (s === 'title') titlePanel();
   else if (s === 'levelup') levelPanel();
-  else if (s === 'clear') clearPanel();
+  else if (s === 'chapter') chapterPanel();
+  else if (s === 'talk') talkPanel();
+  else if (s === 'journal') journalPanel();
   else if (s === 'shop') shopPanel();
   else if (s === 'sprig') sprigPanel();
   ui.querySelector<HTMLElement>('[autofocus], button')?.focus();
@@ -161,35 +190,88 @@ function titlePanel() {
   ui.innerHTML = `<section class="panel">
     <canvas class="portrait" width="200" height="220" data-portrait></canvas>
     <h1>Sprig</h1>
-    <p class="lede">A little root-walker who left the hunt, running home to Goosebridge across the downs at dusk.</p>
+    <p class="lede">A little root-walker who left the hunt, finding his way home to Goosebridge through the villages, woods and barrows of the downs.</p>
     ${sapBar()}
-    <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p>
+    <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves · ${esc(AREA_NAME[save.area])}</p>
     <nav class="col">
-      <button data-go="play" class="primary" autofocus>${save.runs ? 'Run again' : 'Begin'}</button>
-      <button data-go="shop">The wizard's shop<small>spend Gilded Leaves on weapons and charms</small></button>
+      <button data-go="play" class="primary" autofocus>${save.visited.length > 1 || save.met.length ? 'Continue' : 'Begin'}</button>
+      <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
     </nav>
-    <p class="keys">← → run · Space jump (again in the air once you can glide) · X ${esc(MAINS[save.equip.main].name.toLowerCase())} · C ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · P pause · M sound</p>
+    <p class="keys">← → run · Space jump · ↑ ↓ climb ladders · E talk, open, use doors · X ${esc(MAINS[save.equip.main].name.toLowerCase())} · C ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · Q journal · P pause · M sound</p>
   </section>`;
   wire(); portraits();
 }
-function clearPanel() {
-  const tm = Math.floor(world.time);
+function chapterPanel() {
   ui.innerHTML = `<section class="panel">
-    <h1>Home to Goosebridge</h1>
-    <p class="lede">Gilded Leaves on the road: ${leafCount(world)} of ${world.leaves.length} · Time ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')} · back to a lantern ${world.deaths} time${world.deaths === 1 ? '' : 's'}</p>
-    <p class="tally">Creeps brought down: <b>${world.kills} of ${world.foesTotal}</b> · best hunt chain <b>${world.chain.best}</b>${sweptLast ? `<br><span class="sweep">A clean sweep! The wizard pays ${P.spoils.sweepLeaves} Gilded Leaves.</span>` : world.kills < world.foesTotal ? `<br><small>Bring down all ${world.foesTotal} for a clean sweep: ${P.spoils.sweepLeaves} more leaves.</small>` : ''}</p>
+    <h1>The Gate of Goosebridge</h1>
+    <p class="lede">The castle gate stands open, and beyond it the lamps of Goosebridge. Sprig is home.</p>
+    <p class="tally">Here the first chapter ends. The downs are still yours to wander: sails to find, collars to gather, creeps to bring down.</p>
     ${sapBar()}
-    <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves in the purse</p>
+    <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p>
     <nav class="col">
-      <button data-go="play" class="primary" autofocus>Run it again</button>
-      <button data-go="shop">The wizard's shop<small>spend Gilded Leaves on weapons and charms</small></button>
-      <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
-      <button data-go="title">Back to the title</button>
+      <button data-go="play" class="primary" autofocus>Back to Hollow Green</button>
+      <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
     </nav>
   </section>`;
-  backTo = 'clear';
+  backTo = 'title';
   wire();
+}
+function talkPanel() {
+  const who = talking!;
+  const t = talk(save, who);
+  if (!save.met.includes(who)) save.met.push(who);
+  writeSave(save);
+  const render = (lines: string[], choices: typeof t.choices) => {
+    ui.innerHTML = `<section class="panel wide talk">
+      <div class="split"><canvas class="portrait npc" width="160" height="170" data-npc="${who}"></canvas>
+      <div><h1>${esc(NPC_NAME[who])}</h1>${lines.map((l) => `<p class="say">${esc(l)}</p>`).join('')}
+      <nav class="col left">${choices.map((c, i) => `<button data-choice="${i}" ${i === 0 ? 'autofocus' : ''}><kbd>${i + 1}</kbd> ${esc(c.label)}</button>`).join('')}</nav></div></div>
+    </section>`;
+    ui.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => btn.addEventListener('click', () => {
+      const c = choices[Number(btn.dataset.choice)];
+      const before = save.level;
+      const said = c.act?.(save);
+      writeSave(save); applyStats();
+      if (c.shop) { backTo = 'play'; show('shop'); return; }
+      if (said) { sfx.chord([523, 659]); render([said], [{ label: 'Goodbye' }]); return; }
+      show(save.level > before && save.pending > 0 ? 'levelup' : 'play');
+    }));
+    ui.querySelector<HTMLElement>('[autofocus]')?.focus();
+    npcPortrait(who);
+  };
+  render(t.lines, t.choices);
+}
+function journalPanel() {
+  const qs = (Object.keys(QUESTS) as QuestId[]);
+  const quest = (id: QuestId) => {
+    const st = save.quests[id], Q = QUESTS[id];
+    if (st === 'none') return `<li class="q none"><b>?</b> <span>Someone in Hollow Green may need help (${esc(Q.giver)}).</span></li>`;
+    return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}</span></li>`;
+  };
+  // the map of places: where each lies, found or not
+  const AT: Record<AreaId, [number, number]> = { wood: [0, 0], green: [1, 0], downs: [2, 0], tunnel: [1, 1], barrows: [2, 1] };
+  const cells = (Object.keys(AT) as AreaId[]).map((a) => { const [cx, cy] = AT[a], seen = save.visited.includes(a), here = save.area === a;
+    return `<div class="room ${seen ? 'seen' : ''} ${here ? 'here' : ''}" style="grid-column:${cx + 1};grid-row:${cy + 1}">${seen ? esc(AREA_NAME[a]) : '?'}${here ? '<small>you are here</small>' : ''}</div>`; }).join('');
+  ui.innerHTML = `<section class="panel wide journal">
+    <h1>Sprig's Journal</h1>
+    <div class="split">
+      <div><h2>Quests</h2><ul class="quests">${qs.map(quest).join('')}</ul>
+        <p class="taken">Sails ${save.sails.length} of 4 · Collars ${save.collars} · Gates broken ${save.gates.length}</p></div>
+      <div><h2>Places found</h2><div class="map">${cells}</div></div>
+    </div>
+    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button></nav>
+  </section>`;
+  wire();
+}
+/** A person's portrait for the talk panel, drawn with the same ink as the world. */
+function npcPortrait(who: NpcId) {
+  const c = ui.querySelector<HTMLCanvasElement>('canvas[data-npc]'); if (!c) return;
+  const g = c.getContext('2d')!;
+  const fake = { npcs: [{ id: who, x: 80, y: 160, face: 1 as const }], decor: [], gates: [], items: [], exits: [], talkTo: null, doorHere: null, player: { x: -999 } } as unknown as World;
+  g.save(); const k = who === 'heron' ? 1 : who === 'wizard' ? 1.2 : who === 'child' ? 2 : 1.4; g.translate(80, 160); g.scale(k, k); g.translate(-80, -160);
+  drawNpcOnly(g, fake);
+  g.restore();
 }
 function levelPanel() {
   if (needsPath(save)) {
@@ -217,9 +299,9 @@ function levelPanel() {
   ui.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => b.addEventListener('click', () => {
     chooseUpgrade(save, b.dataset.pick as UpgradeId); writeSave(save); applyStats(); sfx.tone(880, 1320, 0.2, 'sine', 0.07);
     if (save.pending > 0) levelPanel();
-    else show(world.state === 'clear' ? 'clear' : 'play');
+    else show(world.state === 'clear' ? 'chapter' : 'play');
   }));
-  if (!offer.length) { save.pending = 0; writeSave(save); show(world.state === 'clear' ? 'clear' : 'play'); }
+  if (!offer.length) { save.pending = 0; writeSave(save); show(world.state === 'clear' ? 'chapter' : 'play'); }
 }
 function shopPanel() {
   const row = (slot: Slot, id: string) => {
@@ -230,14 +312,14 @@ function shopPanel() {
     return `<li class="${on ? 'carried' : ''}"><canvas width="64" height="64" data-icon="${slot}:${id}"></canvas><div><b>${esc(it.name)}</b><span>${esc(it.text)}</span></div>${act}</li>`;
   };
   ui.innerHTML = `<section class="panel shop">
-    <header><h1>The Wizard's Shop</h1><p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p></header>
-    <p class="lede">"Leaves for the inkwell, gear for the road," says the old wizard, and lays out what the downs have given him.</p>
+    <header><h1>Mistress Heron's Stall</h1><p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p></header>
+    <p class="lede">"Leaves for the stall, gear for the road," says Mistress Heron, and lays out what the downs have given her.</p>
     <div class="cols">
       <div><h2>Close weapon <small>X</small></h2><ul>${(Object.keys(MAINS)).map((id) => row('main', id)).join('')}</ul></div>
       <div><h2>Ranged weapon <small>C</small></h2><ul>${(Object.keys(RANGEDS)).map((id) => row('ranged', id)).join('')}</ul></div>
       <div><h2>Charm</h2><ul>${(Object.keys(CHARMS)).map((id) => row('charm', id)).join('')}</ul></div>
     </div>
-    <nav class="row"><button data-go="${backTo}" autofocus>Done</button><button data-go="play" class="primary">Run</button></nav>
+    <nav class="row"><button data-go="${backTo}" autofocus>Done</button></nav>
   </section>`;
   ui.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => b.addEventListener('click', () => {
     const [slot, id] = b.dataset.buy!.split(':') as [Slot, string];
@@ -273,14 +355,14 @@ function sprigPanel() {
           <div><dt>Charm</dt><dd>${esc(CHARMS[save.equip.charm].name)}</dd></div>
         </dl>
         <p class="taken"><b>Upgrades:</b> ${taken.length ? esc(taken.join(' · ')) : 'none yet'}</p>
-        <p class="taken"><b>Runs home:</b> ${save.runs}${save.bestTime !== null ? ` · best ${Math.floor(save.bestTime / 60)}:${String(Math.floor(save.bestTime) % 60).padStart(2, '0')}` : ''}</p>
+        <p class="taken"><b>Places found:</b> ${save.visited.length} of 5 · <b>Sails:</b> ${save.sails.length} of 4</p>
       </div>
     </div>
     <nav class="row"><button data-go="${backTo}" autofocus>Done</button><button data-reset class="quiet">Start Sprig over…</button></nav>
   </section>`;
   ui.querySelector<HTMLButtonElement>('[data-reset]')!.addEventListener('click', (ev) => {
     const b = ev.currentTarget as HTMLButtonElement;
-    if (b.dataset.sure) { save = newSave(); writeSave(save); world = newWorld(statsOf(save)); show('title'); return; }
+    if (b.dataset.sure) { save = newSave(); writeSave(save); world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); show('title'); return; }
     b.dataset.sure = '1'; b.textContent = 'Press again to forget every level, leaf and piece of gear';
   });
   wire(); portraits();
@@ -314,23 +396,31 @@ function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (screen === 'play') {
     acc += dt;
-    while (acc >= DT) { step(world, input(), DT); onEvents(world); acc -= DT; if (screen !== 'play') break; }
+    while (acc >= DT) {
+      step(world, input(), DT); onEvents(world); acc -= DT;
+      if (world.exitTo) { const x = world.exitTo; world.exitTo = null; travel(x.to, x.entry); break; }
+      if (screen !== 'play') break;
+    }
   } else acc = 0;
+  fade = Math.max(0, fade - dt * 2.5);
   if (banner && screen === 'play') banner.t -= dt;
   const p = world.player;
   const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
   camX += (target - camX) * Math.min(1, dt * 5);
   const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
   camY += (ty - camY) * Math.min(1, dt * 3);
-  sound.update({ level: 'fields', phase: screen === 'clear' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' ? 'menu' : 'prep', paused: screen !== 'play' });
+  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows' };
+  sound.update({ level: LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
   draw(now / 1000);
   requestAnimationFrame(frame);
 }
 function draw(t: number) {
   ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0);
-  drawWorld(ctx, world, layers, camX, camY, t);
+  drawWorld(ctx, world, layers, camX, camY, t, marks(save), save.quests.sails === 'done');
   const { into, need } = sapProgress(save);
-  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves });
+  const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
+  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: AREA_NAME[save.area], quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
+  if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], 'Press P to go on');
 }
 function resize() {
@@ -347,7 +437,7 @@ requestAnimationFrame(frame);
 
 // debug hooks for checking in a browser
 Object.assign(window, {
-  __sprig: () => world, __save: () => save, __show: show, __keys: keys,
+  __sprig: () => world, __save: () => save, __show: show, __keys: keys, __travel: travel,
   /** Step the game by hand (for checking while the page is in the background), then draw. */
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {
@@ -356,6 +446,8 @@ Object.assign(window, {
       camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
       camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
       if (banner) banner.t -= DT;
+      fade = Math.max(0, fade - DT * 2.5);
+      if (world.exitTo) { const x = world.exitTo; world.exitTo = null; travel(x.to, x.entry); }
     }
     draw(performance.now() / 1000);
     return { screen, x: Math.round(world.player.x), hp: world.player.hp, level: save.level, sap: save.sap, leaves: save.leaves, deaths: world.deaths, state: world.state };

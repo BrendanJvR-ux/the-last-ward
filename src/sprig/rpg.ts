@@ -24,7 +24,32 @@ export interface Save {
   pending: number;
   runs: number;
   bestTime: number | null;
+  /** The world: where Sprig is, what he has found, opened and done. */
+  area: AreaId;
+  entry: string;
+  visited: AreaId[];
+  quests: Record<QuestId, QuestState>;
+  /** The Miller's sails found (by id), dog collars gathered for Gander, chests opened, bramble gates broken. */
+  sails: string[];
+  collars: number;
+  chests: string[];
+  gates: string[];
+  bossBeaten: boolean;
+  /** People already met, so they greet him differently the second time. */
+  met: string[];
 }
+
+/** The places of the world, side-on, joined at their edges and doors. */
+export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows';
+export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows' };
+export type QuestId = 'sails' | 'hunt' | 'collars';
+export type QuestState = 'none' | 'active' | 'done';
+export const QUESTS: Record<QuestId, { name: string; giver: string; goal: (s: Save) => string }> = {
+  sails: { name: 'The Miller\u2019s Lost Sails', giver: 'the Miller', goal: (s) => s.sails.length >= SAILS ? 'All four sails found: take them to the Miller' : `${s.sails.length} of ${SAILS} sails found` },
+  collars: { name: 'Gander\u2019s Training', giver: 'Gander', goal: (s) => s.collars >= COLLARS ? `${COLLARS} dog collars: take them to Gander` : `${s.collars} of ${COLLARS} dog collars` },
+  hunt: { name: 'The Hunt on the Downs', giver: 'the old wizard', goal: (s) => s.bossBeaten ? 'The Hunt-Master has fallen: tell the wizard' : 'Bring down the Hunt-Master at the castle gate' },
+};
+export const SAILS = 4, COLLARS = 5;
 
 export function newSave(): Save {
   return {
@@ -32,6 +57,8 @@ export function newSave(): Save {
     owned: { main: ['whip'], ranged: ['sling'], charm: ['none'] },
     equip: { main: 'whip', ranged: 'sling', charm: 'none' },
     pending: 0, runs: 0, bestTime: null,
+    area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none' },
+    sails: [], collars: 0, chests: [], gates: [], bossBeaten: false, met: [],
   };
 }
 
@@ -209,7 +236,8 @@ export function loadSave(): Save {
     if (!raw) return newSave();
     const s = JSON.parse(raw) as Save;
     if (s.version !== 1) return newSave();
-    return { ...newSave(), ...s, owned: { ...newSave().owned, ...s.owned }, equip: { ...newSave().equip, ...s.equip } };
+    const base = newSave();
+    return { ...base, ...s, owned: { ...base.owned, ...s.owned }, equip: { ...base.equip, ...s.equip }, quests: { ...base.quests, ...(s.quests ?? {}) } };
   } catch { return newSave(); }
 }
 export function writeSave(s: Save) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode: progress lasts the session */ } }

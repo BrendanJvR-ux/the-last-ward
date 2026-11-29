@@ -1,6 +1,6 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
-import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId } from './rpg';
+import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Solid extends Rect {
@@ -87,20 +87,51 @@ export interface Player extends Rect {
   riding: Mover | null;
   /** Mid-air jumps left (with Leaf Glide or as the Scout). */
   airJumps: number;
+  /** On a ladder. */
+  climbing: boolean;
 }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 /** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
-export interface Drop { kind: 'leaf' | 'nectar'; x: number; y: number; vx: number; vy: number; t: number; onGround: boolean; w: number; h: number }
+export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number; vx: number; vy: number; t: number; onGround: boolean; w: number; h: number }
 /** A word rising from where something happened ("+8 sap"). */
 export interface Float { x: number; y: number; text: string; t: number; gold?: boolean }
 export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean }
+
+// ── The wider world: areas joined at their edges, people, things to find, gates to break ──
+export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows';
+/** Walking into this sends Sprig to another area, arriving at the named entry. */
+export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean }
+export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child';
+export interface Npc { id: NpcId; x: number; y: number; face: 1 | -1 }
+/** A sail lying somewhere, or a chest that holds one. */
+export interface Item extends Rect { id: string; kind: 'sail' | 'chest'; got: boolean; holds?: string }
+/** A wall of bramble: solid until a heavy enough blow breaks it. */
+export interface Gate extends Rect { id: string; hp: number; broken: boolean; need: number }
+/** Scenery drawn into the stage (houses, the well, a stall, a signpost, trees, mounds, mushrooms). */
+export interface Decor { kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots'; x: number; y: number; w?: number; h?: number; text?: string[]; lit?: boolean }
 /** A shot from the ranged weapon: a seed, a berry, a dart, a boomerang or an arrow. */
 export interface Seed { kind: RangedId; x: number; y: number; vx: number; vy: number; t: number; spin: number; hit: number[]; back: boolean }
 
 export interface World {
   /** What Sprig can do: from his level, form, upgrades and gear. */
   stats: Stats;
+  /** Which area this is, and how it looks. */
+  areaId: AreaId;
+  theme: Theme;
+  ladders: Rect[];
+  exits: Exit[];
+  npcs: Npc[];
+  items: Item[];
+  gates: Gate[];
+  decor: Decor[];
+  /** Set when Sprig walks into an exit; the page then moves him to the next area. */
+  exitTo: { to: AreaId; entry: string } | null;
+  /** The person close enough to talk to, if any, and a door Sprig stands at. */
+  talkTo: NpcId | null;
+  doorHere: Exit | null;
+  /** Gander wants collars: war dogs drop them while his quest is on. */
+  wantCollars: boolean;
   width: number;
   height: number;
   solids: Solid[];
@@ -129,9 +160,19 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
-  held: { jump: boolean; lash: boolean; sling: boolean };
+  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean };
+}
+
+/** A world with nothing in it yet: the areas fill it in. */
+export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: number, spawn: { x: number; y: number }): World {
+  return {
+    stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
+    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [],
+    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
+    player: newPlayer(spawn, stats), spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false },
+  };
 }
 
 export const P = {
@@ -312,13 +353,13 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     { x: o(5480), y: 560, lit: false }, { x: o(6220), y: 560, lit: false },
   ];
   const spawn = { x: 120, y: G - stats.body.h };
-  return {
-    stats, width: o(7400), height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], drops: [], floats: [], chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: foes.length, leaves, checkpoints,
-    boss: newHuntMaster(), waves: [],
-    goal: { x: o(7200), y: 420, w: 120, h: 140 },
-    player: newPlayer(spawn, stats),
-    spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false },
-  };
+  const w = blankWorld(stats, 'downs', 'downs', o(7400), spawn);
+  Object.assign(w, { solids, movers, thorns, foes, foesTotal: foes.length, leaves, checkpoints, boss: newHuntMaster(), goal: { x: o(7200), y: 420, w: 120, h: 140 } });
+  // back west to the village
+  w.exits.push({ x: -200, y: 300, w: 30, h: 300, to: 'green', entry: 'east', label: 'Hollow Green' });
+  // one of the Miller's sails, caught on the high ledge above the Barrow Lift
+  w.items.push({ id: 'sail_downs', kind: 'sail', x: 8735, y: 120, w: 50, h: 50, got: false });
+  return w;
 }
 
 /** How far the long middle pushed the last stretch, the arena and the gate along. */
@@ -355,6 +396,7 @@ function fell(w: World, f: Foe) {
   const toss = (kind: Drop['kind'], i: number, of: number) => w.drops.push({ kind, x: x - 8 + (i - (of - 1) / 2) * 18, y: y + 6, vx: (i - (of - 1) / 2) * 60 + (Math.random() - 0.5) * 60, vy: -320 - Math.random() * 120, t: 0, onGround: false, w: 16, h: 16 });
   for (let i = 0; i < n; i++) toss('leaf', i, n);
   if (Math.random() < (S.nectar[f.kind] ?? 0)) toss('nectar', 0, 1);
+  if (f.kind === 'hound' && w.wantCollars && Math.random() < 0.6) toss('collar', 0, 1);
 }
 
 /** Strike a foe from `fromX`. A Pincushion Warden's shield turns light blows from the side it faces, unless they come down from above. Returns false when blocked. */
@@ -372,21 +414,22 @@ function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fro
   return true;
 }
 
-function newPlayer(at: { x: number; y: number }, st: Stats): Player {
-  return { x: at.x, y: at.y, w: st.body.w, h: st.body.h, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: st.hearts, invuln: 0, airJumps: 0, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null };
+export function newPlayer(at: { x: number; y: number }, st: Stats): Player {
+  return { x: at.x, y: at.y, w: st.body.w, h: st.body.h, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: st.hearts, invuln: 0, airJumps: 0, climbing: false, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null };
 }
 
 // ── One step ───────────────────────────────────────────────────────────────
 
 export function step(w: World, input: Input, dt: number) {
   w.events = [];
-  if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling }; return; }
+  if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact }; return; }
   w.time += dt;
   const p = w.player, S = w.stats;
   const jumpPressed = input.jump && !w.held.jump;
   const lashPressed = input.lash && !w.held.lash;
   const slingPressed = !!input.sling && !w.held.sling;
-  w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling };
+  const interactPressed = !!input.interact && !w.held.interact;
+  w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact };
 
   // movers drift first, so a rider is carried with them
   for (const m of w.movers) {
@@ -425,10 +468,23 @@ export function step(w: World, input: Input, dt: number) {
   }
   if (!input.jump && p.vy < 0) p.vy *= Math.pow(P.jumpCut, dt * 30); // a short tap is a short hop
 
+  // ladders: up or down on one to climb it; a jump or walking off the top lets go
+  const ladder = w.ladders.find((l) => overlap({ x: p.x + p.w / 2 - 2, y: p.y, w: 4, h: p.h }, l));
+  if (ladder && !p.climbing && (input.up || (input.down && p.y + p.h < ladder.y + ladder.h - 4))) { p.climbing = true; p.riding = null; }
+  if (p.climbing) {
+    if (!ladder || jumpPressed) { p.climbing = false; if (jumpPressed) { p.vy = -S.jumpV * 0.8; w.events.push({ kind: 'jump', x: p.x, y: p.y }); } }
+    else {
+      p.vx = 0; p.x += (ladder.x + ladder.w / 2 - (p.x + p.w / 2)) * Math.min(1, dt * 12);
+      p.vy = input.up ? -170 : input.down ? 170 : 0;
+      // at the top, step off onto whatever is there
+      if (input.up && p.y + p.h <= ladder.y + 2) { p.climbing = false; p.vy = 0; p.y = ladder.y - p.h; }
+    }
+  }
   // gravity and movement against the stage
-  p.vy = Math.min(P.fallMax, p.vy + P.gravity * dt);
+  if (!p.climbing) p.vy = Math.min(P.fallMax, p.vy + P.gravity * dt);
   const wasGround = p.onGround;
-  moveBody(w, p, dt, true);
+  if (p.climbing) { p.y += p.vy * dt; p.onGround = false; if (p.y + p.h >= ladder!.y + ladder!.h && input.down) p.climbing = false; }
+  else moveBody(w, p, dt, true);
   if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y });
   p.stride = p.onGround && Math.abs(p.vx) > 20 ? p.stride + Math.abs(p.vx) * dt * 0.06 : p.onGround ? 0 : p.stride;
 
@@ -445,6 +501,19 @@ export function step(w: World, input: Input, dt: number) {
         p.lashHit.push(f.id);
         // a blow from above (Sprig falling onto it, or the mace's overhead sweep) gets past a shield
         strike(w, f, M.damage, p.x + p.w / 2, M.knock, p.y + p.h < f.y + 10 || M.height > 60);
+      }
+    }
+    for (const g of w.gates) {
+      if (g.broken || p.lashHit.includes(-2) || p.lashT < M.dur * 0.22 || p.lashT > M.dur * 0.7 || !overlap(lashBox(p, S), g)) continue;
+      p.lashHit.push(-2);
+      if (M.damage >= g.need) {
+        g.hp -= M.damage;
+        w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: g.hp > 0 ? 'the bramble cracks' : 'the bramble breaks!', t: 0, gold: g.hp <= 0 });
+        if (g.hp <= 0) { g.broken = true; w.events.push({ kind: 'gate', x: g.x, y: g.y, id: g.id }); }
+        else w.events.push({ kind: 'hit', x: g.x + g.w / 2, y: g.y + 60 });
+      } else {
+        w.events.push({ kind: 'block', x: g.x, y: g.y + 60 });
+        w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: 'too tough: it needs a heavy blow', t: 0 });
       }
     }
     const b = w.boss;
@@ -546,12 +615,33 @@ export function step(w: World, input: Input, dt: number) {
     if (d.t > 0.25 && overlap(p, d)) {
       d.t = 99;
       if (d.kind === 'leaf') w.events.push({ kind: 'leaf', x: d.x, y: d.y });
+      else if (d.kind === 'collar') { w.events.push({ kind: 'collar', x: d.x, y: d.y }); w.floats.push({ x: d.x, y: d.y - 10, text: 'a dog collar', t: 0, gold: true }); }
       else { p.hp = Math.min(S.hearts, p.hp + 1); w.events.push({ kind: 'nectar', x: d.x, y: d.y }); w.floats.push({ x: d.x, y: d.y - 10, text: '+1 heart', t: 0, gold: true }); }
     }
   }
   w.drops = w.drops.filter((d) => d.t < SP.fade && d.y < w.height + 40);
   for (const fl of w.floats) { fl.t += dt; fl.y -= 34 * dt; }
   w.floats = w.floats.filter((fl) => fl.t < 1.4);
+
+  // things to find: sails lying about, chests to open (they pop a sail out)
+  for (const it of w.items) {
+    if (it.got || !overlap(p, it)) continue;
+    if (it.kind === 'sail') { it.got = true; w.events.push({ kind: 'item', x: it.x, y: it.y, id: it.id }); w.floats.push({ x: it.x + it.w / 2, y: it.y, text: 'one of the Miller\u2019s sails!', t: 0, gold: true }); }
+    else if (interactPressed || it.holds) {
+      it.got = true; w.events.push({ kind: 'chest', x: it.x, y: it.y, id: it.id });
+      if (it.holds) w.items.push({ id: it.holds, kind: 'sail', x: it.x - 4, y: it.y - 70, w: 50, h: 50, got: false });
+      w.drops.push(...[0, 1, 2].map((i) => ({ kind: 'leaf' as const, x: it.x + it.w / 2 - 8, y: it.y - 10, vx: (i - 1) * 90, vy: -360, t: 0, onGround: false, w: 16, h: 16 })));
+    }
+  }
+  // people: the nearest within reach can be talked to
+  const pcx = p.x + p.w / 2;
+  const near = w.npcs.filter((n) => Math.abs(n.x - pcx) < 70 && Math.abs(n.y - (p.y + p.h)) < 60).sort((a, b) => Math.abs(a.x - pcx) - Math.abs(b.x - pcx))[0];
+  w.talkTo = near ? near.id : null;
+  if (near && interactPressed) { w.events.push({ kind: 'talk', x: near.x, y: near.y, id: near.id }); p.vx = 0; }
+  // the way on to another area: walk into an edge, or use a door
+  w.doorHere = near ? null : w.exits.find((e) => e.door && overlap(p, e)) ?? null;
+  const ex = w.exits.find((e) => overlap(p, e) && (!e.door || (interactPressed && !near)));
+  if (ex && !w.exitTo) { w.exitTo = { to: ex.to, entry: ex.entry }; w.events.push({ kind: 'exit', x: p.x, y: p.y, id: ex.to }); }
 
   // leaves, lanterns, the gate
   for (const l of w.leaves) {
@@ -773,7 +863,7 @@ function stepBoss(w: World, b: Boss, dt: number) {
 /** Move a body by its velocity, x then y, against ground (all sides), ledges and movers (from above only). */
 function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolean; riding?: Mover | null }, dt: number, isPlayer: boolean) {
   b.x += b.vx * dt;
-  const walls: Solid[] = w.boss ? arenaWalls(w.boss).map((r) => ({ ...r, kind: 'ground' as const })) : [];
+  const walls: Solid[] = [...(w.boss ? arenaWalls(w.boss) : []), ...w.gates.filter((g) => !g.broken)].map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'ground' as const }));
   for (const s of walls.length ? [...w.solids, ...walls] : w.solids) {
     if (s.kind !== 'ground' || !overlap(b, s)) continue;
     if (b.vx > 0) b.x = s.x - b.w; else if (b.vx < 0) b.x = s.x + s.w;

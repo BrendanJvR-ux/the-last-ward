@@ -8,7 +8,7 @@ const run = (w: World, secs: number, inp: Partial<Input> = {}) => { for (let t =
 /** Bring down a creep of this kind right in front of Sprig with one blow (its health set to 1); returns what happened. */
 function felled(w: World, kind: Parameters<typeof makeFoe>[1]) {
   const f = makeFoe(800 + w.foes.length + w.kills * 10 + Math.floor(Math.random() * 1e6), kind, 0, 600, 100, 860);
-  f.native = true; f.hp = 1; f.x = w.player.x + w.player.w + 20; f.y = 600 - f.h; f.minX = f.x - 1; f.maxX = f.x + f.w + 1; f.dir = 1;
+  f.native = true; f.hp = 1; f.spawned = 99; /* no buds, so only this creep falls */ f.x = w.player.x + w.player.w + 20; f.y = 600 - f.h; f.minX = f.x - 1; f.maxX = f.x + f.w + 1; f.dir = 1;
   w.foes.push(f);
   w.player.invuln = 5; w.player.lashCd = 0; w.player.lashT = 0;
   const events: World['events'] = [];
