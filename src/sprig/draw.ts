@@ -200,7 +200,7 @@ function rock(ctx: C, s: Solid, R: () => number) {
 function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
   const hgt = Math.min(VIEW.h - s.y + 4, s.h);
   const body = () => { ctx.beginPath(); ctx.rect(s.x, s.y, s.w, hgt); };
-  ctx.fillStyle = theme === 'cave' ? '#7a6650' : theme === 'barrows' ? '#9a917e' : theme === 'wood' ? '#b8a684' : EARTH; body(); ctx.fill();
+  ctx.fillStyle = theme === 'cave' ? '#7a6650' : theme === 'barrows' ? '#9a917e' : theme === 'wood' ? '#b8a684' : theme === 'vines' ? '#c49a74' : EARTH; body(); ctx.fill();
   hatch(ctx, body, [s.x, s.y, s.w, VIEW.h - s.y], 0.9, 3.2, 0.5, INK2, R);
   // chalk and flints in the bank
   ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
@@ -247,7 +247,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
   if (L.open) ambientFar(ctx, L, camX, camY, t);
-  if (w.theme === 'cape') capeSkyBirds(ctx, SEE.w, camX, t);
+  if (w.theme === 'cape' || w.theme === 'vines') capeSkyBirds(ctx, SEE.w, camX, t);
   ctx.drawImage(L.mid, -camX * L.midK, -camY * 0.6);
   if (L.open) ambientMid(ctx, L, camX, camY, t);
   ctx.translate(-camX, -camY);

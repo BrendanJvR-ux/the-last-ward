@@ -3,6 +3,7 @@
 // Each is drawn with its feet at the bottom centre of its box, facing the way it faces, posed by its state.
 import { INK, INK2, PAPER, GOLD, rng, limbs, eye, hatch, whorl, groundWash, enemyInk, figureFill, towerInk, inkFlame, type Seg } from '../ink';
 import { P as PHYS, TURRETS, type Boss, type FoeShot, type Turret, type Exit } from './world';
+import { vineLeaf, grapeBunch } from './winelands';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
@@ -266,12 +267,14 @@ export function drawBoss(ctx: C, b: Boss, t: number) {
   else if (b.kind === 'burrow') drawBurrow(ctx, b, t);
   else if (b.kind === 'wight') drawWight(ctx, b, t);
   else if (b.kind === 'pincushion') drawOldPincushion(ctx, b, t);
+  else if (b.kind === 'vine') drawOldVine(ctx, b, t);
 }
 
 /** What the bosses throw, in flight. */
 export function bossShot(ctx: C, l: FoeShot, t: number) {
   const a = Math.atan2(l.vy, l.vx);
   if (l.kind === 'acorn') acorn(ctx, l.x, l.y, l.t * 9, 1.3);
+  else if (l.kind === 'grape') { ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(Math.sin(l.t * 10) * 0.5); grapeBunch(ctx, 0, -12, 1.3, rng(7)); ctx.restore(); }
   else if (l.kind === 'wisp') wisp(ctx, l.x, l.y, l.vx, l.vy, t);
   else if (l.kind === 'seed') {
     ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(a);
@@ -364,7 +367,7 @@ export function roadHome(ctx: C, e: Exit, t: number) {
   ctx.fillStyle = INK; ctx.font = 'italic 600 12px Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('home \u2192', cx, base - 50);
 }
 
-/** The Waystone on the green: a tall standing stone carved with five roads, a notch for each. */
+/** The Waystone on the green: a tall standing stone carved with six roads, a notch for each. */
 export function waystone(ctx: C, x: number, y: number) {
   const R = rng(503);
   groundWash(ctx, x, y + 2, 40, 8, 0.4);
@@ -372,14 +375,79 @@ export function waystone(ctx: C, x: number, y: number) {
   ctx.fillStyle = '#c4baa4'; stone(); ctx.fill();
   hatch(ctx, stone, [x - 26, y - 122, 50, 122], 1.2, 2.4, 0.45, INK2, R);
   ctx.strokeStyle = INK; ctx.lineWidth = 1.6; stone(); ctx.stroke();
-  // five roads fanning up from one root, a notch at the end of each
+  // six roads fanning up from one root, a notch at the end of each
   ctx.lineWidth = 1.4; ctx.strokeStyle = '#6a5038';
-  for (let i = 0; i < 5; i++) {
-    const a = -Math.PI / 2 + (i - 2) * 0.32, ex = x + Math.cos(a) * 34, ey = y - 30 + Math.sin(a) * 60;
+  for (let i = 0; i < 6; i++) {
+    const a = -Math.PI / 2 + (i - 2.5) * 0.27, ex = x + Math.cos(a) * 34, ey = y - 30 + Math.sin(a) * 60;
     ctx.beginPath(); ctx.moveTo(x, y - 26); ctx.quadraticCurveTo(x + Math.cos(a) * 10, y - 50, ex, ey); ctx.stroke();
     ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(ex, ey, 2.6, 0, Math.PI * 2); ctx.fill();
   }
   // lichen and grass at its foot
   ctx.fillStyle = 'rgba(140,150,100,0.55)'; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.ellipse(x - 14 + R() * 30, y - 10 - R() * 90, 3 + R() * 4, 2 + R() * 2, 0, 0, Math.PI * 2); ctx.fill(); }
   ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath(); for (let i = 0; i < 14; i++) { const gx = x - 30 + i * 4.4; ctx.moveTo(gx, y); ctx.lineTo(gx + (R() - 0.5) * 6, y - 6 - R() * 8); } ctx.stroke();
+}
+
+// ── The Old Vine, the stock that walked off its trellis ───────────────────
+
+function drawOldVine(ctx: C, b: Boss, t: number) {
+  const R = rng(131), st = b.state, k = b.t;
+  ctx.save(); pose(ctx, b);
+  groundWash(ctx, 0, 2, 56, 9, b.onGround ? 0.5 : 0.15);
+  const crouch = st === 'leap' && b.onGround ? Math.min(1, k / PHYS.hunt.crouch) * 14 : st === 'winded' ? 12 : 0;
+  const walk = st === 'stalk' ? Math.sin(t * 5) * 8 : 0;
+  ctx.translate(0, crouch);
+  // roots for feet, dragging red earth
+  const segs: Seg[] = [];
+  for (const [fx, sw] of [[-12, walk], [12, -walk]] as [number, number][]) {
+    segs.push({ x1: fx * 0.5, y1: -34, x2: fx + sw * 0.6, y2: -14 - crouch * 0.3, w: 8 }, { x1: fx + sw * 0.6, y1: -14 - crouch * 0.3, x2: fx * 1.7 + sw, y2: -crouch, w: 5 });
+    segs.push({ x1: fx + sw * 0.6, y1: -14 - crouch * 0.3, x2: fx * 0.6 + sw - 7, y2: -crouch, w: 3 });
+  }
+  limbs(ctx, segs, R, true);
+  // the stock: two strands twisted about each other, thick with old bark
+  ctx.lineCap = 'round';
+  for (const ph of [0, Math.PI]) {
+    ctx.beginPath();
+    for (let i = 0; i <= 20; i++) { const u = i / 20, y = -32 - u * 78, x = Math.sin(u * 7 + ph) * (9 - u * 3); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.strokeStyle = INK; ctx.lineWidth = 15; ctx.stroke();
+    ctx.strokeStyle = ph ? '#7a5e44' : '#8f7052'; ctx.lineWidth = 12; ctx.stroke();
+  }
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.6;
+  for (let i = 0; i < 26; i++) { const y = -36 - R() * 72, x = (R() - 0.5) * 16; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 3, y - 6 - R() * 6); ctx.stroke(); }
+  // the head: a knotted burl where the canes spring out
+  const head = () => { ctx.beginPath(); ctx.ellipse(0, -114, 22, 16, 0, 0, Math.PI * 2); };
+  ctx.fillStyle = '#7a5e44'; head(); ctx.fill(); hatch(ctx, head, [-22, -130, 44, 32], 0.8, 2.4, 0.5, INK, R); ctx.strokeStyle = INK; ctx.lineWidth = 1.8; head(); ctx.stroke();
+  const shut = st === 'winded';
+  for (const ex of [-8, 9]) {
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(ex, -116, 5, shut ? 1.4 : 4, 0, 0, Math.PI * 2); ctx.fill();
+    if (!shut) { ctx.fillStyle = '#b07ab0'; ctx.beginPath(); ctx.arc(ex + 1, -116, 1.7, 0, Math.PI * 2); ctx.fill(); }
+  }
+  const gape = st === 'horn' ? 6 + Math.sin(t * 22) * 1.5 : st === 'spear' ? 4 : 1.8;
+  ctx.fillStyle = '#2a170c'; ctx.beginPath(); ctx.ellipse(2, -104, 7, gape, 0, 0, Math.PI * 2); ctx.fill();
+  // canes for arms: whipping as it walks, flung back to throw a bunch, raised and rattling when it calls
+  const throwing = st === 'spear' ? (k % PHYS.hunt.spearGap) / PHYS.hunt.spearGap : 0;
+  const cane = (side: 1 | -1, up: number) => {
+    const pts: [number, number][] = [];
+    for (let i = 0; i <= 6; i++) { const u = i / 6; pts.push([side * (18 + u * (40 - up * 18)) + Math.sin(u * 5 + t * 3) * 3, -114 + u * (24 - up * 70) + Math.sin(u * 4) * 6]); }
+    ctx.lineCap = 'round';
+    for (const [lw, col] of [[6.5, INK], [4, '#8f7052']] as [number, string][]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); }
+    // tendrils curling off the cane, leaves along it
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
+    for (let i = 2; i < 6; i += 2) { const [x, y] = pts[i]; ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x + side * 6, y - 8, x + side * 12, y, x + side * 8, y + 4); ctx.stroke(); }
+    for (let i = 1; i <= 6; i++) { const [x, y] = pts[i]; vineLeaf(ctx, x, y - 4, side * (0.4 + i * 0.1), 11 + (i % 2) * 3, i === 5); }
+    return pts[6];
+  };
+  const upR = st === 'horn' ? 1 : st === 'spear' ? (throwing < 0.5 ? 1 : 0.2) : st === 'leap' && !b.onGround ? 0.9 : Math.sin(t * 5) * 0.15 + 0.15;
+  const upL = st === 'horn' ? 1 : st === 'leap' && !b.onGround ? 0.9 : st === 'winded' ? -0.4 : -Math.sin(t * 5) * 0.15 + 0.15;
+  cane(-1, upL);
+  const [hx, hy] = cane(1, upR);
+  if (st === 'spear' && throwing < 0.5) grapeBunch(ctx, hx, hy, 1.5, rng(9));
+  // the crown: a tangle of leaves over the burl, with bunches hanging ripe, shaking when it calls
+  const shake = st === 'horn' ? Math.sin(t * 30) * 2.5 : 0;
+  ctx.save(); ctx.translate(shake, 0);
+  for (let i = 0; i < 16; i++) { const a = Math.PI + (i / 15) * Math.PI; vineLeaf(ctx, Math.cos(a) * (24 + R() * 10), -126 + Math.sin(a) * (14 + R() * 8), a + Math.PI / 2 + (R() - 0.5), 12 + R() * 5, R() < 0.2); }
+  for (const [gx, gy, s] of [[-20, -104, 1.1], [18, -102, 1.2], [-4, -98, 0.9]]) grapeBunch(ctx, gx, gy, s, rng(gx + 40));
+  ctx.restore();
+  if (st === 'horn') callRings(ctx, 14, -104, t, 'rgba(91,53,80,0.6)');
+  ctx.restore();
+  stars(ctx, b, t);
 }

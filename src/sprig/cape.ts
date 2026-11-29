@@ -105,7 +105,7 @@ function silver(ctx: C, x: number, y: number, k: number) {
   for (let i = 0; i < 5; i++) { ctx.fillStyle = `rgba(214,216,200,${0.85 - i * 0.05})`; ctx.beginPath(); ctx.ellipse(x + (i - 2) * 6 * k, y - 50 * k - i * 9 * k, 11 * k, 16 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(58,34,18,0.35)'; ctx.lineWidth = 0.8; ctx.stroke(); }
 }
 /** A Cape Dutch farmhouse: whitewashed, thatched, with its curly gable and green shutters, and vines below. */
-function farmhouse(ctx: C, x: number, y: number, R: () => number) {
+export function farmhouse(ctx: C, x: number, y: number, R: () => number) {
   ctx.strokeStyle = 'rgba(84,88,60,0.7)'; ctx.lineWidth = 2;
   for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.moveTo(x - 90 + i * 14, y + 30); ctx.quadraticCurveTo(x + 60 + i * 10, y + 14, x + 250 + i * 6, y + 28); ctx.stroke(); }
   ctx.fillStyle = '#f1ead8'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;

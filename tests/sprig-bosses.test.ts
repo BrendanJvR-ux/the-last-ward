@@ -6,7 +6,7 @@ import { newSave, statsOf, gainSap, LEVEL_SAP, GROWTH, tierOf, type AreaId } fro
 const DT = 1 / 120;
 const none: Input = { left: false, right: false, jump: false, lash: false };
 const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s.pending = 0; return s; };
-const WHERE: [AreaId, BossKind][] = [['wood', 'gnarl'], ['tunnel', 'burrow'], ['barrows', 'wight'], ['mountain', 'pincushion']];
+const WHERE: [AreaId, BossKind][] = [['wood', 'gnarl'], ['tunnel', 'burrow'], ['barrows', 'wight'], ['mountain', 'pincushion'], ['vines', 'vine']];
 
 /** Sprig stepped into the middle of an area's arena, with only the boss for company. */
 function inArena(area: AreaId, s = save()) {

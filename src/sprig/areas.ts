@@ -4,6 +4,8 @@
 // Each wild place has a boss waiting in an arena of bramble: the Hunt-Master on the downs, Old Gnarl in the wood,
 // the Burrow Mother in the tunnel, the Barrow-Wight on the barrows and the Old Pincushion at the rockfall.
 // Past the Old Wood, the Mountain Road climbs the fynbos slopes under Table Mountain, where the hadedas feed.
+// Last of all, beyond the downs, the long road runs out to the Winelands: vineyards under the fold mountains,
+// a white-gabled homestead, and the Old Vine at the end of the rows.
 import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoadHome, tierScale, type TurretKind, type World, type Solid, type FoeKind, type Foe } from './world';
 import { tierOf, levelOpen, LEVELS, AREA_NAME, type Stats, type Save, type AreaId } from './rpg';
 
@@ -24,6 +26,7 @@ export const TOWERS: Partial<Record<AreaId, [TurretKind, number][]>> = {
   mountain: [['ember', 2860], ['bell', 1720], ['bramble', 1120]],
   tunnel: [['bell', 700], ['gargoyle', 1300], ['bramble', 1800]],
   barrows: [['menhir', 640], ['beacon', 1060], ['bell', 1580], ['gargoyle', 1880]],
+  vines: [['ember', 1000], ['bell', 1640], ['gargoyle', 2240], ['beacon', 2620]],
   downs: [['bramble', 1500], ['ember', 3300], ['gargoyle', 5200], ['menhir', 7600], ['beacon', 9800], ['bell', 11880], ['gargoyle', 12700]],
 };
 
@@ -35,6 +38,7 @@ export const ENTRIES: Record<AreaId, Record<string, { x: number; y: number; face
   wood: { east: { x: 2700, y: 620, face: -1 }, west: { x: 90, y: 620, face: 1 } },
   mountain: { east: { x: 3300, y: 620, face: -1 } },
   barrows: { west: { x: 90, y: 620, face: 1 } },
+  vines: { west: { x: 90, y: 620, face: 1 } },
 };
 
 function build(area: AreaId, stats: Stats): World {
@@ -177,6 +181,35 @@ function build(area: AreaId, stats: Stats): World {
       w.leaves.push(...[[1170, 400], [1770, 430], [600, 560], [2000, 560]].map(([x, y]) => ({ x, y, got: false, t: x })));
       w.decor.push({ kind: 'mound', x: 480, y: G, w: 300 }, { kind: 'mound', x: 1900, y: G, w: 380 }, { kind: 'mound', x: 2450, y: G, w: 260 });
       w.checkpoints.push({ x: 1550, y: G, lit: false });
+      return w;
+    }
+
+    case 'vines': {
+      // the Winelands: a homestead and its cellar, terraced vine rows, a washed-out gully, and the Old Vine at the end
+      const G = 620, T = 570, w = blankWorld(stats, 'vines', 'vines', 3700, { x: 90, y: G - stats.body.h });
+      w.solids.push(
+        ground(-200, 1100, G), ground(1100, 1560, T), ground(1560, 1700, G), ground(1840, 2700, G), ground(2700, 3900, G),
+        ledge(1180, 450, 140), ledge(1735, 545, 70), ledge(2050, 480, 160), ledge(2300, 380, 150),
+      );
+      w.exits.push({ x: -200, y: 300, w: 30, h: 330, to: 'green', entry: 'east', label: 'the long road to Hollow Green' });
+      w.foes.push(
+        foe('levy', 760, 620, 1080, G), foe('hound', 950, 700, 1080, G), foe('lancer', 1380, 1120, 1540, T),
+        foe('pincushion', 2000, 1860, 2300, G), foe('runner', 2200, 1860, 2680, G), foe('bulb', 2500, 2350, 2680, G), foe('levy', 2450, 1880, 2680, G),
+      );
+      // the Old Vine, grown wild at the end of the oldest rows
+      w.boss = newBoss('vine', { x0: 2860, x1: 3620, floor: G }, 3320);
+      w.foesTotal = w.foes.length;
+      w.leaves.push(...[[620, 560], [1250, 410], [1480, 520], [1770, 500], [2130, 440], [2370, 340], [2420, 340], [2800, 560]].map(([x, y]) => ({ x, y, got: false, t: x })));
+      w.decor.push(
+        { kind: 'homestead', x: 360, y: G }, { kind: 'casks', x: 740, y: G },
+        { kind: 'vinerow', x: 830, y: G, w: 250 }, { kind: 'vinerow', x: 1130, y: T, w: 400 },
+        { kind: 'vinerow', x: 1870, y: G, w: 320 }, { kind: 'vinerow', x: 2340, y: G, w: 330 },
+        { kind: 'vinerow', x: 2900, y: G, w: 300 }, { kind: 'vinerow', x: 3300, y: G, w: 300 },
+        { kind: 'tree', x: 1620, y: G, h: 1.3 }, { kind: 'tree', x: 2760, y: G, h: 1.5 }, { kind: 'tree', x: 60, y: G, h: 1.1 },
+        { kind: 'sign', x: 290, y: G, text: ['\u2190 Hollow Green'] },
+        { kind: 'hadeda', x: 1630, y: G, face: -1 }, { kind: 'hadeda', x: 2730, y: G, face: 1 }, { kind: 'hadeda', x: 200, y: G, face: -1 },
+      );
+      w.checkpoints.push({ x: 1900, y: G, lit: false });
       return w;
     }
   }

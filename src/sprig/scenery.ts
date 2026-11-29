@@ -4,6 +4,7 @@ import { INK, INK2, PAPER, GOLD, rng, hatch, limbs, proteaHead, enemyInk, figure
 import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './world';
 import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
 import { waystone } from './bosses';
+import { paintVinesFar, paintVinesMid, vineRow, homestead, casks } from './winelands';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
@@ -13,6 +14,7 @@ const RED = '#a3201f', BARK = '#cbb99a';
 export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
   const R = rng(17);
   if (theme === 'cape') { paintCapeFar(ctx, wd, h); return; }
+  if (theme === 'vines') { paintVinesFar(ctx, wd, h); return; }
   if (theme === 'cave') {
     const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2a2119'); g.addColorStop(1, '#3a2e22');
     ctx.fillStyle = g; ctx.fillRect(0, 0, wd, h);
@@ -47,6 +49,7 @@ export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
 export function paintMidTheme(ctx: C, wd: number, h: number, theme: Theme) {
   const R = rng(19);
   if (theme === 'cape') { paintCapeMid(ctx, wd, h); return; }
+  if (theme === 'vines') { paintVinesMid(ctx, wd, h); return; }
   if (theme === 'cave') {
     // columns of rock and hanging roots
     for (let x = 60; x < wd; x += 180 + R() * 160) { ctx.fillStyle = 'rgba(70,56,42,0.8)'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 40, 0); ctx.lineTo(x + 30 + R() * 20, h); ctx.lineTo(x - 10, h); ctx.closePath(); ctx.fill(); }
@@ -80,6 +83,9 @@ export function paintDecor(ctx: C, decor: Decor[], theme: Theme) {
     else if (d.kind === 'roots') hangingRoots(ctx, d.x, d.y, R);
     else if (d.kind === 'mill') windmillBody(ctx, d.x, d.y);
     else if (d.kind === 'protea') proteaBush(ctx, d.x, d.y, d.h ?? 1, Math.round(d.x));
+    else if (d.kind === 'vinerow') vineRow(ctx, d.x, d.y, d.w ?? 300, Math.round(d.x));
+    else if (d.kind === 'homestead') homestead(ctx, d.x, d.y, R);
+    else if (d.kind === 'casks') casks(ctx, d.x, d.y);
   }
 }
 function cottage(ctx: C, x: number, g: number, w: number, h: number, lit: boolean, sign: string | undefined, R: () => number) {

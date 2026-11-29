@@ -10,10 +10,10 @@ const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s
 const enter = (a: AreaId, s = save()) => enterArea(statsOf(s), a, Object.keys(ENTRIES[a])[0], s);
 
 describe('the levels, one after another', () => {
-  it('run Old Wood, Mountain Road, Old Tunnel, Barrows, Downs, each opening when the boss before falls', () => {
-    expect(LEVELS).toEqual(['wood', 'mountain', 'tunnel', 'barrows', 'downs']);
+  it('run Old Wood, Mountain Road, Old Tunnel, Barrows, Downs, Winelands, each opening when the boss before falls', () => {
+    expect(LEVELS).toEqual(['wood', 'mountain', 'tunnel', 'barrows', 'downs', 'vines']);
     const s = save();
-    expect(LEVELS.map((a) => levelOpen(s, a))).toEqual([true, false, false, false, false]);
+    expect(LEVELS.map((a) => levelOpen(s, a))).toEqual([true, false, false, false, false, false]);
     s.bosses.push('gnarl');
     expect(levelOpen(s, 'mountain')).toBe(true);
     s.bosses.push('pincushion', 'burrow');
@@ -21,6 +21,9 @@ describe('the levels, one after another', () => {
     expect(levelOpen(s, 'downs')).toBe(false);
     s.bosses.push('wight');
     expect(levelOpen(s, 'downs')).toBe(true);
+    expect(levelOpen(s, 'vines')).toBe(false);
+    s.bossBeaten = true;
+    expect(levelOpen(s, 'vines')).toBe(true);
     expect(levelOpen(s, 'green')).toBe(true);
   });
 
@@ -52,6 +55,8 @@ describe('the levels, one after another', () => {
     expect(enter('downs').boss!.maxHp).toBeGreaterThan(enter('wood').boss!.maxHp);
     expect(enter('green').tier).toBe(0);
     expect(tierOf('downs')).toBe(5);
+    expect(tierOf('vines')).toBe(6);
+    expect(enter('vines').boss!.maxHp).toBeGreaterThan(enter('downs').boss!.maxHp);
   });
 
   it('a level whose boss is down keeps its road home, and the road leads to Hollow Green', () => {

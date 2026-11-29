@@ -10,7 +10,8 @@ export const AREA_BLURB: Record<AreaId, string> = {
   mountain: 'Cold ledges climbing above the trees. Mind the long falls.',
   tunnel: 'A dark way under the hill, where bramble walls bar the deeper halls.',
   barrows: 'Grave-mounds in the mist. The old dead still keep watch here.',
-  downs: 'Wide hills and the long hunt. The last road, and the hardest.',
+  downs: 'Wide hills and the long hunt, all the way to the castle gate.',
+  vines: 'Vine rows under the blue mountains, and white gables among the oaks.',
 };
 
 export interface Arrival { eyebrow: string; title: string; lines: string[] }

@@ -6,7 +6,7 @@ describe('arriving and leaving', () => {
   it('a level names itself, says what it is like, and who waits at its end', () => {
     const s = newSave(); s.level = 2;
     const c = arrivalCard(s, 'mountain', 'green');
-    expect(c.eyebrow).toBe('Level 2 of 5');
+    expect(c.eyebrow).toBe('Level 2 of 6');
     expect(c.title).toBe('The Mountain Road');
     expect(c.lines[0]).toBe(AREA_BLURB.mountain);
     expect(c.lines[1]).toMatch(/The Old Pincushion.*level 3\+ \(you are 2\)/);
@@ -26,6 +26,8 @@ describe('arriving and leaving', () => {
     s.bosses.push('gnarl');
     expect(arrivalCard(s, 'green', 'wood').lines[1]).toBe('The Waystone now opens Level 2: The Mountain Road.');
     s.bosses.push('pincushion', 'burrow', 'wight'); s.bossBeaten = true;
+    expect(arrivalCard(s, 'green', 'downs').lines[1]).toBe('The Waystone now opens Level 6: The Winelands.');
+    s.bosses.push('vine');
     expect(arrivalCard(s, 'green', 'downs').lines[1]).toMatch(/Every road is cleared/);
     expect(arrivalCard(newSave(), 'green', 'green').eyebrow).toBe('Home');
   });

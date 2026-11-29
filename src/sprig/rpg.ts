@@ -45,8 +45,8 @@ export interface Save {
 }
 
 /** The places of the world, side-on, joined at their edges and doors. */
-export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows' | 'mountain';
-export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows', mountain: 'The Mountain Road' };
+export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows' | 'mountain' | 'vines';
+export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows', mountain: 'The Mountain Road', vines: 'The Winelands' };
 export type QuestId = 'sails' | 'hunt' | 'collars' | 'eggs';
 export type QuestState = 'none' | 'active' | 'done';
 /** What each quest pays when it is handed in: Gilded Leaves and sap. */
@@ -58,9 +58,9 @@ export const QUESTS: Record<QuestId, { name: string; giver: string; where?: stri
   hunt: { name: 'The Hunt on the Downs', giver: 'the old wizard', reward: { leaves: 40, sap: 50 }, goal: (s) => s.bossBeaten ? 'The Hunt-Master has fallen: tell the wizard' : 'Bring down the Hunt-Master at the castle gate' },
 };
 /** The levels, in order. Each opens once the boss of the one before has fallen; Hollow Green is home between them. */
-export const LEVELS: AreaId[] = ['wood', 'mountain', 'tunnel', 'barrows', 'downs'];
+export const LEVELS: AreaId[] = ['wood', 'mountain', 'tunnel', 'barrows', 'downs', 'vines'];
 /** Which boss ends each level. */
-export const LEVEL_BOSS: Partial<Record<AreaId, BossKind>> = { wood: 'gnarl', mountain: 'pincushion', tunnel: 'burrow', barrows: 'wight', downs: 'huntmaster' };
+export const LEVEL_BOSS: Partial<Record<AreaId, BossKind>> = { wood: 'gnarl', mountain: 'pincushion', tunnel: 'burrow', barrows: 'wight', downs: 'huntmaster', vines: 'vine' };
 /** What each level asks of Sprig: the level he should be, and the gear that will serve him. */
 export const LEVEL_SUGGEST: Partial<Record<AreaId, { level: number; gear: string }>> = {
   wood: { level: 1, gear: 'the Root Whip will do' },
@@ -68,8 +68,9 @@ export const LEVEL_SUGGEST: Partial<Record<AreaId, { level: number; gear: string
   tunnel: { level: 5, gear: 'an Acorn Hammer (for the bramble wall) and Bark Mail' },
   barrows: { level: 7, gear: 'a spell (Gale or Thornbloom), Bark Mail or better' },
   downs: { level: 9, gear: 'Heartwood Plate, and the Cone-Mace or the Longbow' },
+  vines: { level: 11, gear: 'the best blade at the stall, Heartwood Plate, and a spell' },
 };
-/** Which level an area is: 1 to 5, or 0 for Hollow Green. */
+/** Which level an area is: 1 to 6, or 0 for Hollow Green. */
 export const tierOf = (a: AreaId) => LEVELS.indexOf(a) + 1;
 export const levelCleared = (s: Save, a: AreaId) => { const b = LEVEL_BOSS[a]; return !!b && (b === 'huntmaster' ? s.bossBeaten : s.bosses.includes(b)); };
 /** Hollow Green and the first level are always open; each later one once the one before is cleared. */
@@ -79,7 +80,7 @@ export function levelOpen(s: Save, a: AreaId): boolean {
 }
 
 /** The bosses: the Hunt-Master on the downs, and one more guarding each of the other wild places. */
-export type BossKind = 'huntmaster' | 'gnarl' | 'burrow' | 'wight' | 'pincushion';
+export type BossKind = 'huntmaster' | 'gnarl' | 'burrow' | 'wight' | 'pincushion' | 'vine';
 export const SAILS = 4, COLLARS = 5, EGGS = 3;
 
 /** Hand in a quest: it is done, and its leaves and sap are paid. Returns how many levels the sap brought. */

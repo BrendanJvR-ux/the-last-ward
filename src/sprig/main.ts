@@ -274,7 +274,7 @@ function chapterPanel() {
   ui.innerHTML = `<section class="panel">
     <h1>The Gate of Goosebridge</h1>
     <p class="lede">The castle gate stands open, and beyond it the lamps of Goosebridge. Sprig is home.</p>
-    <p class="tally">Here the first chapter ends. The downs are still yours to wander: sails to find, collars to gather, creeps to bring down.</p>
+    <p class="tally">Here the first chapter ends. The downs are still yours to wander: sails to find, collars to gather, creeps to bring down. And the Waystone in Hollow Green now shows a sixth road, out past the downs to the Winelands.</p>
     ${sapBar()}
     <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p>
     <nav class="col">
@@ -317,14 +317,14 @@ function journalPanel() {
     return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}<small class="reward"><span class="leaf"></span> ${Q.reward.leaves} leaves · ${Q.reward.sap} sap${st === 'done' ? ' (paid)' : ''}</small></span></li>`;
   };
   // the map of places: where each lies, found or not
-  const AT: Record<AreaId, [number, number]> = { mountain: [0, 0], wood: [1, 0], green: [2, 0], downs: [3, 0], tunnel: [2, 1], barrows: [3, 1] };
+  const AT: Record<AreaId, [number, number]> = { mountain: [0, 0], wood: [1, 0], green: [2, 0], downs: [3, 0], vines: [4, 0], tunnel: [2, 1], barrows: [3, 1] };
   const cells = (Object.keys(AT) as AreaId[]).map((a) => { const [cx, cy] = AT[a], seen = save.visited.includes(a), here = save.area === a;
     return `<div class="room ${seen ? 'seen' : ''} ${here ? 'here' : ''}" style="grid-column:${cx + 1};grid-row:${cy + 1}">${seen ? esc(AREA_NAME[a]) : '?'}${here ? '<small>you are here</small>' : ''}</div>`; }).join('');
   ui.innerHTML = `<section class="panel wide journal">
     <h1>Sprig's Journal</h1>
     <div class="split">
       <div><h2>Quests</h2><ul class="quests">${qs.map(quest).join('')}</ul>
-        <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of 5</p></div>
+        <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of ${LEVELS.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
     <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button></nav>
@@ -476,7 +476,7 @@ function controlsPanel(note = '') {
   if (listening) ui.querySelector<HTMLElement>('.keycap.listening')?.focus();
 }
 /** Where Sprig sets out from on each level's road. */
-const LEVEL_ENTRY: Record<AreaId, string> = { green: 'start', wood: 'east', mountain: 'east', tunnel: 'shaft', barrows: 'west', downs: 'start' };
+const LEVEL_ENTRY: Record<AreaId, string> = { green: 'start', wood: 'east', mountain: 'east', tunnel: 'shaft', barrows: 'west', downs: 'start', vines: 'west' };
 /** The Waystone in Hollow Green: every level in order, what it asks of Sprig, and the road to those that are open. */
 function levelsPanel() {
   const row = (a: AreaId) => {
@@ -492,7 +492,7 @@ function levelsPanel() {
   };
   ui.innerHTML = `<section class="panel wide levels">
     <h1>The Waystone</h1>
-    <p class="lede">Five roads lead out of Hollow Green, one after another. Each has a boss at its end; bring it down and the road home opens, and the next road with it. The further the road, the fiercer what waits on it: grow, and visit Mistress Heron's stall, between roads.</p>
+    <p class="lede">Six roads lead out of Hollow Green, one after another. Each has a boss at its end; bring it down and the road home opens, and the next road with it. The further the road, the fiercer what waits on it: grow, and visit Mistress Heron's stall, between roads.</p>
     <ol class="lvs">${LEVELS.map(row).join('')}</ol>
     <nav class="row"><button data-go="play" autofocus>Stay in Hollow Green</button></nav>
   </section>`;
@@ -548,7 +548,7 @@ function frame(now: number) {
   camX += (target - camX) * Math.min(1, dt * 5);
   const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
   camY += (ty - camY) * Math.min(1, dt * 3);
-  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields' };
+  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields', vines: 'fields' };
   sound.update({ level: LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
   draw(now / 1000);
   requestAnimationFrame(frame);

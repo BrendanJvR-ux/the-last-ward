@@ -17,7 +17,7 @@ export interface Mover extends Rect {
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
-export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | TowerShot }
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | 'grape' | TowerShot }
 /** What the hostile towers fire: thorns, coals, stone shards, rune-chips and firebrands. */
 export type TowerShot = 'thorn' | 'coal' | 'shard' | 'rune' | 'brand';
 /** Shots that fly straight (the rest fall in an arc). */
@@ -95,6 +95,8 @@ export const BOSSES: Record<BossKind, BossKindDef> = {
     wake: 'The Barrow-Wight rises from its mound!', fall: 'The Barrow-Wight fades into the mist.' },
   pincushion: { name: 'The Old Pincushion', w: 76, h: 98, hp: 38, speed: 70, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'quill', shots: 3, summon: null, summons: 0, leaves: 8, sap: 35,
     wake: 'The Old Pincushion guards the rockfall!', fall: 'The Old Pincushion rolls away. The rockfall is yours.' },
+  vine: { name: 'The Old Vine', w: 72, h: 120, hp: 48, speed: 50, round: ['stalk', 'spear', 'stalk', 'leap', 'spear', 'horn'], shot: 'grape', shots: 4, summon: 'bud', summons: 2, leaves: 12, sap: 50,
+    wake: 'The Old Vine tears loose from its trellis!', fall: 'The Old Vine sinks back into the red earth. The harvest is safe.' },
 };
 /** A shockwave running along the ground from his landing: jump it. */
 export interface Wave { x: number; dir: 1 | -1; t: number; floor: number; /** A Bell Spire's toll, running free of any arena. */ free?: boolean }
@@ -163,7 +165,7 @@ export interface Input { left: boolean; right: boolean; jump: boolean; lash: boo
 export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
 // ── The wider world: areas joined at their edges, people, things to find, gates to break ──
-export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape';
+export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape' | 'vines';
 /** Walking into this sends Sprig to another area, arriving at the named entry. */
 export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean
   /** Why it is shut (a level not yet open): Sprig is turned back with this. */
@@ -180,7 +182,7 @@ export interface Item extends Rect { id: string; kind: 'sail' | 'chest' | 'egg';
 export interface Gate extends Rect { id: string; hp: number; broken: boolean; need: number }
 /** Scenery drawn into the stage (houses, the well, a stall, a signpost, trees, mounds, mushrooms). */
 export interface Decor {
-  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda' | 'waystone';
+  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda' | 'waystone' | 'vinerow' | 'homestead' | 'casks';
   x: number; y: number; w?: number; h?: number; text?: string[]; lit?: boolean;
   /** A hadeda on the ground: which way it faces, and seconds since Sprig startled it into the air (unset while it feeds). */
   face?: 1 | -1; flown?: number;
