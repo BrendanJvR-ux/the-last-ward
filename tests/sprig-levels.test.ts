@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { step, TURRETS, type Input, type World } from '../src/sprig/world';
-import { enterArea, ENTRIES } from '../src/sprig/areas';
+import { enterArea, ENTRIES, TOWERS } from '../src/sprig/areas';
 import { newSave, statsOf, gainSap, LEVEL_SAP, GROWTH, LEVELS, levelOpen, tierOf, type AreaId } from '../src/sprig/rpg';
 
 const DT = 1 / 120;
@@ -66,8 +66,11 @@ describe('the levels, one after another', () => {
 });
 
 describe('the wild towers', () => {
-  it('stand in every level, and none in Hollow Green', () => {
-    for (const a of LEVELS) expect(enter(a).turrets.length, a).toBeGreaterThan(0);
+  it('stand in every level, every one on solid ground (none skipped), and none in Hollow Green', () => {
+    for (const a of LEVELS) {
+      const w = enter(a);
+      expect(w.turrets.map((t) => t.kind), a).toEqual(TOWERS[a]!.map(([k]) => k));
+    }
     expect(enter('green').turrets).toHaveLength(0);
   });
 

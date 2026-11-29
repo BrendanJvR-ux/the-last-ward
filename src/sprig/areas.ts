@@ -18,12 +18,12 @@ function groundAt(w: World, x: number): number | null {
   return tops.length ? Math.min(...tops) : null;
 }
 /** The wild towers of each level: [kind, x], stood on the ground there. */
-const TOWERS: Partial<Record<AreaId, [TurretKind, number][]>> = {
+export const TOWERS: Partial<Record<AreaId, [TurretKind, number][]>> = {
   wood: [['bramble', 2540], ['bramble', 620]],
   mountain: [['ember', 2860], ['bell', 1720], ['bramble', 1120]],
   tunnel: [['bell', 700], ['gargoyle', 1300], ['bramble', 1800]],
   barrows: [['menhir', 640], ['beacon', 1060], ['bell', 1580], ['gargoyle', 1880]],
-  downs: [['bramble', 1500], ['ember', 3300], ['gargoyle', 5200], ['menhir', 7600], ['beacon', 9800], ['bell', 11600], ['gargoyle', 12700]],
+  downs: [['bramble', 1500], ['ember', 3300], ['gargoyle', 5200], ['menhir', 7600], ['beacon', 9800], ['bell', 11880], ['gargoyle', 12700]],
 };
 
 /** Where Sprig arrives, for each way into each area. */
