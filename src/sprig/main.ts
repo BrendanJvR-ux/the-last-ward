@@ -1,14 +1,15 @@
 // Sprig: a side-on exploration RPG in pen and ink.
-// Keyboard: arrows or A/D to run, Space/Z (or Up/W) to jump, Up/Down on a ladder to climb, E to talk or use a door,
+// Keyboard (the usual keys; the Controls panel lets the player choose others): arrows or A/D to run, Space/Z (or Up/W) to jump, Up/Down on a ladder to climb, E to talk or use a door,
 // X/J for the close weapon, C/K for the ranged one, V/L to cast a spell, Q or Tab for the journal. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
 import { step, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
 import { enterArea } from './areas';
 import { talk, marks } from './talk';
-import { NPC_NAME } from './scenery';
+import { NPC_NAME, setUseKeyLabel } from './scenery';
+import { ACTIONS, loadBindings, saveBindings, defaultBindings, bind, unbind, codesOf, jumpCodes, keyName, keysFor, RESERVED, type Action } from './controls';
 import { hadedaPortrait } from './cape';
-import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
+import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
@@ -22,7 +23,7 @@ const ui = document.getElementById('ui') as HTMLDivElement;
 let save: Save = loadSave();
 let world: World = enterArea(statsOf(save), save.area, save.entry, save);
 let layers: Layers = buildLayers(world);
-type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels';
+type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls';
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
 let backTo: 'title' | 'play' = 'title';
@@ -41,30 +42,52 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ── input ──
 const keys = new Set<string>();
-const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ'], SLING = ['KeyC', 'KeyK'], UP = ['ArrowUp', 'KeyW'], DOWN = ['ArrowDown', 'KeyS'], USE = ['KeyE', 'Enter'], CAST = ['KeyV', 'KeyL'];
-const any = (codes: string[]) => codes.some((c) => keys.has(c));
+/** The player's chosen keys (the Controls panel changes them), and the actions the touch pad is holding. */
+let binds = loadBindings();
+const padHeld = new Set<Action>();
+/** While the Controls panel waits for a key: which action, and which of its two slots. */
+let listening: { action: Action; slot: 0 | 1 } | null = null;
+const held = (a: Action) => padHeld.has(a) || codesOf(binds, a).some((c) => keys.has(c));
+const is = (a: Action, code: string) => binds[a].includes(code);
+/** Key names on the HUD and the in-world prompts follow the player's keys. */
+const labelKeys = () => { setUseKeyLabel(keyName(codesOf(binds, 'use')[0] ?? null)); setCastKeyLabel(keyName(codesOf(binds, 'cast')[0] ?? null)); };
+labelKeys();
 // on a ladder, Up climbs rather than jumps
-const input = (): Input => { const up = any(UP), climbing = world.player.climbing; return { left: any(LEFT), right: any(RIGHT), jump: climbing ? keys.has('Space') || keys.has('KeyZ') : any(JUMP), lash: any(LASH), sling: any(SLING), up, down: any(DOWN), interact: any(USE), cast: any(CAST) }; };
+const input = (): Input => {
+  const climbing = world.player.climbing;
+  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || jumpCodes(binds, climbing).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast') };
+};
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
-  if (screen === 'play' && [...LEFT, ...RIGHT, ...JUMP, 'ArrowDown'].includes(e.code)) e.preventDefault();
+  // the Controls panel, waiting for a key: Escape cancels, Backspace or Delete clears the slot, anything else is taken
+  if (screen === 'controls' && listening) {
+    e.preventDefault();
+    if (e.code === 'Escape') { listening = null; controlsPanel(); return; }
+    if (e.code === 'Backspace' || e.code === 'Delete') unbind(binds, listening.action, listening.slot);
+    else if (RESERVED.has(e.code)) { controlsPanel(`${keyName(e.code)} is kept for pausing and choices, and cannot be taken.`); return; }
+    else { const lost = bind(binds, listening.action, listening.slot, e.code); if (lost) { listening = null; saveBindings(binds); labelKeys(); controlsPanel(`${keyName(e.code)} was taken from ${ACTIONS.find((x) => x.id === lost)!.name}.`); return; } }
+    listening = null; saveBindings(binds); labelKeys(); controlsPanel();
+    return;
+  }
+  if (screen === 'play' && (['left', 'right', 'jump', 'up', 'down', 'journal'] as Action[]).some((a) => is(a, e.code))) e.preventDefault();
   if (e.repeat) return;
-  if (e.code === 'KeyM') { sound.setEnabled(!sound.enabled); sfx.on = sound.enabled; saveSound(); return; }
+  if (is('sound', e.code)) { sound.setEnabled(!sound.enabled); sfx.on = sound.enabled; saveSound(); return; }
   if (screen === 'levelup' && /^Digit[1-3]$/.test(e.code)) { ui.querySelectorAll<HTMLButtonElement>('[data-pick]')[Number(e.code.slice(5)) - 1]?.click(); return; }
-  if ((screen === 'shop' || screen === 'sprig' || screen === 'journal' || screen === 'talk') && e.code === 'Escape') { show(screen === 'talk' ? 'play' : backTo); return; }
-  if (screen === 'journal' && (e.code === 'KeyQ' || e.code === 'Tab')) { e.preventDefault(); show('play'); return; }
+  if ((screen === 'shop' || screen === 'sprig' || screen === 'journal' || screen === 'talk' || screen === 'controls') && e.code === 'Escape') { show(screen === 'talk' ? 'play' : backTo); return; }
+  if (screen === 'journal' && is('journal', e.code)) { e.preventDefault(); show('play'); return; }
   if (screen === 'talk' && /^Digit[1-4]$/.test(e.code)) { ui.querySelectorAll<HTMLButtonElement>('[data-choice]')[Number(e.code.slice(5)) - 1]?.click(); return; }
   if (screen !== 'play' && screen !== 'paused') return; // the panels take their own keys (Tab, Enter)
-  if (screen === 'play' && (e.code === 'KeyQ' || e.code === 'Tab')) { e.preventDefault(); backTo = 'play'; show('journal'); return; }
+  if (screen === 'play' && is('journal', e.code)) { e.preventDefault(); backTo = 'play'; show('journal'); return; }
   keys.add(e.code);
-  if (e.code === 'KeyP' || e.code === 'Escape') { show(screen === 'play' ? 'paused' : 'play'); }
+  if (is('pause', e.code) || e.code === 'Escape') { show(screen === 'play' ? 'paused' : 'play'); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
-for (const b of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
-  const code = b.dataset.key!;
-  const down = (ev: Event) => { ev.preventDefault(); sound.unlock(); sfx.unlock(); keys.add(code); };
-  const up = (ev: Event) => { ev.preventDefault(); keys.delete(code); };
+window.addEventListener('blur', () => { keys.clear(); padHeld.clear(); });
+// the touch pad holds actions, not keys, so it works whatever keys the player has chosen
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-act]')) {
+  const act = b.dataset.act as Action;
+  const down = (ev: Event) => { ev.preventDefault(); sound.unlock(); sfx.unlock(); padHeld.add(act); };
+  const up = (ev: Event) => { ev.preventDefault(); padHeld.delete(act); };
   b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
 }
 canvas.addEventListener('pointerdown', () => { sound.unlock(); sfx.unlock(); if (screen === 'paused') show('play'); });
@@ -206,6 +229,7 @@ function show(s: Screen) {
   else if (s === 'shop') shopPanel();
   else if (s === 'sprig') sprigPanel();
   else if (s === 'levels') levelsPanel();
+  else if (s === 'controls') { listening = null; controlsPanel(); }
   ui.querySelector<HTMLElement>('[autofocus], button')?.focus();
 }
 function sapBar() {
@@ -223,8 +247,9 @@ function titlePanel() {
       <button data-go="play" class="primary" autofocus>${save.visited.length > 1 || save.met.length ? 'Continue' : 'Begin'}</button>
       <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
+      <button data-go="controls">Controls<small>choose your own keys</small></button>
     </nav>
-    <p class="keys">← → run · Space jump · ↑ ↓ climb ladders · E talk, open, use doors · X ${esc(MAINS[save.equip.main].name.toLowerCase())} · C ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · V spell · Q journal · P pause · M sound</p>
+    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
   </section>`;
   wire(); portraits();
 }
@@ -411,6 +436,28 @@ function sprigPanel() {
   });
   wire(); portraits();
 }
+/** The Controls panel: every action with its two keys. Click a key, then press the new one. */
+function controlsPanel(note = '') {
+  const slot = (a: Action, i: 0 | 1) => {
+    const on = listening && listening.action === a && listening.slot === i;
+    return `<button class="keycap ${on ? 'listening' : ''} ${binds[a][i] ? '' : 'empty'}" data-bind="${a}:${i}" aria-label="${esc(ACTIONS.find((x) => x.id === a)!.name)}, ${i ? 'spare' : 'main'} key: ${esc(keyName(binds[a][i]))}">${on ? 'press a key…' : esc(keyName(binds[a][i]))}</button>`;
+  };
+  ui.innerHTML = `<section class="panel wide controls">
+    <h1>Controls</h1>
+    <p class="lede">Click a key, then press the one you want. Backspace clears it, Escape cancels. A key already in use moves to its new action. Escape always pauses.</p>
+    ${note ? `<p class="note">${esc(note)}</p>` : ''}
+    <div class="binds">${ACTIONS.map(({ id, name }) => `<div class="bind"><span>${esc(name)}</span>${slot(id, 0)}${slot(id, 1)}</div>`).join('')}</div>
+    <nav class="row"><button data-go="${backTo}" autofocus>Done</button><button data-reset-keys class="quiet">Back to the usual keys</button></nav>
+  </section>`;
+  ui.querySelectorAll<HTMLButtonElement>('[data-bind]').forEach((b) => b.addEventListener('click', () => {
+    const [a, i] = b.dataset.bind!.split(':');
+    listening = { action: a as Action, slot: Number(i) as 0 | 1 };
+    controlsPanel();
+  }));
+  ui.querySelector<HTMLButtonElement>('[data-reset-keys]')!.addEventListener('click', () => { binds = defaultBindings(); listening = null; saveBindings(binds); labelKeys(); controlsPanel('The usual keys are back.'); });
+  wire();
+  if (listening) ui.querySelector<HTMLElement>('.keycap.listening')?.focus();
+}
 /** Where Sprig sets out from on each level's road. */
 const LEVEL_ENTRY: Record<AreaId, string> = { green: 'start', wood: 'east', mountain: 'east', tunnel: 'shaft', barrows: 'west', downs: 'start' };
 /** The Waystone in Hollow Green: every level in order, what it asks of Sprig, and the road to those that are open. */
@@ -492,7 +539,7 @@ function draw(t: number) {
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Level ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
   if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
-  if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], 'Press P to go on');
+  if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);
 }
 function resize() {
   const k = Math.min(window.innerWidth / VIEW.w, (window.innerHeight - 4) / VIEW.h);

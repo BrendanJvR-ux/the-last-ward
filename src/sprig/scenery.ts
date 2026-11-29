@@ -155,6 +155,9 @@ export function ladderInk(ctx: C, l: Rect) {
 
 // ── things that change: the mill, glowing caps, gates, sails and chests, people ──
 
+/** The key shown on talk and door prompts (the player may have chosen another). */
+let USE_KEY = 'E';
+export function setUseKeyLabel(k: string) { USE_KEY = k; }
 export function drawSceneryLive(ctx: C, w: World, t: number, marks: Partial<Record<NpcId, '!' | '?'>>, millTurns: boolean) {
   for (const d of w.decor) {
     if (d.kind === 'mill') { if (millTurns) windmillSails(ctx, d.x, d.y - 54, t * 0.6); else { ctx.strokeStyle = 'rgba(58,34,18,0.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(d.x, d.y - 54, 6, 0, Math.PI * 2); ctx.stroke(); } }
@@ -174,8 +177,8 @@ export function drawSceneryLive(ctx: C, w: World, t: number, marks: Partial<Reco
   for (const n of w.npcs) npcInk(ctx, n, t, marks[n.id]);
   // the talk prompt, or the door's name
   const near = w.npcs.find((n) => n.id === w.talkTo);
-  if (near) prompt(ctx, near.x, near.y - npcHeight(near.id) - 26, 'E', 'talk');
-  else if (w.doorHere) prompt(ctx, w.doorHere.x + w.doorHere.w / 2, w.doorHere.y - 20, 'E', w.doorHere.label ?? 'go in');
+  if (near) prompt(ctx, near.x, near.y - npcHeight(near.id) - 26, USE_KEY, 'talk');
+  else if (w.doorHere) prompt(ctx, w.doorHere.x + w.doorHere.w / 2, w.doorHere.y - 20, USE_KEY, w.doorHere.label ?? 'go in');
   for (const e of w.exits) if (!e.door && Math.abs(w.player.x - (e.x + e.w / 2)) < 260) edgeLabel(ctx, e);
 }
 function prompt(ctx: C, x: number, y: number, key: string, text: string) {

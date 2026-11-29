@@ -104,3 +104,13 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .levels .lv.done { background: rgba(195,150,52,0.12); }
 .levels .lv button { min-width: 96px; }
 @media (max-width: 560px) { .levels .lv { grid-template-columns: 26px 1fr; } .levels .lv button { grid-column: 1 / -1; } }
+
+/* Controls: each action with its two keys */
+.controls .binds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; margin: 10px 0 14px; }
+.controls .bind { display: grid; grid-template-columns: 1fr 104px 104px; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px dotted rgba(58,34,18,0.3); }
+.controls .bind span { font-size: 15px; }
+.controls .keycap { min-width: 0; padding: 5px 6px; font: 600 14px Palatino, Georgia, serif; text-align: center; }
+.controls .keycap.empty { opacity: 0.55; font-weight: 400; }
+.controls .keycap.listening { background: #c39634; color: #2a170c; font-style: italic; font-weight: 400; }
+.controls .note { margin: 0 0 6px; color: #7a2a1a; font-style: italic; }
+@media (max-width: 760px) { .controls .binds { grid-template-columns: 1fr; } .controls .bind { grid-template-columns: 1fr 86px 86px; } }

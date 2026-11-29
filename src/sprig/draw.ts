@@ -8,6 +8,9 @@ import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './r
 
 type C = CanvasRenderingContext2D;
 export const VIEW = { w: 1280, h: 720 };
+/** The key shown on the HUD's spell sign (the player may have chosen another). */
+let CAST_KEY = 'V';
+export function setCastKeyLabel(k: string) { CAST_KEY = k; }
 /** The camera's zoom: the world is seen this much larger than its own pixels. */
 export const ZOOM = 1.3;
 /** How much of the world fits on screen. */
@@ -901,7 +904,7 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
     ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.stroke();
     if (!ready) { ctx.strokeStyle = '#6b8a3a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - p.spellCd / sp.cd)); ctx.stroke(); }
     ctx.fillStyle = INK; ctx.font = 'italic 600 13px Palatino, Georgia, serif'; ctx.textAlign = 'left';
-    say(ready ? 'V' : `${Math.ceil(p.spellCd)}s`, cx + 24, cy + 5);
+    say(ready ? CAST_KEY : `${Math.ceil(p.spellCd)}s`, cx + 24, cy + 5);
   }
   const lx = 40 + w.stats.hearts * 34;
   goldLeaf(ctx, lx, 44, 0);
