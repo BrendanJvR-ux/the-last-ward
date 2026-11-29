@@ -116,6 +116,29 @@ describe('Sprig: fighting', () => {
   });
 });
 
+describe('Sprig: the seed sling', () => {
+  it('a seed lobbed from range brings down a war dog in one hit', () => {
+    const w = newWorld();
+    const dog = w.foes.find((f) => f.kind === 'hound')!;
+    w.foes = [dog];
+    dog.x = 800; dog.y = 600 - dog.h; dog.minX = 799; dog.maxX = 800 + dog.w + 1; dog.leapCd = 99;
+    w.player.x = 560; w.player.y = 600 - w.player.h; w.player.face = 1; run(w, 0.1);
+    dog.x = 800; dog.vx = 0;
+    run(w, 0.05, { sling: true }); run(w, 0.9);
+    expect(dog.hp).toBe(0);
+  });
+
+  it('waits between throws, and seeds stop when they hit the ground', () => {
+    const w = quiet(); run(w, 0.5);
+    run(w, 0.02, { sling: true }); run(w, 0.02); run(w, 0.02, { sling: true });
+    expect(w.seeds).toHaveLength(1); // the second press was too soon
+    run(w, 2);
+    expect(w.seeds).toHaveLength(0);
+    run(w, 0.02, { sling: true });
+    expect(w.seeds).toHaveLength(1);
+  });
+});
+
 describe('Sprig: the stage can be crossed', () => {
   it('every gap can be cleared with a running jump (a scripted run reaches the gate)', () => {
     const w = quiet();

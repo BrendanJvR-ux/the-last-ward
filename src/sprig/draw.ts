@@ -145,6 +145,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   gate(ctx, w.goal, t);
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
+  for (const sd of w.seeds) seedShot(ctx, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   drawSprig(ctx, w.player, t);
   ctx.restore();
 }
@@ -241,7 +242,10 @@ export function drawSprig(ctx: C, p: Player, t: number) {
   // arms: the back arm swings; the whip arm is raised and cracks forward
   const back = run ? Math.sin(s * 6) * 5 : 0;
   segs.push({ x1: -4, y1: -28, x2: -9 - back, y2: -21, w: 2.4 }, { x1: -9 - back, y1: -21, x2: -11 - back, y2: -15, w: 1.8 });
-  const hand = lash ? (lash < 0.25 ? { x: -2, y: -42 } : { x: 14, y: -30 }) : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
+  const sling = !lash && p.slingT < P.sling.pose ? p.slingT / P.sling.pose : 0;
+  const hand = lash ? (lash < 0.25 ? { x: -2, y: -42 } : { x: 14, y: -30 })
+    : sling ? (sling < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + sling * 8 })
+      : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
   segs.push({ x1: 4, y1: -28, x2: (4 + hand.x) / 2 + 2, y2: (hand.y - 28) / 2 - 2, w: 2.4 }, { x1: (4 + hand.x) / 2 + 2, y1: (hand.y - 28) / 2 - 2, x2: hand.x, y2: hand.y, w: 1.8 });
   limbs(ctx, segs, R, true);
   whorl(ctx, 1.5, hip - 6, 1.6, R, 0.35);
@@ -252,6 +256,7 @@ export function drawSprig(ctx: C, p: Player, t: number) {
   proteaHead(ctx, 4, -37, 1.5, R);
   eye(ctx, 7, -36.5, 2.6, 0.45);
   // the root whip
+  if (sling) slingCords(ctx, hand, sling);
   if (lash) whip(ctx, hand, lash, R);
   else { // coiled at the belt
     ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(-4, -18, 4, 2.4, 0.3, 0, Math.PI * 2); ctx.stroke();
@@ -266,6 +271,28 @@ function leafShape(ctx: C, x: number, y: number, a: number, L: number) {
   ctx.strokeStyle = INK; ctx.lineWidth = 0.7; p(); ctx.stroke();
   ctx.restore();
 }
+/** The sling's grass cords from the hand: whirled overhead, then the empty pouch trailing after the throw. */
+function slingCords(ctx: C, hand: { x: number; y: number }, k: number) {
+  const a = k < 0.35 ? -Math.PI * 0.9 + k * 14 : 0.6 + (k - 0.35) * 2;
+  const px = hand.x + Math.cos(a) * 12, py = hand.y + Math.sin(a) * 12;
+  if (k < 0.35) { ctx.save(); ctx.strokeStyle = 'rgba(58,34,18,0.45)'; ctx.lineWidth = 0.7; ctx.setLineDash([1.5, 2.5]); ctx.beginPath(); ctx.arc(hand.x, hand.y, 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.6;
+  ctx.beginPath(); ctx.moveTo(hand.x, hand.y); ctx.lineTo(px - 1.5, py); ctx.moveTo(hand.x, hand.y); ctx.lineTo(px + 1.5, py + 1); ctx.stroke();
+  ctx.fillStyle = BARK; ctx.beginPath(); ctx.ellipse(px, py, 3, 1.8, a, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 0.8; ctx.stroke();
+  if (k < 0.35) { ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(px, py - 0.6, 1.5, 1.1, 0, 0, Math.PI * 2); ctx.fill(); }
+}
+/** A hard seed in flight, spinning, with a short trail. */
+function seedShot(ctx: C, x: number, y: number, vx: number, vy: number, spin: number) {
+  const sp = Math.hypot(vx, vy) || 1;
+  ctx.strokeStyle = 'rgba(58,34,18,0.45)'; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
+  for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(x - (vx / sp) * (6 + i * 5), y - (vy / sp) * (6 + i * 5) + (i - 2) * 1.5); ctx.lineTo(x - (vx / sp) * (10 + i * 5), y - (vy / sp) * (10 + i * 5) + (i - 2) * 1.5); ctx.stroke(); }
+  ctx.save(); ctx.translate(x, y); ctx.rotate(spin);
+  ctx.fillStyle = '#4a3020'; ctx.beginPath(); ctx.ellipse(0, 0, 4.2, 3, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.stroke();
+  ctx.strokeStyle = 'rgba(244,236,220,0.75)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(-2.4, -0.6); ctx.quadraticCurveTo(0, -2, 2.4, -0.6); ctx.stroke();
+  ctx.restore();
+}
+
 /** The whip from the hand: wound back over the head, then cracking out to its full reach. */
 function whip(ctx: C, hand: { x: number; y: number }, k: number, R: () => number) {
   const reach = P.lash.reach / 1.05;

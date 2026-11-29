@@ -40,12 +40,17 @@ export interface Player extends Rect {
   lashHit: number[];
   /** Run cycle phase, for the legs. */
   stride: number;
+  /** The seed sling: seconds since the last throw (for the pose), and the cooldown. */
+  slingT: number;
+  slingCd: number;
   /** Platform it stands on, if moving. */
   riding: Mover | null;
 }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean }
+/** A hard seed flung from the sling, falling in an arc. */
+export interface Seed { x: number; y: number; vx: number; vy: number; t: number; spin: number }
 
 export interface World {
   width: number;
@@ -55,6 +60,7 @@ export interface World {
   /** Bramble thorns along the ground: they sting and throw you up. */
   thorns: Rect[];
   foes: Foe[];
+  seeds: Seed[];
   leaves: Leaf[];
   checkpoints: Checkpoint[];
   goal: Rect;
@@ -64,9 +70,9 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'hit' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
-  held: { jump: boolean; lash: boolean };
+  held: { jump: boolean; lash: boolean; sling: boolean };
 }
 
 export const P = {
@@ -85,6 +91,8 @@ export const P = {
   invuln: 1.1,
   knock: { x: 280, y: 420 },
   lash: { dur: 0.32, active: [0.07, 0.22] as [number, number], cd: 0.12, reach: 74, height: 40 },
+  /** The seed sling: a lobbed shot that reaches far but lands softly (one hit), with a short wait between throws. */
+  sling: { speed: 560, lift: 240, gravity: 1250, cd: 0.45, life: 1.6, pose: 0.25, size: 7 },
   levy: { hp: 2, speed: 46 },
   hound: { hp: 1, speed: 62, chase: 250, sees: 320, leapV: 560, leapCd: 1.6 },
 };
@@ -150,27 +158,28 @@ export function newWorld(): World {
   const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }];
   const spawn = { x: 120, y: G - 46 };
   return {
-    width: 6400, height: 720, solids, movers, thorns, foes, leaves, checkpoints,
+    width: 6400, height: 720, solids, movers, thorns, foes, seeds: [], leaves, checkpoints,
     goal: { x: 6180, y: 420, w: 120, h: 140 },
     player: newPlayer(spawn),
-    spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false },
+    spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false },
   };
 }
 
 function newPlayer(at: { x: number; y: number }): Player {
-  return { x: at.x, y: at.y, w: 22, h: 46, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: P.hp, invuln: 0, lashT: 0, lashCd: 0, lashHit: [], stride: 0, riding: null };
+  return { x: at.x, y: at.y, w: 22, h: 46, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: P.hp, invuln: 0, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null };
 }
 
 // ── One step ───────────────────────────────────────────────────────────────
 
 export function step(w: World, input: Input, dt: number) {
   w.events = [];
-  if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash }; return; }
+  if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling }; return; }
   w.time += dt;
   const p = w.player;
   const jumpPressed = input.jump && !w.held.jump;
   const lashPressed = input.lash && !w.held.lash;
-  w.held = { jump: input.jump, lash: input.lash };
+  const slingPressed = !!input.sling && !w.held.sling;
+  w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling };
 
   // movers drift first, so a rider is carried with them
   for (const m of w.movers) {
@@ -222,6 +231,32 @@ export function step(w: World, input: Input, dt: number) {
     }
     if (p.lashT >= P.lash.dur) { p.lashT = 0; p.lashCd = P.lash.cd; }
   }
+
+  // the seed sling: a seed flung forward and up, carrying a little of Sprig's own speed
+  p.slingCd = Math.max(0, p.slingCd - dt);
+  p.slingT += dt;
+  if (slingPressed && p.slingCd === 0 && p.lashT === 0) {
+    const S = P.sling;
+    w.seeds.push({ x: p.x + p.w / 2 + p.face * 10, y: p.y + 8, vx: p.face * S.speed + p.vx * 0.3, vy: -S.lift + Math.min(0, p.vy) * 0.2, t: 0, spin: 0 });
+    p.slingCd = S.cd; p.slingT = 0;
+    w.events.push({ kind: 'sling', x: p.x, y: p.y });
+  }
+  for (const sd of w.seeds) {
+    sd.t += dt; sd.spin += dt * 18;
+    sd.vy += P.sling.gravity * dt;
+    sd.x += sd.vx * dt; sd.y += sd.vy * dt;
+    const r = P.sling.size / 2, box = { x: sd.x - r, y: sd.y - r, w: r * 2, h: r * 2 };
+    const foe = w.foes.find((f) => f.deadT === 0 && overlap(box, f));
+    if (foe) {
+      foe.hp -= 1; foe.hurtT = 0.25; foe.vx = Math.sign(sd.vx) * 140; foe.vy = -180; foe.onGround = false;
+      w.events.push({ kind: 'hit', x: foe.x + foe.w / 2, y: foe.y });
+      if (foe.hp <= 0) { foe.deadT = 0.0001; w.events.push({ kind: 'fell', x: foe.x + foe.w / 2, y: foe.y }); }
+      sd.t = 99;
+    } else if (w.solids.some((s) => (s.kind === 'ground' || sd.vy > 0) && overlap(box, s))) {
+      w.events.push({ kind: 'thud', x: sd.x, y: sd.y }); sd.t = 99;
+    }
+  }
+  w.seeds = w.seeds.filter((sd) => sd.t < P.sling.life && sd.y < w.height + 40);
 
   // foes
   for (const f of w.foes) stepFoe(w, f, dt);

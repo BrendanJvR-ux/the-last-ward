@@ -1,4 +1,4 @@
-// Sprig: a playable slice. Keyboard: arrows or A/D to run, Space/W/Up/Z to jump (hold for higher), X/J to lash the whip.
+// Sprig: a playable slice. Keyboard: arrows or A/D to run, Space/W/Up/Z to jump (hold for higher), X/J to lash the whip, C/K to sling a seed.
 import './sprig.css';
 import { Ambience } from '../audio';
 import { newWorld, step, leafCount, type World, type Input } from './world';
@@ -15,9 +15,9 @@ let banner: { text: string; t: number } | null = null;
 
 // ── input ──
 const keys = new Set<string>();
-const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ', 'KeyK'];
+const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], JUMP = ['Space', 'ArrowUp', 'KeyW', 'KeyZ'], LASH = ['KeyX', 'KeyJ'], SLING = ['KeyC', 'KeyK'];
 const any = (codes: string[]) => codes.some((c) => keys.has(c));
-const input = (): Input => ({ left: any(LEFT), right: any(RIGHT), jump: any(JUMP), lash: any(LASH) });
+const input = (): Input => ({ left: any(LEFT), right: any(RIGHT), jump: any(JUMP), lash: any(LASH), sling: any(SLING) });
 window.addEventListener('keydown', (e) => {
   if ([...LEFT, ...RIGHT, ...JUMP, 'ArrowDown'].includes(e.code)) e.preventDefault();
   sound.unlock(); sfx.unlock();
@@ -71,6 +71,8 @@ function onEvents(w: World) {
       case 'jump': sfx.tone(300, 620, 0.14, 'triangle', 0.08); break;
       case 'land': sfx.noise(0.06, 400, 0.08); break;
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
+      case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
+      case 'thud': sfx.noise(0.05, 600, 0.05); break;
       case 'hit': sfx.tone(180, 90, 0.12, 'square', 0.06); sfx.noise(0.05, 900, 0.12); break;
       case 'fell': sfx.tone(240, 70, 0.3, 'triangle', 0.08); break;
       case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;
@@ -107,7 +109,7 @@ function draw(t: number) {
   ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0);
   drawWorld(ctx, world, layers, camX, camY, t);
   drawHud(ctx, world, banner);
-  if (screen === 'title') drawCard(ctx, 'Sprig', ['A little root-walker who left the hunt,', 'running home to Goosebridge across the downs at dusk.', '← → or A D to run · Space / W / Z to jump (hold for higher)', 'X or J to crack the root whip · P to pause · M for sound'], 'Press Space or Enter to begin');
+  if (screen === 'title') drawCard(ctx, 'Sprig', ['A little root-walker who left the hunt,', 'running home to Goosebridge across the downs at dusk.', '← → or A D to run · Space / W / Z to jump (hold for higher)', 'X or J to crack the root whip · C or K to sling a seed', 'P to pause · M for sound'], 'Press Space or Enter to begin');
   else if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], 'Press P to go on');
   else if (screen === 'clear') {
     const tm = Math.floor(world.time);
