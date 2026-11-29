@@ -7,6 +7,7 @@ import { step, type World, type Input, type Player, type NpcId } from './world';
 import { enterArea } from './areas';
 import { talk, marks } from './talk';
 import { NPC_NAME } from './scenery';
+import { hadedaPortrait } from './cape';
 import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
@@ -285,8 +286,19 @@ function journalPanel() {
 function npcPortrait(who: NpcId) {
   const c = ui.querySelector<HTMLCanvasElement>('canvas[data-npc]'); if (!c) return;
   const g = c.getContext('2d')!;
+  if (who === 'hadeda') {
+    // Mevrou Hadeda has a portrait of her own, in finer ink, drawn at three times the canvas size for crispness
+    c.width = 480; c.height = 510;
+    // a bust: her head, neck and the top of her wing, fading out below
+    const k = 0.72; g.save(); g.translate(240 + 785 * k, 255 - 540 * k); g.scale(-k, k); hadedaPortrait(g); g.restore();
+    const fadeOut = g.createLinearGradient(0, 360, 0, 500); fadeOut.addColorStop(0, 'rgba(0,0,0,1)'); fadeOut.addColorStop(1, 'rgba(0,0,0,0)');
+    g.save(); g.globalCompositeOperation = 'destination-in'; g.fillStyle = fadeOut; g.fillRect(0, 0, 480, 510);
+    const fadeSide = g.createLinearGradient(0, 0, 110, 0); fadeSide.addColorStop(0, 'rgba(0,0,0,0)'); fadeSide.addColorStop(1, 'rgba(0,0,0,1)');
+    g.fillStyle = fadeSide; g.fillRect(0, 0, 480, 510); g.restore();
+    return;
+  }
   const fake = { npcs: [{ id: who, x: 80, y: 160, face: 1 as const }], decor: [], gates: [], items: [], exits: [], talkTo: null, doorHere: null, player: { x: -999 } } as unknown as World;
-  g.save(); const k = who === 'heron' ? 1 : who === 'wizard' ? 1.2 : who === 'child' ? 2 : who === 'hadeda' ? 1.7 : 1.4; g.translate(80, 160); g.scale(k, k); g.translate(-80, -160);
+  g.save(); const k = who === 'heron' ? 1 : who === 'wizard' ? 1.2 : who === 'child' ? 2 : 1.4; g.translate(80, 160); g.scale(k, k); g.translate(-80, -160);
   drawNpcOnly(g, fake);
   g.restore();
 }

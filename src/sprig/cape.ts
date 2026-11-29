@@ -192,3 +192,87 @@ export function capeSkyBirds(ctx: C, viewW: number, camX: number, t: number) {
     }
   }
 }
+
+/** Mevrou Hadeda in fine ink, for her portrait: facing left, head up, in her red doek. Drawn in its own frame
+ *  (about x 465 to 1445, y 320 to 945, feet on y 926); the caller scales and places it. */
+export function hadedaPortrait(ctx: C) {
+  type Pt = number[];
+  const P = (pts: Pt[]) => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) { const q = pts[i]; if (q.length === 2) ctx.lineTo(q[0], q[1]); else if (q.length === 4) ctx.quadraticCurveTo(q[0], q[1], q[2], q[3]); else ctx.bezierCurveTo(q[0], q[1], q[2], q[3], q[4], q[5]); } };
+  const ink = (lw = 3) => { ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); };
+  const G = 930;
+  ctx.save();
+  ctx.fillStyle = 'rgba(58,34,18,0.28)'; ctx.beginPath(); ctx.ellipse(1060, G + 6, 260, 22, 0, 0, Math.PI * 2); ctx.fill();
+  const leg = (hip: Pt, knee: Pt, foot: Pt, dark: boolean) => {
+    const col = dark ? '#2a2219' : '#3a3025';
+    ctx.strokeStyle = col; ctx.lineWidth = 15; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(hip[0], hip[1]); ctx.lineTo(knee[0], knee[1]); ctx.stroke();
+    ctx.lineWidth = 11; ctx.beginPath(); ctx.moveTo(knee[0], knee[1]); ctx.lineTo(foot[0], foot[1]); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(knee[0], knee[1], 10, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 7; for (const [dx, dy] of [[-62, 6], [-30, 9], [34, 5]]) { ctx.beginPath(); ctx.moveTo(foot[0], foot[1]); ctx.quadraticCurveTo(foot[0] + dx * 0.5, foot[1] + dy, foot[0] + dx, foot[1] + dy * 0.8); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(240,232,214,0.35)'; ctx.lineWidth = 2;
+    for (let y = knee[1] + 14; y < foot[1] - 8; y += 11) { const x = knee[0] + (foot[0] - knee[0]) * ((y - knee[1]) / (foot[1] - knee[1])); ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y + 2); ctx.stroke(); }
+  };
+  leg([1120, 740], [1150, 832], [1128, G - 4], true);
+  // the tail
+  ctx.fillStyle = '#4e463b'; P([[1250, 650], [1380, 660], [1418, 700], [1330, 706], [1240, 690]]); ctx.closePath(); ctx.fill(); ink(2.5);
+  // the body, with breast feathering
+  const body = () => { ctx.beginPath(); ctx.ellipse(1060, 650, 245, 122, -0.05, 0, Math.PI * 2); };
+  const bg = ctx.createLinearGradient(0, 530, 0, 780); bg.addColorStop(0, '#8d8374'); bg.addColorStop(1, '#6c6356');
+  ctx.fillStyle = bg; body(); ctx.fill();
+  hatch(ctx, body, [815, 528, 490, 250], 0.6, 6, 1, 'rgba(58,34,18,0.28)', rng(3));
+  const rr = rng(21);
+  ctx.save(); body(); ctx.clip(); ctx.fillStyle = 'rgba(40,30,20,0.18)'; ctx.beginPath(); ctx.ellipse(1080, 740, 260, 70, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(58,34,18,0.45)'; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 160; i++) { const x = 830 + rr() * 300, y = 560 + rr() * 200; ctx.beginPath(); ctx.arc(x, y, 7 + rr() * 4, 0.2, Math.PI - 0.2); ctx.stroke(); }
+  ctx.restore(); body(); ink(3.5);
+  leg([1010, 750], [985, 836], [1010, G - 4], false);
+  // the folded wing: iridescent coverts in scalloped rows, and long dark primaries
+  const wing = () => P([[905, 585], [1000, 540, 1180, 538, 1270, 566], [1350, 590, 1410, 622, 1440, 646], [1360, 668, 1200, 690, 1060, 700], [960, 704, 900, 660, 905, 585]]);
+  ctx.fillStyle = '#625d50'; wing(); ctx.fill();
+  ctx.save(); wing(); ctx.clip();
+  const sheen = ctx.createLinearGradient(920, 560, 1200, 680);
+  sheen.addColorStop(0, 'rgba(98,128,82,0.95)'); sheen.addColorStop(0.45, 'rgba(150,130,74,0.9)'); sheen.addColorStop(0.8, 'rgba(122,92,140,0.75)'); sheen.addColorStop(1, 'rgba(98,93,80,0)');
+  ctx.fillStyle = sheen; ctx.fillRect(900, 530, 400, 180);
+  for (let row = 0; row < 4; row++) for (let i = 0; i < 9 - row; i++) {
+    const x = 930 + i * 34 + row * 22, y = 572 + row * 30 + Math.sin(i) * 3;
+    ctx.fillStyle = `rgba(${110 + row * 8},${130 - row * 6},${86 + row * 14},0.35)`; ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,30,20,0.6)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(x, y, 20, 0.15, Math.PI - 0.15); ctx.stroke();
+  }
+  for (let i = 0; i < 6; i++) {
+    const y0 = 600 + i * 12;
+    ctx.fillStyle = i % 2 ? '#3f3a31' : '#4a443a'; P([[1150, y0], [1260, y0 - 10, 1380, y0 + 14 + i * 2, 1440 - i * 10, y0 + 40 - i * 2], [1360, y0 + 30, 1240, y0 + 26, 1150, y0 + 22]]); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,14,10,0.7)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = 'rgba(140,170,110,0.35)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(1170, y0 + 10); ctx.quadraticCurveTo(1300, y0 + 12, 1420 - i * 10, y0 + 36 - i * 2); ctx.stroke();
+  }
+  ctx.restore(); wing(); ink(3.5);
+  // the neck, a thick S with fine streaks
+  const neck = () => P([[835, 640], [770, 570, 740, 480, 750, 420], [790, 392], [800, 470, 860, 540, 950, 590]]);
+  const ng = ctx.createLinearGradient(740, 400, 900, 620); ng.addColorStop(0, '#8a8071'); ng.addColorStop(1, '#7a7163');
+  ctx.fillStyle = ng; neck(); ctx.fill();
+  ctx.save(); neck(); ctx.clip(); ctx.strokeStyle = 'rgba(58,34,18,0.35)'; ctx.lineWidth = 1.4;
+  for (let i = 0; i < 40; i++) { const t = i / 40, x = 760 + t * 120 + (rr() - 0.5) * 30, y = 420 + t * 190; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 8, y + 10); ctx.stroke(); }
+  ctx.restore(); neck(); ink(3.5);
+  // the bill: long, down-curved, dark, with the red ridge near its base
+  const bill = () => P([[716, 372], [600, 372, 520, 440, 470, 560], [478, 566], [540, 460, 610, 404, 718, 404]]);
+  ctx.fillStyle = '#2c2620'; bill(); ctx.fill(); ink(2.5);
+  ctx.strokeStyle = '#a3201f'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(712, 374); ctx.bezierCurveTo(670, 372, 640, 380, 612, 396); ctx.stroke();
+  ctx.strokeStyle = 'rgba(240,232,214,0.3)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(706, 390); ctx.bezierCurveTo(620, 394, 560, 450, 482, 556); ctx.stroke();
+  // the head, the pale cheek stripe, and the eye
+  const head = () => { ctx.beginPath(); ctx.ellipse(762, 392, 54, 44, -0.15, 0, Math.PI * 2); };
+  ctx.fillStyle = '#857b6c'; head(); ctx.fill(); hatch(ctx, head, [708, 348, 108, 88], 0.4, 5, 1, 'rgba(58,34,18,0.25)'); head(); ink(3.5);
+  ctx.strokeStyle = 'rgba(244,238,222,0.95)'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(720, 408); ctx.quadraticCurveTo(752, 418, 800, 410); ctx.stroke();
+  ctx.fillStyle = '#1e1611'; ctx.beginPath(); ctx.arc(748, 384, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(200,170,120,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(748, 384, 12.5, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#f6efe0'; ctx.beginPath(); ctx.arc(744, 380, 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(732, 368); ctx.quadraticCurveTo(748, 362, 764, 368); ctx.stroke();
+  // her doek, knotted at the back, the ends hanging
+  const doek = () => P([[728, 372], [736, 336, 790, 324, 818, 356], [828, 372, 822, 388, 808, 392], [790, 372, 760, 364, 740, 376]]);
+  ctx.fillStyle = '#a3201f'; doek(); ctx.fill();
+  ctx.save(); doek(); ctx.clip(); ctx.strokeStyle = 'rgba(40,10,8,0.45)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(744 + i * 14, 344 + i * 2); ctx.quadraticCurveTo(760 + i * 14, 362, 750 + i * 14, 382); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(244,220,150,0.8)'; for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.arc(744 + (i * 37) % 78, 344 + ((i * 53) % 40), 2.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore(); doek(); ink(3);
+  ctx.fillStyle = '#a3201f'; ctx.beginPath(); ctx.ellipse(822, 370, 14, 11, 0.4, 0, Math.PI * 2); ctx.fill(); ink(2.5);
+  for (const [x2, y2] of [[858, 420], [842, 432]]) { P([[826, 376], [846, 390, x2, y2], [x2 - 12, y2 + 2], [830, 400, 818, 380]]); ctx.fillStyle = '#931c1b'; ctx.fill(); ink(2.2); }
+  ctx.restore();
+}
