@@ -1,0 +1,332 @@
+// Sprig: a platformer slice set on the downs of Goosebridge.
+// The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
+
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Solid extends Rect {
+  /** Ground blocks are solid on every side; ledges only hold you up from above (jump up through them). */
+  kind: 'ground' | 'ledge';
+}
+/** A platform that drifts back and forth; it carries whoever stands on it. */
+export interface Mover extends Rect { x0: number; x1: number; speed: number; dir: 1 | -1; dx: number }
+export interface Foe {
+  id: number;
+  kind: 'levy' | 'hound';
+  x: number; y: number; vx: number; vy: number; w: number; h: number;
+  hp: number;
+  dir: 1 | -1;
+  /** The stretch it patrols. */
+  minX: number; maxX: number;
+  onGround: boolean;
+  /** Seconds left of its flinch after a lash. */
+  hurtT: number;
+  /** Seconds since it fell (0 while alive); it fades out and is removed. */
+  deadT: number;
+  leapCd: number;
+  bob: number;
+}
+export interface Player extends Rect {
+  vx: number; vy: number;
+  onGround: boolean;
+  /** Time since leaving the ground, for a forgiving late jump. */
+  coyote: number;
+  /** A jump pressed just before landing still counts. */
+  jumpBuf: number;
+  face: 1 | -1;
+  hp: number;
+  invuln: number;
+  /** The whip: seconds into the current lash (0 when not lashing), and the cooldown. */
+  lashT: number;
+  lashCd: number;
+  lashHit: number[];
+  /** Run cycle phase, for the legs. */
+  stride: number;
+  /** Platform it stands on, if moving. */
+  riding: Mover | null;
+}
+export interface Leaf { x: number; y: number; got: boolean; t: number }
+export interface Checkpoint { x: number; y: number; lit: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean }
+
+export interface World {
+  width: number;
+  height: number;
+  solids: Solid[];
+  movers: Mover[];
+  /** Bramble thorns along the ground: they sting and throw you up. */
+  thorns: Rect[];
+  foes: Foe[];
+  leaves: Leaf[];
+  checkpoints: Checkpoint[];
+  goal: Rect;
+  player: Player;
+  spawn: { x: number; y: number };
+  state: 'play' | 'clear';
+  time: number;
+  deaths: number;
+  /** Things that happened this step, for sound and words on screen. */
+  events: { kind: 'jump' | 'land' | 'lash' | 'hit' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number }[];
+  /** Previous step's jump and lash buttons, so holding them does not repeat. */
+  held: { jump: boolean; lash: boolean };
+}
+
+export const P = {
+  gravity: 2300,
+  fallMax: 950,
+  runMax: 290,
+  accelGround: 2800,
+  accelAir: 1700,
+  friction: 3000,
+  jumpV: 780,
+  /** Let go of jump early and the rise is cut short: hold for a full jump. */
+  jumpCut: 0.45,
+  coyote: 0.1,
+  buffer: 0.12,
+  hp: 3,
+  invuln: 1.1,
+  knock: { x: 280, y: 420 },
+  lash: { dur: 0.32, active: [0.07, 0.22] as [number, number], cd: 0.12, reach: 74, height: 40 },
+  levy: { hp: 2, speed: 46 },
+  hound: { hp: 1, speed: 62, chase: 250, sees: 320, leapV: 560, leapCd: 1.6 },
+};
+
+const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+// ── The stage: The Downs at Dusk ──────────────────────────────────────────────
+
+export function newWorld(): World {
+  const G = 600; // the ground line
+  const ground = (x0: number, x1: number, top = G): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 720 - top + 200 });
+  const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y, w, h: 14 });
+  const solids: Solid[] = [
+    ground(-200, 900),
+    // first pit
+    ground(1020, 1900),
+    ledge(1180, 480, 150), ledge(1400, 390, 130),
+    ground(1900, 2600, 540),
+    // a stone to hop
+    { kind: 'ground', x: 2250, y: 480, w: 70, h: 60 },
+    // the long gap with a drifting raft
+    ground(2800, 3720),
+    ledge(3080, 470, 120), ledge(3260, 380, 120), ledge(3460, 300, 140),
+    ground(3720, 4300),
+    // the broken causeway
+    ledge(4390, 520, 110), ledge(4580, 450, 110),
+    ground(4720, 5400),
+    ledge(4980, 470, 140),
+    ground(5400, 6400, 560),
+  ];
+  const movers: Mover[] = [
+    { x: 2620, y: 520, w: 120, h: 16, x0: 2600, x1: 2720, speed: 70, dir: 1, dx: 0 },
+  ];
+  const thorns: Rect[] = [
+    { x: 1580, y: G - 14, w: 110, h: 14 },
+    { x: 3300, y: G - 14, w: 140, h: 14 },
+    { x: 5120, y: G - 14, w: 90, h: 14 },
+  ];
+  let id = 1;
+  const foe = (kind: Foe['kind'], x: number, minX: number, maxX: number, ground = G): Foe => {
+    const h = kind === 'levy' ? 44 : 30, w = kind === 'levy' ? 26 : 40;
+    return { id: id++, kind, x, y: ground - h, vx: 0, vy: 0, w, h, hp: kind === 'levy' ? P.levy.hp : P.hound.hp, dir: -1, minX, maxX, onGround: true, hurtT: 0, deadT: 0, leapCd: 0, bob: 0 };
+  };
+  const foes: Foe[] = [
+    foe('levy', 600, 360, 860),
+    foe('levy', 1500, 1300, 1860),
+    foe('levy', 2100, 1960, 2230, 540),
+    foe('hound', 3150, 2900, 3700),
+    foe('hound', 3600, 2900, 3700),
+    foe('levy', 4000, 3780, 4280),
+    foe('levy', 4150, 3780, 4280),
+    foe('hound', 5000, 4760, 5380),
+    foe('levy', 5250, 4760, 5100),
+    foe('levy', 5700, 5450, 5950, 560),
+    foe('hound', 5850, 5450, 5950, 560),
+  ];
+  const leaf = (x: number, y: number): Leaf => ({ x, y, got: false, t: Math.random() * 6 });
+  const leaves = [
+    leaf(420, 540), leaf(960, 470), leaf(1255, 430), leaf(1465, 340), leaf(1465, 290),
+    leaf(2285, 430), leaf(2700, 450), leaf(3140, 420), leaf(3320, 330), leaf(3530, 250), leaf(3600, 250),
+    leaf(4445, 470), leaf(4635, 400), leaf(5050, 420), leaf(6060, 480),
+  ];
+  const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }];
+  const spawn = { x: 120, y: G - 46 };
+  return {
+    width: 6400, height: 720, solids, movers, thorns, foes, leaves, checkpoints,
+    goal: { x: 6180, y: 420, w: 120, h: 140 },
+    player: newPlayer(spawn),
+    spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false },
+  };
+}
+
+function newPlayer(at: { x: number; y: number }): Player {
+  return { x: at.x, y: at.y, w: 22, h: 46, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: P.hp, invuln: 0, lashT: 0, lashCd: 0, lashHit: [], stride: 0, riding: null };
+}
+
+// ── One step ───────────────────────────────────────────────────────────────
+
+export function step(w: World, input: Input, dt: number) {
+  w.events = [];
+  if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash }; return; }
+  w.time += dt;
+  const p = w.player;
+  const jumpPressed = input.jump && !w.held.jump;
+  const lashPressed = input.lash && !w.held.lash;
+  w.held = { jump: input.jump, lash: input.lash };
+
+  // movers drift first, so a rider is carried with them
+  for (const m of w.movers) {
+    const nx = m.x + m.speed * m.dir * dt;
+    m.dx = nx - m.x; m.x = nx;
+    if (m.x <= m.x0) { m.x = m.x0; m.dir = 1; } else if (m.x >= m.x1) { m.x = m.x1; m.dir = -1; }
+  }
+  if (p.riding) p.x += p.riding.dx;
+
+  // run
+  const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  if (want) p.face = want > 0 ? 1 : -1;
+  const accel = p.onGround ? P.accelGround : P.accelAir;
+  if (want) p.vx = clamp(p.vx + want * accel * dt, -P.runMax, P.runMax);
+  else if (p.onGround) p.vx = approach(p.vx, 0, P.friction * dt);
+  else p.vx = approach(p.vx, 0, P.friction * 0.25 * dt);
+
+  // jump: buffered a moment before landing, allowed a moment after leaving an edge
+  p.jumpBuf = jumpPressed ? P.buffer : Math.max(0, p.jumpBuf - dt);
+  p.coyote = p.onGround ? P.coyote : Math.max(0, p.coyote - dt);
+  if (p.jumpBuf > 0 && p.coyote > 0) {
+    p.vy = -P.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null;
+    w.events.push({ kind: 'jump', x: p.x, y: p.y });
+  }
+  if (!input.jump && p.vy < 0) p.vy *= Math.pow(P.jumpCut, dt * 30); // a short tap is a short hop
+
+  // gravity and movement against the stage
+  p.vy = Math.min(P.fallMax, p.vy + P.gravity * dt);
+  const wasGround = p.onGround;
+  moveBody(w, p, dt, true);
+  if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y });
+  p.stride = p.onGround && Math.abs(p.vx) > 20 ? p.stride + Math.abs(p.vx) * dt * 0.06 : p.onGround ? 0 : p.stride;
+
+  // the root whip
+  p.lashCd = Math.max(0, p.lashCd - dt);
+  if (lashPressed && p.lashT === 0 && p.lashCd === 0) { p.lashT = 0.0001; p.lashHit = []; w.events.push({ kind: 'lash', x: p.x, y: p.y }); }
+  if (p.lashT > 0) {
+    p.lashT += dt;
+    if (p.lashT >= P.lash.active[0] && p.lashT <= P.lash.active[1]) {
+      const box = lashBox(p);
+      for (const f of w.foes) {
+        if (f.deadT > 0 || p.lashHit.includes(f.id) || !overlap(box, f)) continue;
+        p.lashHit.push(f.id);
+        f.hp -= 1; f.hurtT = 0.3;
+        f.vx = p.face * 220; f.vy = -260; f.onGround = false;
+        w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y });
+        if (f.hp <= 0) { f.deadT = 0.0001; w.events.push({ kind: 'fell', x: f.x + f.w / 2, y: f.y }); }
+      }
+    }
+    if (p.lashT >= P.lash.dur) { p.lashT = 0; p.lashCd = P.lash.cd; }
+  }
+
+  // foes
+  for (const f of w.foes) stepFoe(w, f, dt);
+  w.foes = w.foes.filter((f) => f.deadT < 0.9);
+
+  // hurts: foes, thorns, the pit
+  p.invuln = Math.max(0, p.invuln - dt);
+  if (p.invuln === 0) {
+    const foe = w.foes.find((f) => f.deadT === 0 && overlap(p, f));
+    const thorn = w.thorns.find((t) => overlap(p, t));
+    if (foe || thorn) {
+      const from = foe ? foe.x + foe.w / 2 : p.x + p.w / 2 - p.face;
+      p.hp -= 1; p.invuln = P.invuln;
+      p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x; p.vy = -P.knock.y; p.onGround = false; p.riding = null;
+      w.events.push({ kind: 'hurt', x: p.x, y: p.y });
+      if (p.hp <= 0) die(w);
+    }
+  }
+  if (p.y > w.height + 40) die(w);
+
+  // leaves, lanterns, the gate
+  for (const l of w.leaves) {
+    l.t += dt;
+    if (!l.got && overlap(p, { x: l.x - 12, y: l.y - 12, w: 24, h: 24 })) { l.got = true; w.events.push({ kind: 'leaf', x: l.x, y: l.y }); }
+  }
+  for (const c of w.checkpoints) {
+    if (!c.lit && p.x + p.w / 2 >= c.x && p.y + p.h <= c.y + 4) {
+      c.lit = true; w.spawn = { x: c.x - 10, y: c.y - p.h - 2 };
+      p.hp = P.hp;
+      w.events.push({ kind: 'lantern', x: c.x, y: c.y });
+    }
+  }
+  if (overlap(p, w.goal)) { w.state = 'clear'; w.events.push({ kind: 'clear', x: p.x, y: p.y }); }
+}
+
+/** The reach of the whip in front of Sprig. */
+export function lashBox(p: Player): Rect {
+  const cx = p.x + p.w / 2;
+  return { x: p.face > 0 ? cx : cx - P.lash.reach, y: p.y - 6, w: P.lash.reach, h: P.lash.height };
+}
+
+function die(w: World) {
+  w.deaths++;
+  w.events.push({ kind: 'die', x: w.player.x, y: w.player.y });
+  const face = w.player.face;
+  w.player = newPlayer(w.spawn);
+  w.player.face = face;
+  w.player.invuln = 1;
+}
+
+function stepFoe(w: World, f: Foe, dt: number) {
+  f.bob += dt * (f.kind === 'hound' ? 9 : 5);
+  if (f.deadT > 0) { f.deadT += dt; f.vy = Math.min(P.fallMax, f.vy + P.gravity * dt); f.y += f.vy * dt; return; }
+  f.hurtT = Math.max(0, f.hurtT - dt);
+  f.leapCd = Math.max(0, f.leapCd - dt);
+  const p = w.player;
+  if (f.hurtT === 0 && f.onGround) {
+    let speed = f.kind === 'levy' ? P.levy.speed : P.hound.speed;
+    if (f.kind === 'hound') {
+      const dx = p.x - f.x, near = Math.abs(dx) < P.hound.sees && Math.abs(p.y - f.y) < 140 && p.x > f.minX - 40 && p.x < f.maxX + 40;
+      if (near) {
+        f.dir = dx > 0 ? 1 : -1; speed = P.hound.chase;
+        // a leap when close, or when Sprig is above
+        if (f.leapCd === 0 && (Math.abs(dx) < 150 || p.y + p.h < f.y - 20)) { f.vy = -P.hound.leapV; f.onGround = false; f.leapCd = P.hound.leapCd; }
+      }
+    }
+    if (f.x <= f.minX) f.dir = 1; else if (f.x + f.w >= f.maxX) f.dir = -1;
+    f.vx = f.dir * speed;
+  }
+  f.vy = Math.min(P.fallMax, f.vy + P.gravity * dt);
+  moveBody(w, f, dt, false);
+  // stay on their own stretch even when knocked
+  if (f.x < f.minX - 30) { f.x = f.minX - 30; f.vx = 0; }
+  if (f.x + f.w > f.maxX + 30) { f.x = f.maxX + 30 - f.w; f.vx = 0; }
+  if (f.y > w.height + 60) f.deadT = 1;
+}
+
+/** Move a body by its velocity, x then y, against ground (all sides), ledges and movers (from above only). */
+function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolean; riding?: Mover | null }, dt: number, isPlayer: boolean) {
+  b.x += b.vx * dt;
+  for (const s of w.solids) {
+    if (s.kind !== 'ground' || !overlap(b, s)) continue;
+    if (b.vx > 0) b.x = s.x - b.w; else if (b.vx < 0) b.x = s.x + s.w;
+    else b.x = b.x + b.w / 2 < s.x + s.w / 2 ? s.x - b.w : s.x + s.w;
+    b.vx = 0;
+  }
+  const prevBottom = b.y + b.h;
+  b.y += b.vy * dt;
+  b.onGround = false;
+  if (isPlayer) (b as Player).riding = null;
+  for (const s of w.solids) {
+    if (!overlap(b, s)) continue;
+    if (s.kind === 'ledge') {
+      if (b.vy >= 0 && prevBottom <= s.y + 1) { b.y = s.y - b.h; b.vy = 0; b.onGround = true; }
+      continue;
+    }
+    if (b.vy > 0) { b.y = s.y - b.h; b.vy = 0; b.onGround = true; }
+    else if (b.vy < 0) { b.y = s.y + s.h; b.vy = 0; }
+  }
+  for (const m of w.movers) {
+    if (!overlap(b, m)) continue;
+    if (b.vy >= 0 && prevBottom <= m.y + 2 + Math.abs(m.dx)) { b.y = m.y - b.h; b.vy = 0; b.onGround = true; if (isPlayer) (b as Player).riding = m; }
+  }
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const approach = (v: number, to: number, d: number) => (v < to ? Math.min(to, v + d) : Math.max(to, v - d));
+export const leafCount = (w: World) => w.leaves.filter((l) => l.got).length;

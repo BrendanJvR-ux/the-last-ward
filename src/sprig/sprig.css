@@ -1,0 +1,7 @@
+html, body { margin: 0; height: 100%; background: #2b2118; overflow: hidden; }
+body.sprig { display: flex; align-items: center; justify-content: center; }
+#game { display: block; image-rendering: auto; box-shadow: 0 0 40px rgba(0,0,0,0.5); touch-action: none; }
+.pad { position: fixed; bottom: 14px; display: none; gap: 10px; }
+.pad.left { left: 14px; } .pad.right { right: 14px; }
+.pad button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid #3a2212; background: rgba(239,228,204,0.85); font: italic 600 22px Palatino, Georgia, serif; color: #3a2212; touch-action: none; user-select: none; -webkit-user-select: none; }
+@media (pointer: coarse) { .pad { display: flex; } }

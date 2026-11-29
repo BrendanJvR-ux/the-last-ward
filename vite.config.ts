@@ -6,7 +6,7 @@ export default defineConfig({
   server: { port: 5173, host: true },
   build: {
     rollupOptions: {
-      input: { main: 'index.html', styles: 'styles.html' },
+      input: { main: 'index.html', styles: 'styles.html', sprig: 'sprig.html' },
     },
   },
   // the scripted-player balance runs simulate whole levels: give them room on a busy machine
