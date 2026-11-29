@@ -104,7 +104,7 @@ export interface Input { left: boolean; right: boolean; jump: boolean; lash: boo
 export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
 // ── The wider world: areas joined at their edges, people, things to find, gates to break ──
-export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows';
+export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape';
 /** Walking into this sends Sprig to another area, arriving at the named entry. */
 export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean }
 export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child';
@@ -114,7 +114,12 @@ export interface Item extends Rect { id: string; kind: 'sail' | 'chest'; got: bo
 /** A wall of bramble: solid until a heavy enough blow breaks it. */
 export interface Gate extends Rect { id: string; hp: number; broken: boolean; need: number }
 /** Scenery drawn into the stage (houses, the well, a stall, a signpost, trees, mounds, mushrooms). */
-export interface Decor { kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots'; x: number; y: number; w?: number; h?: number; text?: string[]; lit?: boolean }
+export interface Decor {
+  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda';
+  x: number; y: number; w?: number; h?: number; text?: string[]; lit?: boolean;
+  /** A hadeda on the ground: which way it faces, and seconds since Sprig startled it into the air (unset while it feeds). */
+  face?: 1 | -1; flown?: number;
+}
 /** A shot from the ranged weapon: a seed, a berry, a dart, a boomerang or an arrow. */
 export interface Seed { kind: RangedId; x: number; y: number; vx: number; vy: number; t: number; spin: number; hit: number[]; back: boolean }
 
@@ -166,7 +171,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean };
 }
@@ -658,6 +663,15 @@ export function step(w: World, input: Input, dt: number) {
   w.floats = w.floats.filter((fl) => fl.t < 1.4);
 
   // things to find: sails lying about, chests to open (they pop a sail out)
+  // hadedas feeding on the turf take off, shouting, when Sprig comes close
+  for (const d of w.decor) {
+    if (d.kind !== 'hadeda') continue;
+    if (d.flown !== undefined) d.flown += dt;
+    else if (Math.abs(p.x + p.w / 2 - d.x) < 150 && Math.abs(p.y + p.h - d.y) < 140) {
+      d.flown = 0; d.face = p.x + p.w / 2 < d.x ? 1 : -1;
+      w.events.push({ kind: 'hadeda', x: d.x, y: d.y });
+    }
+  }
   for (const it of w.items) {
     if (it.got || !overlap(p, it)) continue;
     if (it.kind === 'sail') { it.got = true; w.events.push({ kind: 'item', x: it.x, y: it.y, id: it.id }); w.floats.push({ x: it.x + it.w / 2, y: it.y, text: 'one of the Miller\u2019s sails!', t: 0, gold: true }); }

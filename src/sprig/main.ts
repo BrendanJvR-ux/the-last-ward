@@ -147,6 +147,9 @@ function onEvents(w: World) {
       case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); writeSave(save); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
       case 'collar': save.collars++; writeSave(save); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
       case 'exit': sfx.noise(0.2, 900, 0.05); break;
+      case 'hadeda': // the hadeda's call: a loud, falling ha-ha-haaa as it takes off
+        [0, 170, 360].forEach((d, i) => setTimeout(() => sfx.tone(620 - i * 60, 420 - i * 50, 0.22 + i * 0.08, 'sawtooth', 0.045), d));
+        break;
       case 'cast':
         if (e.id === 'mend') sfx.chord([660, 880, 1100]);
         else if (e.id === 'gust') { sfx.noise(0.5, 1200, 0.14); sfx.tone(300, 900, 0.4, 'triangle', 0.05); }
@@ -261,7 +264,7 @@ function journalPanel() {
     return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}<small class="reward"><span class="leaf"></span> ${Q.reward.leaves} leaves · ${Q.reward.sap} sap${st === 'done' ? ' (paid)' : ''}</small></span></li>`;
   };
   // the map of places: where each lies, found or not
-  const AT: Record<AreaId, [number, number]> = { wood: [0, 0], green: [1, 0], downs: [2, 0], tunnel: [1, 1], barrows: [2, 1] };
+  const AT: Record<AreaId, [number, number]> = { mountain: [0, 0], wood: [1, 0], green: [2, 0], downs: [3, 0], tunnel: [2, 1], barrows: [3, 1] };
   const cells = (Object.keys(AT) as AreaId[]).map((a) => { const [cx, cy] = AT[a], seen = save.visited.includes(a), here = save.area === a;
     return `<div class="room ${seen ? 'seen' : ''} ${here ? 'here' : ''}" style="grid-column:${cx + 1};grid-row:${cy + 1}">${seen ? esc(AREA_NAME[a]) : '?'}${here ? '<small>you are here</small>' : ''}</div>`; }).join('');
   ui.innerHTML = `<section class="panel wide journal">
@@ -373,7 +376,7 @@ function sprigPanel() {
           <div><dt>Spell</dt><dd>${st.spell ? `${esc(st.spell.name)} · every ${st.spell.cd} s` : 'none'}</dd></div>
         </dl>
         <p class="taken"><b>Upgrades:</b> ${taken.length ? esc(taken.join(' · ')) : 'none yet'}</p>
-        <p class="taken"><b>Places found:</b> ${save.visited.length} of 5 · <b>Sails:</b> ${save.sails.length} of 4</p>
+        <p class="taken"><b>Places found:</b> ${save.visited.length} of ${Object.keys(AREA_NAME).length} · <b>Sails:</b> ${save.sails.length} of 4</p>
       </div>
     </div>
     <nav class="row"><button data-go="${backTo}" autofocus>Done</button><button data-reset class="quiet">Start Sprig over…</button></nav>
@@ -427,7 +430,7 @@ function frame(now: number) {
   camX += (target - camX) * Math.min(1, dt * 5);
   const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
   camY += (ty - camY) * Math.min(1, dt * 3);
-  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows' };
+  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields' };
   sound.update({ level: LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
   draw(now / 1000);
   requestAnimationFrame(frame);

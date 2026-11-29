@@ -92,6 +92,7 @@ export function talk(s: Save, who: NpcId): Talk {
         'Up in the Old Wood the trees have ladders. The tallest has a sail in it! I saw it.',
         'Mistress Heron sells weapons, armour and even spells. The pike reaches far.',
         'The well goes down and down. My mum says don’t, so I don’t.',
+        'Past the Old Wood the road climbs under the great flat mountain. The hadedas there shout at everybody: HA-HA-HAAA!',
       ];
       return { lines: [tips[(s.met.length + s.sails.length + s.collars) % tips.length]], choices: [bye] };
     }

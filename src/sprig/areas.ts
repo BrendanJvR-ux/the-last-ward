@@ -1,6 +1,7 @@
 // The world of Sprig, side-on: areas joined at their edges, doors and shafts.
 // Hollow Green is the village in the middle. West lies the Old Wood, east the Downs (the long road to the
 // Hunt-Master and Goosebridge), and under the green the Old Tunnel runs to the Barrows, past a bramble wall.
+// Past the Old Wood, the Mountain Road climbs the fynbos slopes under Table Mountain, where the hadedas feed.
 import { newWorld, blankWorld, makeFoe, newPlayer, type World, type Solid, type FoeKind, type Foe } from './world';
 import type { Stats, Save, AreaId } from './rpg';
 
@@ -14,7 +15,8 @@ export const ENTRIES: Record<AreaId, Record<string, { x: number; y: number; face
   green: { start: { x: 1000, y: 600, face: 1 }, east: { x: 2300, y: 600, face: -1 }, west: { x: 90, y: 600, face: 1 }, well: { x: 1420, y: 600, face: 1 } },
   downs: { start: { x: 120, y: 600, face: 1 } },
   tunnel: { shaft: { x: 230, y: 330, face: 1 }, east: { x: 2900, y: 620, face: -1 } },
-  wood: { east: { x: 2700, y: 620, face: -1 } },
+  wood: { east: { x: 2700, y: 620, face: -1 }, west: { x: 90, y: 620, face: 1 } },
+  mountain: { east: { x: 3300, y: 620, face: -1 } },
   barrows: { west: { x: 90, y: 620, face: 1 } },
 };
 
@@ -87,7 +89,7 @@ function build(area: AreaId, stats: Stats): World {
         ledge(400, 430, 180), ledge(180, 300, 140),
       );
       w.ladders.push({ x: 1290, y: 440, w: 34, h: G - 440 }, { x: 460, y: 430, w: 34, h: G - 430 });
-      w.exits.push({ x: 2790, y: 300, w: 40, h: 330, to: 'green', entry: 'west', label: 'Hollow Green' });
+      w.exits.push({ x: 2790, y: 300, w: 40, h: 330, to: 'green', entry: 'west', label: 'Hollow Green' }, { x: -200, y: 300, w: 30, h: 330, to: 'mountain', entry: 'east', label: 'the Mountain Road' });
       w.items.push({ id: 'sail_wood', kind: 'sail', x: 1965, y: 110, w: 50, h: 50, got: false });
       w.foes.push(
         foe('runner', 2300, 2000, 2700, G), foe('hound', 1800, 900, 2600, G), foe('hound', 1500, 900, 2600, G),
@@ -95,8 +97,34 @@ function build(area: AreaId, stats: Stats): World {
       );
       w.foesTotal = w.foes.length;
       w.leaves.push(...[[1290, 400], [1490, 290], [1720, 200], [2220, 220], [250, 260], [480, 390], [780, 520]].map(([x, y]) => ({ x, y, got: false, t: x })));
-      w.decor.push(...[100, 520, 1300, 1700, 2000, 2400].map((x, i) => ({ kind: 'tree' as const, x, y: G, h: 1.4 + (i % 3) * 0.3 })));
+      w.decor.push(...[100, 520, 1300, 1700, 2000, 2400].map((x, i) => ({ kind: 'tree' as const, x, y: G, h: 1.4 + (i % 3) * 0.3 })), { kind: 'sign', x: 200, y: G, text: ['← the Mountain Road'] });
       w.checkpoints.push({ x: 2400, y: G, lit: false });
+      return w;
+    }
+
+    case 'mountain': {
+      // under Table Mountain: a sandstone road through the fynbos, a pit, a climb to a lookout, and hadedas on the turf
+      const G = 620, w = blankWorld(stats, 'mountain', 'cape', 3400, { x: 3300, y: G - stats.body.h });
+      w.solids.push(
+        { kind: 'ground', x: -320, y: -400, w: 320, h: 1400 }, // where the road ends at a rockfall
+        ground(-200, 820, G), ground(820, 1260, 560), ledge(1300, 520, 90), ground(1420, 2300, G), ground(2300, 2520, 540), ground(2520, 3600, G),
+        ledge(1600, 500, 160), ledge(1820, 400, 150), ledge(2040, 300, 170), ledge(2700, 500, 160), ledge(420, 480, 150),
+      );
+      w.exits.push({ x: 3390, y: 300, w: 40, h: 330, to: 'wood', entry: 'west', label: 'the Old Wood' });
+      w.foes.push(
+        foe('runner', 2900, 2560, 3250, G), foe('hound', 2100, 1440, 2280, G), foe('hound', 1700, 1440, 2280, G),
+        foe('lancer', 1050, 840, 1240, 560), foe('pincushion', 560, 120, 800, G), foe('levy', 260, 40, 800, G),
+      );
+      w.foesTotal = w.foes.length;
+      w.leaves.push(...[[3000, 560], [2770, 460], [2400, 490], [1680, 460], [1890, 360], [2090, 260], [2150, 260], [1340, 480], [1100, 520], [490, 440], [200, 560]].map(([x, y]) => ({ x, y, got: false, t: x })));
+      w.decor.push(
+        { kind: 'sign', x: 3180, y: G, text: ['the Old Wood →'] },
+        { kind: 'sign', x: 120, y: G, text: ['the bay road: rockfall'] },
+        ...[3100, 2650, 2240, 1500, 960, 700, 340].map((x, i) => ({ kind: 'protea' as const, x, y: x > 820 && x < 1260 ? 560 : G, h: 0.9 + (i % 3) * 0.2 })),
+        { kind: 'hadeda', x: 2860, y: G, face: -1 }, { kind: 'hadeda', x: 2960, y: G, face: 1 }, { kind: 'hadeda', x: 1980, y: G, face: -1 },
+        { kind: 'hadeda', x: 1150, y: 560, face: 1 }, { kind: 'hadeda', x: 640, y: G, face: -1 },
+      );
+      w.checkpoints.push({ x: 1900, y: G, lit: false });
       return w;
     }
 

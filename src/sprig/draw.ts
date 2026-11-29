@@ -1,6 +1,7 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
+import { capeSkyBirds } from './cape';
 import { arenaWalls, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
@@ -242,6 +243,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
   if (L.open) ambientFar(ctx, L, camX, camY, t);
+  if (w.theme === 'cape') capeSkyBirds(ctx, SEE.w, camX, t);
   ctx.drawImage(L.mid, -camX * L.midK, -camY * 0.6);
   if (L.open) ambientMid(ctx, L, camX, camY, t);
   ctx.translate(-camX, -camY);

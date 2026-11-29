@@ -210,10 +210,11 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 
 `sprig.html` (also **Play Sprig** on the title menu) is a side-on exploration RPG set on the same downs. Sprig, a root-walker who left the hunt, finds his way home to Goosebridge.
 
-**The world** is five areas joined at their edges and doors, saved as you go:
+**The world** is six areas joined at their edges and doors, saved as you go:
 
 - **Hollow Green**, the village in the middle: the **Miller** (whose sails the hunt tore off), the **old wizard**, **Mistress Heron**'s stall (the shop), **Gander** the gosling squire, and Little Burr, who knows things. Press **E** to talk.
 - **The Old Wood** to the west: tall trees with ladders up their trunks, and a sail in the highest crown.
+- **The Mountain Road**, past the Old Wood: a sandstone road through the fynbos under Table Mountain (its tablecloth of cloud, Devil's Peak and Lion's Head behind), with king proteas, silver trees, white-gabled farmhouses, a climb to a high lookout, and hadedas: flocks cross the sky, and the ones feeding on the turf take off shouting when Sprig comes close.
 - **The Downs** to the east: the long road (below) to the Hunt-Master and the castle gate, where the first chapter ends.
 - **The Old Tunnel**, down the well (press **E** at the well): dark, with a chest, a sleeping levy and a bramble wall that only a heavy blow breaks (a hammer, or a Bramble-Knight).
 - **The Barrows**, past that bramble: the barrow downs at night, and the last sail.

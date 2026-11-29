@@ -42,8 +42,8 @@ export interface Save {
 }
 
 /** The places of the world, side-on, joined at their edges and doors. */
-export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows';
-export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows' };
+export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows' | 'mountain';
+export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows', mountain: 'The Mountain Road' };
 export type QuestId = 'sails' | 'hunt' | 'collars';
 export type QuestState = 'none' | 'active' | 'done';
 /** What each quest pays when it is handed in: Gilded Leaves and sap. */

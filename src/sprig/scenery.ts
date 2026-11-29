@@ -2,6 +2,7 @@
 // ladders, sails and chests, bramble gates, and the dark of the tunnel and the barrows at night.
 import { INK, INK2, PAPER, GOLD, rng, hatch, limbs, proteaHead, enemyInk, figureFill, inkFlame, wizard, goose, windmillBody, windmillSails, type Seg } from '../ink';
 import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './world';
+import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
@@ -10,6 +11,7 @@ const RED = '#a3201f', BARK = '#cbb99a';
 
 export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
   const R = rng(17);
+  if (theme === 'cape') { paintCapeFar(ctx, wd, h); return; }
   if (theme === 'cave') {
     const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2a2119'); g.addColorStop(1, '#3a2e22');
     ctx.fillStyle = g; ctx.fillRect(0, 0, wd, h);
@@ -43,6 +45,7 @@ export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
 
 export function paintMidTheme(ctx: C, wd: number, h: number, theme: Theme) {
   const R = rng(19);
+  if (theme === 'cape') { paintCapeMid(ctx, wd, h); return; }
   if (theme === 'cave') {
     // columns of rock and hanging roots
     for (let x = 60; x < wd; x += 180 + R() * 160) { ctx.fillStyle = 'rgba(70,56,42,0.8)'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 40, 0); ctx.lineTo(x + 30 + R() * 20, h); ctx.lineTo(x - 10, h); ctx.closePath(); ctx.fill(); }
@@ -74,6 +77,7 @@ export function paintDecor(ctx: C, decor: Decor[], theme: Theme) {
     else if (d.kind === 'mound') mound(ctx, d.x, d.y, d.w ?? 300, R);
     else if (d.kind === 'roots') hangingRoots(ctx, d.x, d.y, R);
     else if (d.kind === 'mill') windmillBody(ctx, d.x, d.y);
+    else if (d.kind === 'protea') proteaBush(ctx, d.x, d.y, d.h ?? 1, Math.round(d.x));
   }
 }
 function cottage(ctx: C, x: number, g: number, w: number, h: number, lit: boolean, sign: string | undefined, R: () => number) {
@@ -152,6 +156,10 @@ export function ladderInk(ctx: C, l: Rect) {
 export function drawSceneryLive(ctx: C, w: World, t: number, marks: Partial<Record<NpcId, '!' | '?'>>, millTurns: boolean) {
   for (const d of w.decor) {
     if (d.kind === 'mill') { if (millTurns) windmillSails(ctx, d.x, d.y - 54, t * 0.6); else { ctx.strokeStyle = 'rgba(58,34,18,0.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(d.x, d.y - 54, 6, 0, Math.PI * 2); ctx.stroke(); } }
+    if (d.kind === 'hadeda') {
+      if (d.flown === undefined) hadedaStanding(ctx, d.x, d.y, 0.72, d.face ?? -1, Math.max(0, Math.sin(t * 1.7 + d.x * 0.013)) ** 2);
+      else if (d.flown < 5) { const u = d.flown; hadedaFlying(ctx, d.x + (d.face ?? 1) * u * 230, d.y - 24 - u * 140 - u * u * 14, 0.7, Math.sin(u * 11), d.face ?? 1); }
+    }
     if (d.kind === 'mushrooms') for (let i = 0; i < 4; i++) {
       const x = d.x + i * 26 - 40, y = d.y, a = 0.5 + 0.2 * Math.sin(t * 2 + i);
       const g = ctx.createRadialGradient(x, y - 8, 1, x, y - 8, 26); g.addColorStop(0, `rgba(200,240,190,${a})`); g.addColorStop(1, 'rgba(200,240,190,0)');

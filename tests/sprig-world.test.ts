@@ -7,7 +7,7 @@ import { talk, marks } from '../src/sprig/talk';
 const DT = 1 / 120;
 const none: Input = { left: false, right: false, jump: false, lash: false };
 const run = (w: World, secs: number, inp: Partial<Input> = {}) => { for (let t = 0; t < secs && !w.exitTo; t += DT) step(w, { ...none, ...inp }, DT); };
-const AREAS: AreaId[] = ['green', 'downs', 'tunnel', 'wood', 'barrows'];
+const AREAS: AreaId[] = ['green', 'downs', 'tunnel', 'wood', 'barrows', 'mountain'];
 const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s.pending = 0; return s; };
 const at = (area: AreaId, entry: string, s = save()) => { const w = enterArea(statsOf(s), area, entry, s); w.foes = []; w.boss = null; run(w, 0.3); return w; };
 
@@ -35,6 +35,31 @@ describe('the world, side-on', () => {
     const v = at('green', 'start');
     run(v, 12, { left: true });
     expect(v.exitTo).toEqual({ to: 'wood', entry: 'east' });
+  });
+
+  it('the Old Wood leads west to the Mountain Road, and back', () => {
+    const w = at('wood', 'east'); w.player.x = 60; run(w, 4, { left: true });
+    expect(w.exitTo).toEqual({ to: 'mountain', entry: 'east' });
+    const m = at('mountain', 'east'); run(m, 4, { right: true });
+    expect(m.exitTo).toEqual({ to: 'wood', entry: 'west' });
+  });
+
+  it('the Mountain Road ends at a rockfall in the west', () => {
+    const m = at('mountain', 'east'); m.player.x = 200; m.player.y = 620 - m.player.h; run(m, 3, { left: true });
+    expect(m.exitTo).toBeNull();
+    expect(m.player.x).toBeGreaterThanOrEqual(-2);
+  });
+
+  it('hadedas feed until Sprig comes close, then take off calling', () => {
+    const m = at('mountain', 'east');
+    const birds = m.decor.filter((d) => d.kind === 'hadeda');
+    expect(birds.length).toBeGreaterThan(2);
+    expect(birds.every((d) => d.flown === undefined)).toBe(true);
+    const b = birds[0]; m.player.x = b.x + 100; m.player.y = b.y - m.player.h;
+    let called = false;
+    for (let t = 0; t < 0.2; t += 1 / 120) { step(m, none, 1 / 120); called ||= m.events.some((e) => e.kind === 'hadeda'); }
+    expect(called).toBe(true);
+    expect(b.flown).toBeGreaterThan(0);
   });
 
   it('the well is a door: walking past it does nothing, pressing E beside it climbs down', () => {
