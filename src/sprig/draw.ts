@@ -829,6 +829,15 @@ export function gearIcon(ctx: C, slot: Slot, id: string) {
     if (id === 'feather') { ctx.rotate(-0.6); leafShape(ctx, -12, 0, 0, 26); }
     else if (id === 'acorn') { acornHead(ctx, 0, -4, -Math.PI / 2, 1.4); }
     else if (id === 'protea') { proteaHead(ctx, 0, 10, 1.6, rng(4)); }
+    else if (id === 'quill') {
+      // a long hadeda flight feather: grey-brown, with the bronze-green gloss along its vane
+      ctx.rotate(-0.75);
+      const vane = () => { ctx.beginPath(); ctx.moveTo(-20, 0); ctx.quadraticCurveTo(-4, -8, 18, -3); ctx.quadraticCurveTo(22, 0, 18, 2); ctx.quadraticCurveTo(-2, 6, -16, 2); ctx.closePath(); };
+      ctx.fillStyle = '#7a7062'; vane(); ctx.fill();
+      ctx.save(); vane(); ctx.clip(); ctx.fillStyle = 'rgba(108,132,84,0.75)'; ctx.beginPath(); ctx.ellipse(2, -3, 14, 4, -0.1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      hatch(ctx, vane, [-20, -8, 42, 14], 1.0, 2, 0.5, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 1; vane(); ctx.stroke();
+      ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-26, 2); ctx.quadraticCurveTo(0, -1, 20, -1); ctx.stroke();
+    }
     else if (id === 'lantern') {
       const g = ctx.createRadialGradient(0, 2, 1, 0, 2, 18); g.addColorStop(0, 'rgba(250,214,130,0.8)'); g.addColorStop(1, 'rgba(240,190,100,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 2, 18, 0, Math.PI * 2); ctx.fill();
