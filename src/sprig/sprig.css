@@ -5,3 +5,5 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .pad.left { left: 14px; } .pad.right { right: 14px; }
 .pad button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid #3a2212; background: rgba(239,228,204,0.85); font: italic 600 22px Palatino, Georgia, serif; color: #3a2212; touch-action: none; user-select: none; -webkit-user-select: none; }
 @media (pointer: coarse) { .pad { display: flex; } }
+.back { position: fixed; top: 10px; left: 12px; z-index: 2; font: italic 600 15px Palatino, Georgia, serif; color: #efe4cc; text-decoration: none; background: rgba(43,33,24,0.7); padding: 6px 12px; border-radius: 4px; border: 1px solid rgba(239,228,204,0.35); }
+.back:hover, .back:focus-visible { background: rgba(43,33,24,0.95); text-decoration: underline; }

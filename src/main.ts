@@ -359,6 +359,7 @@ function handleAction(e: Event) {
     case 'closeMenu': closeMenu(); break;
     case 'menuStart': menuView = 'levels'; renderMenu(); return;
     case 'howToPlay': openTutorial(); return;
+    case 'menuSprig': window.location.href = 'sprig.html'; return;
     case 'menuSound': toggleSound(); renderMenu(); return;
     case 'menuRewards': menuView = 'rewards'; renderMenu(); return;
     case 'menuCasebook': menuView = 'casebook'; renderMenu(); return;
@@ -1032,6 +1033,7 @@ function renderMenu() {
         <button data-act="closeMenu" ${canResume ? '' : 'disabled'}>Resume${canResume ? `<small>${esc(here.sub)}: ${esc(here.name)}, wave ${s.wave}</small>` : '<small>no game in progress</small>'}</button>
         <button data-act="menuCasebook">Rare creature casebook<small>${recordedCount()} of ${RARE_TYPES.length} recorded</small></button>
         <button data-act="menuRewards">Redeem rewards<small>${seals()} Wizard's Seal${seals() === 1 ? '' : 's'}</small></button>
+        <button data-act="menuSprig">Play Sprig<small>a little platformer: run home across the downs</small></button>
         <button data-act="howToPlay">How to play<small>a short guide on parchment</small></button>
         <button data-act="menuSound" aria-pressed="${sound.enabled}">Sound: ${sound.enabled ? 'on' : 'off'}<small>${sound.enabled ? 'wind, birds and a quiet tune · M to turn off' : 'press to hear the place and its tune'}</small></button>
         <button data-act="menuExit">Exit</button>
