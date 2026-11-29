@@ -1,6 +1,7 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
-import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId, type SpellId } from './rpg';
+import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId, type SpellId, type BossKind } from './rpg';
+export type { BossKind } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Solid extends Rect {
@@ -16,11 +17,14 @@ export interface Mover extends Rect {
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
-export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' }
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' }
 
-/** The Hunt-Master: the downs' boss, waiting in the arena before the castle gate. */
+/** A boss, waiting in its arena: the Hunt-Master on the downs, and one in each of the other wild places. */
 export type BossState = 'asleep' | 'stalk' | 'spear' | 'crouch' | 'leap' | 'horn' | 'winded' | 'fallen';
 export interface Boss {
+  kind: BossKind;
+  /** Where it waits, to set it back there if Sprig falls in the fight. */
+  homeX: number;
   x: number; y: number; w: number; h: number; vx: number; vy: number;
   hp: number; maxHp: number; dir: 1 | -1;
   state: BossState;
@@ -33,10 +37,35 @@ export interface Boss {
   /** For the leap: where from, where to. */
   fromX: number; toX: number;
   /** The arena between its bramble walls. */
-  arena: { x0: number; x1: number; floor: number };
+  arena: Arena;
   /** The walls closed behind Sprig. */
   closed: boolean;
 }
+/** The floor between a boss's bramble walls; wallH is how tall they grow (260 unless ledges would let Sprig climb out). */
+export interface Arena { x0: number; x1: number; floor: number; wallH?: number }
+/** What sets each boss apart: its body, its round of attacks, what it throws, and what it calls up.
+ *  'spear' is its volley (of whatever it throws), 'leap' a jump that lands with shockwaves, and 'horn' its call
+ *  (summoning creeps, or for the Old Pincushion a ring of quills). After the call every boss is winded. */
+export interface BossKindDef {
+  name: string; w: number; h: number; hp: number; speed: number;
+  round: BossState[]; shot: NonNullable<FoeShot['kind']>; shots: number;
+  summon: FoeKind | null; summons: number;
+  leaves: number; sap: number;
+  /** Shown when the walls close, and when it falls. */
+  wake: string; fall: string;
+}
+export const BOSSES: Record<BossKind, BossKindDef> = {
+  huntmaster: { name: 'The Hunt-Master', w: 44, h: 96, hp: 46, speed: 80, round: ['stalk', 'spear', 'stalk', 'leap', 'horn'], shot: 'spear', shots: 2, summon: 'hound', summons: 1, leaves: 10, sap: SAP.huntmaster,
+    wake: 'The Hunt-Master bars the gate!', fall: 'The Hunt-Master falls! The gate is open.' },
+  gnarl: { name: 'Old Gnarl', w: 64, h: 118, hp: 40, speed: 55, round: ['stalk', 'leap', 'stalk', 'spear', 'horn'], shot: 'acorn', shots: 3, summon: 'runner', summons: 1, leaves: 8, sap: 35,
+    wake: 'Old Gnarl wakes among the oaks!', fall: 'Old Gnarl falls, and the wood is quiet.' },
+  burrow: { name: 'The Burrow Mother', w: 84, h: 72, hp: 34, speed: 40, round: ['stalk', 'spear', 'stalk', 'horn'], shot: 'seed', shots: 3, summon: 'bud', summons: 2, leaves: 8, sap: 30,
+    wake: 'The Burrow Mother stirs in the dark!', fall: 'The Burrow Mother withers. The way to the barrows is clear.' },
+  wight: { name: 'The Barrow-Wight', w: 40, h: 104, hp: 42, speed: 88, round: ['stalk', 'spear', 'leap', 'stalk', 'horn'], shot: 'wisp', shots: 3, summon: 'levy', summons: 1, leaves: 10, sap: 40,
+    wake: 'The Barrow-Wight rises from its mound!', fall: 'The Barrow-Wight fades into the mist.' },
+  pincushion: { name: 'The Old Pincushion', w: 76, h: 98, hp: 38, speed: 70, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'quill', shots: 3, summon: null, summons: 0, leaves: 8, sap: 35,
+    wake: 'The Old Pincushion guards the rockfall!', fall: 'The Old Pincushion rolls away. The rockfall is yours.' },
+};
 /** A shockwave running along the ground from his landing: jump it. */
 export interface Wave { x: number; dir: 1 | -1; t: number; floor: number }
 export interface Foe {
@@ -376,12 +405,12 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
 /** How far the long middle pushed the last stretch, the arena and the gate along. */
 export const SHIFT = 7000;
 export const ARENA = { x0: 6300 + SHIFT, x1: 7120 + SHIFT, floor: 560 };
-export function newHuntMaster(): Boss {
-  const H = P.hunt;
-  return { x: ARENA.x0 + 600, y: ARENA.floor - 96, w: 44, h: 96, vx: 0, vy: 0, hp: H.hp, maxHp: H.hp, dir: -1, state: 'asleep', t: 0, step: 0, thrown: 0, onGround: true, hurtT: 0, fromX: 0, toX: 0, arena: { ...ARENA }, closed: false };
+export function newHuntMaster(): Boss { return newBoss('huntmaster', ARENA, ARENA.x0 + 600); }
+/** A boss asleep in its arena at x, facing the middle. */
+export function newBoss(kind: BossKind, arena: Arena, x: number): Boss {
+  const K = BOSSES[kind];
+  return { kind, homeX: x, x, y: arena.floor - K.h, w: K.w, h: K.h, vx: 0, vy: 0, hp: K.hp, maxHp: K.hp, dir: x > (arena.x0 + arena.x1) / 2 ? -1 : 1, state: 'asleep', t: 0, step: 0, thrown: 0, onGround: true, hurtT: 0, fromX: 0, toX: 0, arena: { ...arena }, closed: false };
 }
-/** His round of attacks, over and over: stalk, spears, stalk, leap, horn (then winded). */
-const ROUND: BossState[] = ['stalk', 'spear', 'stalk', 'leap', 'horn'];
 
 const FOE_SIZE: Record<FoeKind, [number, number]> = { levy: [26, 44], hound: [40, 30], runner: [20, 46], pincushion: [34, 48], bulb: [46, 60], lancer: [24, 46], bud: [18, 30] };
 export function makeFoe(id: number, kind: FoeKind, x: number, ground: number, minX: number, maxX: number): Foe {
@@ -614,10 +643,10 @@ export function step(w: World, input: Input, dt: number) {
   w.foes = w.foes.filter((f) => f.deadT < 0.9);
   if (w.boss) stepBoss(w, w.boss, dt);
   for (const wv of w.waves) { wv.t += dt; wv.x += wv.dir * P.hunt.waveV * dt; }
-  w.waves = w.waves.filter((wv) => wv.t < P.hunt.waveLife && wv.x > ARENA.x0 && wv.x < ARENA.x1);
+  w.waves = w.waves.filter((wv) => wv.t < P.hunt.waveLife && !!w.boss && wv.x > w.boss.arena.x0 && wv.x < w.boss.arena.x1);
   // lances and spears in flight
   for (const l of w.foeShots) {
-    l.t += dt; l.vy += (l.kind === 'spear' ? 900 : P.lancer.lanceG) * dt; l.x += l.vx * dt; l.y += l.vy * dt;
+    l.t += dt; l.vy += (l.kind && l.kind !== 'lance' ? 900 : P.lancer.lanceG) * dt; l.x += l.vx * dt; l.y += l.vy * dt;
     if (w.solids.some((s) => s.kind === 'ground' && overlap({ x: l.x - 3, y: l.y - 3, w: 6, h: 6 }, s))) { l.t = 99; w.events.push({ kind: 'thud', x: l.x, y: l.y }); }
   }
   w.foeShots = w.foeShots.filter((l) => l.t < 2.5);
@@ -725,11 +754,11 @@ function die(w: World) {
   w.deaths++;
   w.events.push({ kind: 'die', x: w.player.x, y: w.player.y });
   const face = w.player.face;
-  // a lost fight starts over: the walls open, the Hunt-Master is whole again, his dogs and spears are gone
+  // a lost fight starts over: the walls open, the boss is whole again, what it called up and threw is gone
   if (w.boss && w.boss.state !== 'asleep' && w.boss.state !== 'fallen') {
-    const a = w.boss.arena;
-    w.foes = w.foes.filter((f) => !(f.kind === 'hound' && f.x > a.x0 - 40 && f.x < a.x1 + 40));
-    w.boss = newHuntMaster(); w.foeShots = []; w.waves = [];
+    const b = w.boss, a = b.arena, K = BOSSES[b.kind];
+    w.foes = w.foes.filter((f) => !(f.kind === K.summon && !f.native && f.x > a.x0 - 40 && f.x < a.x1 + 40));
+    w.boss = newBoss(b.kind, a, b.homeX); w.foeShots = []; w.waves = [];
   }
   w.player = newPlayer(w.spawn, w.stats);
   w.player.face = face;
@@ -808,22 +837,24 @@ function stepFoe(w: World, f: Foe, dt: number) {
 /** The bramble walls of the arena, while the fight is on. */
 export function arenaWalls(b: Boss): Rect[] {
   if (!b.closed || b.state === 'fallen') return [];
-  return [{ x: b.arena.x0 - 24, y: b.arena.floor - 260, w: 24, h: 260 }, { x: b.arena.x1, y: b.arena.floor - 260, w: 24, h: 260 }];
+  const h = b.arena.wallH ?? 260;
+  return [{ x: b.arena.x0 - 24, y: b.arena.floor - h, w: 24, h }, { x: b.arena.x1, y: b.arena.floor - h, w: 24, h }];
 }
 
 function hitBoss(w: World, b: Boss, dmg: number) {
-  const H = P.hunt;
+  const H = P.hunt, K = BOSSES[b.kind];
   const weak = b.state === 'horn' || b.state === 'winded';
   b.hp -= dmg * (weak ? H.weakMul : 1); b.hurtT = H.hurtT;
   w.events.push({ kind: 'bossHit', x: b.x + b.w / 2, y: b.y });
   if (b.hp <= 0) {
     b.hp = 0; b.state = 'fallen'; b.t = 0; b.vx = 0;
-    // his dogs run off, and the Gilded Leaves he took spill out of his coat
-    for (const f of w.foes) if (f.deadT === 0 && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === 'hound') f.deadT = 0.0001;
-    w.foeShots = w.foeShots.filter((l) => l.kind !== 'spear'); w.waves = [];
-    for (let i = 0; i < H.leaves; i++) w.leaves.push({ x: b.x + b.w / 2 + (i - (H.leaves - 1) / 2) * 26, y: b.arena.floor - 60 - (i % 3) * 30, got: false, t: i });
-    const sap = Math.round(SAP.huntmaster * w.stats.sapMul);
-    w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y, sap });
+    // what it called up runs off, and the Gilded Leaves it hoarded spill out
+    for (const f of w.foes) if (f.deadT === 0 && !f.native && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === K.summon) f.deadT = 0.0001;
+    w.foeShots = w.foeShots.filter((l) => !l.kind || l.kind === 'lance'); w.waves = [];
+    const n = b.kind === 'huntmaster' ? H.leaves : K.leaves;
+    for (let i = 0; i < n; i++) w.leaves.push({ x: Math.max(b.arena.x0 + 20, Math.min(b.arena.x1 - 20, b.x + b.w / 2 + (i - (n - 1) / 2) * 26)), y: b.arena.floor - 60 - (i % 3) * 30, got: false, t: i });
+    const sap = Math.round(K.sap * w.stats.sapMul);
+    w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y, sap, id: b.kind });
     w.floats.push({ x: b.x + b.w / 2, y: b.y - 10, text: `+${sap} sap`, t: 0, gold: true });
   }
 }
@@ -831,16 +862,16 @@ function hitBoss(w: World, b: Boss, dmg: number) {
 function setBoss(b: Boss, s: BossState) { b.state = s; b.t = 0; b.thrown = 0; }
 
 function stepBoss(w: World, b: Boss, dt: number) {
-  const H = P.hunt, p = w.player;
+  const H = P.hunt, K = BOSSES[b.kind], p = w.player, ROUND = K.round;
   b.t += dt; b.hurtT = Math.max(0, b.hurtT - dt);
   if (b.state === 'fallen') { b.vx = 0; b.vy = Math.min(P.fallMax, b.vy + P.gravity * dt); moveBody(w, b, dt, false); return; }
   // waits until Sprig steps into the arena; then the walls close behind him
   if (b.state === 'asleep') {
-    if (p.x > b.arena.x0 + 20 && p.x < b.arena.x1) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y }); }
+    if (p.x > b.arena.x0 + 20 && p.x + p.w < b.arena.x1 - 20) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y, id: b.kind }); }
     return;
   }
   const angry = b.hp <= b.maxHp / 2;
-  const speed = H.speed * (angry ? H.angry.speed : 1);
+  const speed = K.speed * (angry ? H.angry.speed : 1);
   const dx = p.x + p.w / 2 - (b.x + b.w / 2);
   const next = () => {
     if (b.state === 'horn') { setBoss(b, 'winded'); return; }
@@ -855,11 +886,12 @@ function stepBoss(w: World, b: Boss, dt: number) {
       break;
     case 'spear': {
       b.vx = 0;
-      const n = angry ? H.angry.spears : H.spears;
+      const n = b.kind === 'huntmaster' ? (angry ? H.angry.spears : H.spears) : K.shots + (angry ? 1 : 0);
       if (b.thrown < n && b.t > 0.35 + b.thrown * H.spearGap) {
-        // a boar-spear thrown in a high arc to land where Sprig is
+        // thrown in a high arc to land where Sprig is (a boar-spear, an acorn, a seed, a wisp, a quill)
         const fly = Math.max(0.55, Math.min(1.1, Math.abs(dx) / H.spearV));
-        w.foeShots.push({ kind: 'spear', x: b.x + b.w / 2 + b.dir * 20, y: b.y + 16, vx: dx / fly, vy: (p.y + p.h / 2 - (b.y + 16)) / fly - 0.5 * 900 * fly, t: 0 });
+        const from = Math.min(16, b.h * 0.3), spread = b.kind === 'huntmaster' ? 0 : (b.thrown - (n - 1) / 2) * 40;
+        w.foeShots.push({ kind: K.shot, x: b.x + b.w / 2 + b.dir * 20, y: b.y + from, vx: (dx + spread) / fly, vy: (p.y + p.h / 2 - (b.y + from)) / fly - 0.5 * 900 * fly, t: 0 });
         b.thrown++;
         w.events.push({ kind: 'throw', x: b.x, y: b.y });
       }
@@ -884,14 +916,19 @@ function stepBoss(w: World, b: Boss, dt: number) {
     case 'horn':
       b.vx = 0;
       if (b.thrown === 0 && b.t > H.horn * 0.6) {
-        // the horn's call: war dogs leap in from the arena's ends
-        const n = angry ? H.angry.dogs : H.dogs;
-        for (let i = 0; i < n; i++) {
+        // the call: creeps leap in from the arena's ends (war dogs to the horn, runners to the oak, buds, the barrow dead)
+        const n = b.kind === 'huntmaster' ? (angry ? H.angry.dogs : H.dogs) : K.summons + (angry ? 1 : 0);
+        for (let i = 0; K.summon && i < n; i++) {
           const side = i % 2 === 0 ? (dx > 0 ? 1 : -1) : (dx > 0 ? -1 : 1);
           const x = side > 0 ? b.arena.x1 - 60 - i * 20 : b.arena.x0 + 20 + i * 20;
-          const dog = makeFoe(Math.max(0, ...w.foes.map((f) => f.id)) + 1, 'hound', x, b.arena.floor, b.arena.x0 + 10, b.arena.x1 - 10);
+          const dog = makeFoe(Math.max(0, ...w.foes.map((f) => f.id)) + 1, K.summon, x, b.arena.floor, b.arena.x0 + 10, b.arena.x1 - 10);
           dog.dir = side > 0 ? -1 : 1; dog.vy = -380; dog.onGround = false;
           w.foes.push(dog);
+        }
+        // the Old Pincushion calls nothing up: it bristles, and a ring of quills flies out both ways
+        if (!K.summon) for (let i = 0; i < 6 + (angry ? 2 : 0); i++) {
+          const a = -Math.PI / 2 + ((i + 0.5) / (6 + (angry ? 2 : 0)) - 0.5) * 2.6;
+          w.foeShots.push({ kind: K.shot, x: b.x + b.w / 2, y: b.y + 10, vx: Math.cos(a) * 420, vy: Math.sin(a) * 520, t: 0 });
         }
         b.thrown = 1;
         w.events.push({ kind: 'horn', x: b.x, y: b.y });

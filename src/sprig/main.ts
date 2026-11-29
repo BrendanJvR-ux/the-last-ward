@@ -3,7 +3,7 @@
 // X/J for the close weapon, C/K for the ranged one, V/L to cast a spell, Q or Tab for the journal. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
-import { step, type World, type Input, type Player, type NpcId } from './world';
+import { step, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
 import { enterArea } from './areas';
 import { talk, marks } from './talk';
 import { NPC_NAME } from './scenery';
@@ -129,11 +129,11 @@ function onEvents(w: World) {
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
       case 'thud': sfx.noise(0.05, 600, 0.05); break;
-      case 'arena': banner = { text: 'The Hunt-Master bars the gate!', t: 3 }; hornCall(); break;
+      case 'arena': banner = { text: BOSSES[(e.id as BossKind) ?? 'huntmaster'].wake, t: 3 }; hornCall(); break;
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': save.bossBeaten = true; writeSave(save); banner = { text: 'The Hunt-Master falls! The gate is open.', t: 4 }; sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
+      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); writeSave(save); banner = { text: BOSSES[k].fall, t: 4 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
@@ -275,7 +275,7 @@ function journalPanel() {
     <h1>Sprig's Journal</h1>
     <div class="split">
       <div><h2>Quests</h2><ul class="quests">${qs.map(quest).join('')}</ul>
-        <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length}</p></div>
+        <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of 5</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
     <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button></nav>

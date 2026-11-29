@@ -229,40 +229,11 @@ The downs are patrolled by Fen Levy and war dogs, and by the later creeps: **Res
 
 **The Hunt-Master** guards the castle gate. Step into his arena and bramble walls close behind you; the gate's portcullis stays down until he falls. He works through a round of attacks: stalking toward you, a volley of boar-spears in high arcs, a crouch and a leap that sends shockwaves along the ground (jump them), and his horn, which calls war dogs into the arena. While he winds the horn, and for a moment after, he is **winded** and takes double damage: that is the time to close in. Below half health he is quicker, throws more spears and calls more dogs. He only hurts to touch while he is coming at you. Lose and the fight starts over from the lantern just outside; win and he drops ten Gilded Leaves and a great deal of sap.
 
-**Why bring creeps down.** Every creep gives sap, and many leave something behind where they fall: Gilded Leaves (always from a Pincushion Warden or a Bulb Mother) or a drop of protea nectar that heals a heart. Spoils near Sprig drift in to him; the rest fade after a while. Bring creeps down in quick succession for a **hunt chain**: from three in a row the sap is doubled, from six tripled. The end of the run tallies the stage's creeps brought down; get every one for a **clean sweep**, and the wizard pays 15 more Gilded Leaves at the gate.
+**A boss in every wild place.** Each of the other wild places has a boss of its own, asleep in an arena of bramble. They fight the same way the Hunt-Master does: a round of attacks that ends in a call, then a moment **winded**, when they take double damage. Each drops Gilded Leaves and sap when it falls, and once beaten it stays down (the journal counts *Bosses felled, of 5*). Hollow Green, the village, has none.
 
-It has a light RPG layer, kept in this browser:
-
-- **Sap and levels.** Foes you bring down and leaves you pick up give sap. Each level offers three upgrades to choose one from (more hearts, reach, speed, jump, a mid-air glide, thick bark, quicker attacks, more shots).
-- **Growing up.** Little Sprig grows into Sprig at level 3; at level 6 he chooses a path for good, the **Scout** (quicker, glides, more shots, brings a Reed Blowpipe) or the **Bramble-Knight** (an extra heart, harder blows, barely knocked back, brings an Acorn Hammer); at level 10 he comes into **Bloom**. Each form has its own look.
-- **Gear from Mistress Heron's stall** in Hollow Green, bought with Gilded Leaves and kept for good, level after level. Four shelves:
-  - **Weapons**: a close weapon (Root Whip, Thorn Pike, Acorn Hammer, Cone-Mace Staff) and a ranged one (Seed Sling, Twig Slingshot, Reed Blowpipe, Leaf Boomerang, Bramble Longbow).
-  - **Armour**, worn on Sprig and drawn on him: Moss Cloak (+1 heart, longer grace after a hit; 20), Bark Mail (+1 heart, knocked back far less; 35, from level 3), Heartwood Plate (+2 hearts, barely knocked back, 5% slower; 60, from level 6).
-  - **Spells**, cast with **V** (or **✦ Spell** on a touch screen), each resting a while after: Sap Mend (heal a heart, every 18 s; 25, from level 2), Gale of Leaves (hurts and flings away every creep nearby, every 7 s; 40, from level 3), Thornbloom (a heavy blow to everything close, shields or no, every 11 s; 55, from level 5). The HUD shows the spell under the hearts, with a ring that fills as it readies.
-  - **Charms**: Sugarbird Feather, Acorn Cap, Protea Charm, Little Lantern.
-
-The rules live in `src/sprig/rpg.ts` (levels, upgrades, forms, gear and prices) and `src/sprig/world.ts` (movement, combat, spells and the stage).
-
-## Tuning
-
-Every number lives in [`src/balance.ts`](src/balance.ts): castle health and its volley, rewards, tower costs and damage, pulse durations and strengths, bind cost, the trace/pulse table, the reinforcement wave, and for each sheet its starting gold, towers and six hand-authored waves (`LEVEL_BALANCE`).
-
-`tests/balance.test.ts` (Gate Defence), `tests/courtyard.test.ts`, `tests/keep.test.ts`, `tests/fen.test.ts` and `tests/barrows.test.ts` play each level headlessly with a scripted player and check that a sensible strategy wins, that the same towers without pulses lose, and that pulses without building lose. The scripted player uses a fixed random seed, so the results repeat exactly. Rerun `npm test` after tuning.
-
-## Files
-
-| File | What it is |
-|---|---|
-| `src/balance.ts` | All tuning values, the twenty tower types, and each sheet's towers, purse and six waves. |
-| `src/map.ts` | Each sheet's geometry: roads, river, the inkwell, the leyline tree and its 13 foundations, snapping. `setMapLevel` swaps them. |
-| `src/game.ts` | Game state, the trace / pulse / bind / build rules, the pulse families every tower's pulse belongs to (block, road, pool, stun, slow, weaken, knockback, volley, rally) and the combat simulation (no DOM). |
-| `src/ink.ts` | The pen-and-ink look: hatching, wood grain and wash helpers, every tower, creature and building, the wizard, shared with the art studies. |
-| `src/paint.ts` | The static sheets, drawn once each: the fields (roads, river and spring, trees, mill, windmill, castle) the courtyard (flagstones, walls all round, fallen gatehouse, breach, east gate and guard tower, and the life of the yard) the keep in cut-away (floors, stairs, rooms, cellars and the study), the flooded fen (causeways on banks, islands, reeds, the sluice and the weir house) and the barrows (downs, mounds, standing stones, the kennel barrow and the Ward Ring). |
-| `src/sprites.ts` | Tower and enemy sprites (walk cycles, the kneeling giant, ink spatter on hits) and margin icons. |
-| `src/render.ts` | Live drawing: ink threads, gold leaf, hedges, flames, turning sails, butterflies, the wizard, effects, warnings, inspect highlight, the victory plate. |
-| `src/casebook.ts` | The rare creature casebook: first sighting, times seen, caught and slipped away (saved in localStorage). |
-| `src/rewards.ts` | Wizard's Seals: earning, the five rewards, what they change, and their little ink pictures (saved in localStorage). |
-| `src/main.ts` | The main menu and rewards screen, input (the trace gesture, pulses), the margin, HUD, ribbon bookmark, popovers and overlays. |
-| `src/style.css` | Layout and look, including the phone layout. |
-| `tests/` | Acceptance-rule tests, balance tests and the scripted player; `pulse.test.ts` covers free previews, one charge per shared pulse, result wording and attacks carrying on. |
-| `scripts/deploy.sh` | Builds and publishes the game to the `gh-pages` branch. |
+| Area | Boss | Throws | Its call | Leaves |
+| --- | --- | --- | --- | --- |
+| The Old Wood | **Old Gnarl**, the walking oak, among the tallest trees | acorns | runners | 8 |
+| The Old Tunnel | **The Burrow Mother**, a great old bulb, before the bramble wall (she never leaps under the low roof) | seeds | buds | 8 |
+| The Barrows | **The Barrow-Wight**, risen from the great mound, between Sprig and the last sail | cold wisps | levies | 10 |
+| The Mountain Road | **The Old Pincushion**, at the rockfall, guarding Mevrou Hadeda's last egg | quills | none: it bristles and fires a ring of quills, and it curls up and rolls when it leaps | 8 |

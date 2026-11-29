@@ -1,0 +1,290 @@
+// The bosses of the wild places, in pen and ink: Old Gnarl (the Old Wood), the Burrow Mother (the Old Tunnel),
+// the Barrow-Wight (the Barrows) and the Old Pincushion (the Mountain Road). The Hunt-Master is drawn in draw.ts.
+// Each is drawn with its feet at the bottom centre of its box, facing the way it faces, posed by its state.
+import { INK, INK2, PAPER, GOLD, rng, limbs, eye, hatch, whorl, groundWash, enemyInk, figureFill, type Seg } from '../ink';
+import { P as PHYS, type Boss, type FoeShot } from './world';
+
+type C = CanvasRenderingContext2D;
+const RED = '#a3201f', BARK = '#cbb99a';
+
+/** Fallen: it tips over and fades. Struck: it flickers. Then the body is drawn at its feet, facing its way. */
+function pose(ctx: C, b: Boss, s = 1) {
+  const x = b.x + b.w / 2, y = b.y + b.h;
+  if (b.state === 'fallen') { ctx.globalAlpha = Math.max(0.2, 1 - b.t / 3); ctx.translate(x, y); ctx.rotate(-b.dir * Math.min(1.3, b.t * 2)); ctx.translate(-x, -y); }
+  if (b.hurtT > 0) ctx.globalAlpha *= 0.6;
+  ctx.translate(x, y); ctx.scale(b.dir * s, s);
+}
+/** Winded: gold stars circling over its head. */
+function stars(ctx: C, b: Boss, t: number) {
+  if (b.state !== 'winded') return;
+  const x = b.x + b.w / 2;
+  ctx.fillStyle = GOLD; ctx.strokeStyle = INK; ctx.lineWidth = 0.6;
+  for (let i = 0; i < 3; i++) {
+    const a = t * 3 + i * 2.1, sx = x + Math.cos(a) * (b.w * 0.5 + 6), sy = b.y - 8 + Math.sin(a) * 6;
+    ctx.beginPath(); for (let j = 0; j < 10; j++) { const r = j % 2 ? 2 : 5, aa = (j / 10) * Math.PI * 2; ctx.lineTo(sx + Math.cos(aa) * r, sy + Math.sin(aa) * r); } ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+/** Rings rolling out from a call (the horn's, the oak's groan, the wight's wail). */
+function callRings(ctx: C, x: number, y: number, t: number, col = 'rgba(58,34,18,0.55)') {
+  ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 3; i++) { const r = 14 + ((t * 40 + i * 14) % 42); ctx.globalAlpha = Math.max(0, 1 - r / 56); ctx.beginPath(); ctx.arc(x, y, r, -1.1, 0.4); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+}
+function oakLeaf(ctx: C, x: number, y: number, a: number, L: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  const p = () => {
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    for (let i = 1; i <= 4; i++) { const u = i / 4; ctx.quadraticCurveTo(L * (u - 0.12), -6 - (i % 2) * 2, L * u, -2.4 * (1 - u * 0.6)); }
+    for (let i = 4; i >= 1; i--) { const u = i / 4; ctx.quadraticCurveTo(L * (u - 0.12), 6 + (i % 2) * 2, L * (u - 0.25), 2.4 * (1 - u * 0.6)); }
+    ctx.closePath();
+  };
+  ctx.fillStyle = '#9aa06a'; p(); ctx.fill(); hatch(ctx, p, [0, -8, L, 16], 0.8, 1.6, 0.3, INK2);
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.7; p(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L * 0.85, 0); ctx.stroke();
+  ctx.restore();
+}
+function acorn(ctx: C, x: number, y: number, a: number, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(s, s);
+  ctx.fillStyle = '#b08850'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(0, 2, 5, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#6e5640'; ctx.beginPath(); ctx.ellipse(0, -3, 6, 3.6, 0, Math.PI, 0); ctx.lineTo(6, -2); ctx.lineTo(-6, -2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 0.5; ctx.beginPath(); for (let i = -4; i <= 4; i += 2) { ctx.moveTo(i, -6); ctx.lineTo(i + 1.2, -2.4); } ctx.stroke();
+  ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0, -6.4); ctx.lineTo(1, -9); ctx.stroke();
+  ctx.restore();
+}
+
+// ── Old Gnarl, the walking oak ─────────────────────────────────────────────
+
+function drawGnarl(ctx: C, b: Boss, t: number) {
+  const R = rng(83), st = b.state, k = b.t;
+  ctx.save(); pose(ctx, b);
+  groundWash(ctx, 0, 2, 52, 8, b.onGround ? 0.5 : 0.15);
+  const crouch = st === 'leap' && b.onGround ? Math.min(1, k / PHYS.hunt.crouch) * 16 : st === 'winded' ? 10 : 0;
+  const walk = st === 'stalk' ? Math.sin(t * 6) * 9 : 0;
+  ctx.translate(0, crouch);
+  // root legs: three each side, splayed
+  const segs: Seg[] = [];
+  for (const [fx, sw] of [[-14, walk], [14, -walk]] as [number, number][]) {
+    segs.push({ x1: fx * 0.6, y1: -40, x2: fx + sw * 0.5, y2: -18 - crouch * 0.4, w: 10 }, { x1: fx + sw * 0.5, y1: -18 - crouch * 0.4, x2: fx * 1.5 + sw, y2: -crouch, w: 7 });
+    segs.push({ x1: fx + sw * 0.5, y1: -18 - crouch * 0.4, x2: fx * 0.7 + sw - 8, y2: -crouch, w: 4 });
+  }
+  limbs(ctx, segs, R, true);
+  // the trunk: broad, ridged bark, a hollow for a mouth
+  const trunk = () => { ctx.beginPath(); ctx.moveTo(-24, -36); ctx.bezierCurveTo(-30, -70, -26, -100, -20, -122); ctx.lineTo(20, -124); ctx.bezierCurveTo(26, -100, 30, -70, 24, -36); ctx.quadraticCurveTo(0, -28, -24, -36); ctx.closePath(); };
+  ctx.fillStyle = '#8d7458'; trunk(); ctx.fill();
+  ctx.save(); trunk(); ctx.clip();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.7; ctx.beginPath();
+  for (let i = 0; i < 12; i++) { const x0 = -26 + i * 4.6 + (R() - 0.5) * 2; ctx.moveTo(x0, -30); ctx.bezierCurveTo(x0 + (R() - 0.5) * 6, -60, x0 + (R() - 0.5) * 6, -90, x0 + (R() - 0.5) * 3, -126); }
+  ctx.stroke();
+  hatch(ctx, trunk, [0, -126, 30, 96], 1.2, 2.2, 0.45, INK, R);
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.8; trunk(); ctx.stroke();
+  whorl(ctx, -12, -56, 5, R, 0.5);
+  // face: two knot-hole eyes that glow, a hollow mouth that opens to groan
+  const shut = st === 'winded';
+  for (const ex of [-6, 12]) {
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(ex, -96, 6, shut ? 1.6 : 5, 0, 0, Math.PI * 2); ctx.fill();
+    if (!shut) { ctx.fillStyle = '#e0b040'; ctx.beginPath(); ctx.arc(ex + 1.4, -96, 1.8, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-14, -106); ctx.lineTo(-2, -102); ctx.moveTo(18, -106); ctx.lineTo(8, -102); ctx.stroke();
+  const gape = st === 'horn' ? 8 + Math.sin(t * 20) * 1.5 : st === 'spear' ? 5 : 2.5;
+  ctx.fillStyle = '#2a170c'; ctx.beginPath(); ctx.ellipse(4, -78, 8, gape, 0, 0, Math.PI * 2); ctx.fill();
+  // branch arms: swinging as it walks, flung up to throw, raised high to groan
+  const throwing = st === 'spear' ? (k % PHYS.hunt.spearGap) / PHYS.hunt.spearGap : 0;
+  const arm = (side: 1 | -1, up: number): Seg[] => {
+    const sx = side * 20, sy = -104;
+    const ex = side * (32 - up * 6), ey = -90 - up * 34, hx = side * (40 - up * 10) + (side > 0 && throwing > 0.5 ? 16 : 0), hy = -76 - up * 62;
+    return [{ x1: sx, y1: sy, x2: ex, y2: ey, w: 7 }, { x1: ex, y1: ey, x2: hx, y2: hy, w: 4.5 }, { x1: hx, y1: hy, x2: hx + side * 8, y2: hy - 8, w: 2 }, { x1: hx, y1: hy, x2: hx + side * 2, y2: hy + 10, w: 2 }];
+  };
+  const upR = st === 'horn' ? 1 : st === 'spear' ? (throwing < 0.5 ? 1 : 0.3) : st === 'leap' && !b.onGround ? 0.9 : Math.sin(t * 6) * 0.15 + 0.1;
+  const upL = st === 'horn' ? 1 : st === 'leap' && !b.onGround ? 0.9 : st === 'winded' ? -0.3 : -Math.sin(t * 6) * 0.15 + 0.1;
+  limbs(ctx, [...arm(-1, upL), ...arm(1, upR)], R, true);
+  if (st === 'spear' && throwing < 0.5) acorn(ctx, 40 - 10, -76 - 62, 0.3, 1.2);
+  // the crown: a ragged canopy of oak leaves with acorns, shaking when it groans
+  const shake = st === 'horn' ? Math.sin(t * 30) * 2 : 0;
+  ctx.save(); ctx.translate(shake, 0);
+  ctx.fillStyle = 'rgba(70,80,40,0.28)'; ctx.beginPath(); ctx.ellipse(0, -140, 44, 24, 0, 0, Math.PI * 2); ctx.fill();
+  limbs(ctx, [{ x1: -6, y1: -122, x2: -26, y2: -146, w: 4 }, { x1: 6, y1: -122, x2: 24, y2: -150, w: 4 }, { x1: 0, y1: -124, x2: 2, y2: -160, w: 3.4 }], R, false);
+  for (let i = 0; i < 22; i++) { const a = Math.PI + (i / 21) * Math.PI, r = 30 + R() * 18; oakLeaf(ctx, Math.cos(a) * r * 1.2, -136 + Math.sin(a) * r * 0.7, a + (R() - 0.5) * 0.8, 15 + R() * 6); }
+  for (const [ax, ay] of [[-22, -128], [18, -132], [30, -122]]) acorn(ctx, ax, ay, 0.2, 0.9);
+  ctx.restore();
+  if (st === 'horn') callRings(ctx, 16, -80, t);
+  ctx.restore();
+  stars(ctx, b, t);
+}
+
+// ── The Burrow Mother, a great old bulb ───────────────────────────────────
+
+function drawBurrow(ctx: C, b: Boss, t: number) {
+  const R = rng(97), st = b.state, k = b.t;
+  ctx.save(); pose(ctx, b);
+  groundWash(ctx, 0, 2, 58, 9, 0.55);
+  // roots trailing into the floor, and the creep of her inching along
+  const inch = st === 'stalk' ? Math.sin(t * 5) : 0;
+  ctx.strokeStyle = INK; ctx.lineCap = 'round';
+  for (let i = 0; i < 9; i++) { const x0 = -34 + i * 8.5; ctx.lineWidth = 1 + R() * 1.4; ctx.beginPath(); ctx.moveTo(x0, -8); ctx.bezierCurveTo(x0 + (R() - 0.5) * 20, 0, x0 + (R() - 0.5) * 30 + inch * 3, 4, x0 + (R() - 0.5) * 40, 2); ctx.stroke(); }
+  // swelling to call buds, squashed when winded
+  const swell = st === 'horn' ? 1 + Math.sin(Math.min(1, k / 1.2) * Math.PI) * 0.1 : st === 'winded' ? 0.9 : 1 + inch * 0.03;
+  ctx.save(); ctx.scale(1 / Math.sqrt(swell), swell);
+  // the bulb: broad and papery, its skins drawn as long curved ridges, tapering to a neck
+  const body = () => { ctx.beginPath(); ctx.moveTo(-6, -64); ctx.bezierCurveTo(-30, -58, -46, -36, -42, -14); ctx.quadraticCurveTo(-36, -2, 0, -2); ctx.quadraticCurveTo(36, -2, 42, -14); ctx.bezierCurveTo(46, -36, 30, -58, 6, -64); ctx.closePath(); };
+  ctx.fillStyle = '#a08a6e'; body(); ctx.fill();
+  ctx.save(); body(); ctx.clip();
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.beginPath();
+  for (let i = -5; i <= 5; i++) { const x0 = i * 8; ctx.moveTo(i * 1.2, -66); ctx.bezierCurveTo(x0 * 1.3, -50, x0 * 1.25, -20, x0 * 0.9, 0); }
+  ctx.stroke();
+  hatch(ctx, body, [0, -66, 46, 66], 1.1, 2.2, 0.45, INK, R);
+  ctx.fillStyle = 'rgba(232,220,194,0.45)'; ctx.beginPath(); ctx.ellipse(-18, -36, 8, 16, -0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.8; body(); ctx.stroke();
+  // her crown: a ring of pale sprouts from the neck, and a red bloom at the top
+  for (let i = 0; i < 7; i++) {
+    const a = -Math.PI / 2 + (i - 3) * 0.32, L = 18 + (3 - Math.abs(i - 3)) * 5;
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 3, -62); ctx.quadraticCurveTo(Math.cos(a) * L * 0.6, -62 + Math.sin(a) * L * 0.4, Math.cos(a) * L, -62 + Math.sin(a) * L); ctx.stroke();
+    ctx.strokeStyle = '#c9c39a'; ctx.lineWidth = 1.1; ctx.stroke();
+  }
+  ctx.fillStyle = RED; ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + t; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 4, -92 + Math.sin(a) * 2.4, 4, 2.4, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+  // eyes, heavy-lidded, and a mouth that opens to spit seeds
+  const shut = st === 'winded';
+  eye(ctx, 2, -40 * swell, 6.4, 0.4, shut); eye(ctx, 22, -38 * swell, 7, 0.4, shut);
+  const gape = st === 'spear' ? 4 + ((k % PHYS.hunt.spearGap) / PHYS.hunt.spearGap) * 6 : 1.6;
+  ctx.fillStyle = '#2a170c'; ctx.beginPath(); ctx.ellipse(16, -20 * swell, 10, gape, 0.1, 0, Math.PI * 2); ctx.fill();
+  // buds swelling in the floor around her as she calls
+  if (st === 'horn') {
+    const g = Math.min(1, k / 1.2);
+    for (const bx of [-40, 46]) { ctx.fillStyle = '#9a8064'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(bx, -6 * g, 7 * g, 9 * g, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    callRings(ctx, 22, -50, t);
+  }
+  ctx.restore();
+  stars(ctx, b, t);
+}
+
+// ── The Barrow-Wight ──────────────────────────────────────────────────────
+
+function drawWight(ctx: C, b: Boss, t: number) {
+  const R = rng(113), st = b.state, k = b.t;
+  ctx.save(); pose(ctx, b);
+  const float = b.onGround ? 6 + Math.sin(t * 2.4) * 3 : 0;
+  // a cold glow about it, so it shows against the night
+  const glow = ctx.createRadialGradient(0, -56, 6, 0, -56, 90);
+  glow.addColorStop(0, 'rgba(214,226,206,0.42)'); glow.addColorStop(1, 'rgba(214,226,206,0)');
+  ctx.fillStyle = glow; ctx.fillRect(-90, -150, 180, 160);
+  groundWash(ctx, 0, 2, 30, 5, 0.3);
+  const crouch = st === 'leap' && b.onGround ? Math.min(1, k / PHYS.hunt.crouch) * 12 : st === 'winded' ? 10 : 0;
+  ctx.translate(0, -float + crouch);
+  // the robe, long and ragged, fading into mist at the hem
+  const hem = (i: number) => -2 + Math.sin(t * 3 + i * 1.7) * 4 + (i % 2) * 6;
+  const robe = () => {
+    ctx.beginPath(); ctx.moveTo(-12, -92);
+    ctx.bezierCurveTo(-22, -60, -26, -30, -28, hem(0));
+    for (let i = 1; i <= 7; i++) ctx.lineTo(-28 + i * 8, hem(i));
+    ctx.bezierCurveTo(26, -30, 22, -60, 12, -92); ctx.closePath();
+  };
+  const fade = ctx.createLinearGradient(0, -92, 0, 4);
+  fade.addColorStop(0, '#cfc9b6'); fade.addColorStop(0.7, 'rgba(207,201,182,0.85)'); fade.addColorStop(1, 'rgba(207,201,182,0.15)');
+  ctx.fillStyle = fade; robe(); ctx.fill();
+  hatch(ctx, robe, [-30, -94, 60, 98], 1.45, 2.6, 0.4, INK2, R);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.2; robe(); ctx.stroke();
+  // the bronze girdle of a barrow-king
+  ctx.strokeStyle = '#8a6a2a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-19, -54); ctx.quadraticCurveTo(0, -50, 19, -54); ctx.stroke();
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(0, -52, 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
+  // bony arms: reaching, flung to cast its wisps, raised to wail
+  const casting = st === 'spear' ? (k % PHYS.hunt.spearGap) / PHYS.hunt.spearGap : 0;
+  const up = st === 'horn' || (st === 'leap' && !b.onGround);
+  const handF = st === 'spear' ? [22 + (casting > 0.5 ? 12 : 0), -100 + (casting > 0.5 ? 26 : 0)] : up ? [16, -124] : [30, -70 + Math.sin(t * 3) * 3];
+  const handB = up ? [-18, -122] : st === 'winded' ? [-18, -40] : [-22, -66];
+  const bone = (sx: number, sy: number, hx: number, hy: number) => {
+    const mx = (sx + hx) / 2 + (hx > 0 ? 6 : -6), my = (sy + hy) / 2 + 6;
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(mx, my); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.strokeStyle = '#e8e2d0'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath();
+    for (let f = -1; f <= 1; f++) { ctx.moveTo(hx, hy); ctx.lineTo(hx + (hx > 0 ? 6 : -6), hy + f * 4 - 3); }
+    ctx.stroke();
+  };
+  bone(-10, -84, handB[0], handB[1]); bone(10, -84, handF[0], handF[1]);
+  if (st === 'spear' && casting < 0.5) wisp(ctx, handF[0] + 4, handF[1] - 4, 0, 0, t, 0.8);
+  // the hood, dark within, and two cold lights for eyes under a bronze circlet
+  const hood = () => { ctx.beginPath(); ctx.moveTo(-14, -88); ctx.bezierCurveTo(-20, -118, -4, -132, 8, -124); ctx.bezierCurveTo(20, -112, 18, -96, 14, -88); ctx.closePath(); };
+  ctx.fillStyle = '#b8b29e'; hood(); ctx.fill(); hatch(ctx, hood, [-20, -132, 40, 46], 0.7, 1.8, 0.4, INK, R);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.2; hood(); ctx.stroke();
+  ctx.fillStyle = '#1e140c'; ctx.beginPath(); ctx.ellipse(4, -104, 8, 11, 0, 0, Math.PI * 2); ctx.fill();
+  const lit = st === 'winded' ? 0.3 : 1;
+  ctx.fillStyle = `rgba(200,232,214,${lit})`;
+  for (const ex of [1, 9]) { ctx.beginPath(); ctx.ellipse(ex, -106, 2, st === 'winded' ? 0.7 : 1.8, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = GOLD; ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(-12, -116); for (let i = 0; i <= 4; i++) { ctx.lineTo(-12 + i * 6, -116 - (i % 2 ? 0 : 7)); ctx.lineTo(-9 + i * 6, -116); } ctx.lineTo(14, -112); ctx.lineTo(-12, -112); ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (st === 'horn') callRings(ctx, 18, -108, t, 'rgba(200,232,214,0.7)');
+  ctx.restore();
+  stars(ctx, b, t);
+}
+/** A cold wisp: a pale light trailing mist. */
+function wisp(ctx: C, x: number, y: number, vx: number, vy: number, t: number, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  const L = Math.hypot(vx, vy) || 1, ux = -vx / L, uy = -vy / L;
+  const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 16); g.addColorStop(0, 'rgba(236,246,232,0.95)'); g.addColorStop(0.4, 'rgba(200,232,214,0.6)'); g.addColorStop(1, 'rgba(200,232,214,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+  if (L > 1) { ctx.strokeStyle = 'rgba(200,232,214,0.5)'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(ux * 14 + Math.sin(t * 20) * 4, uy * 14, ux * 26, uy * 26); ctx.stroke(); }
+  ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
+// ── The Old Pincushion ────────────────────────────────────────────────────
+
+function drawOldPincushion(ctx: C, b: Boss, t: number) {
+  const R = rng(127), st = b.state, k = b.t;
+  ctx.save(); pose(ctx, b);
+  groundWash(ctx, 0, 2, 50, 8, b.onGround ? 0.5 : 0.15);
+  // in the leap it curls and rolls
+  const rolling = st === 'leap' && !b.onGround;
+  const crouch = st === 'leap' && b.onGround ? Math.min(1, k / PHYS.hunt.crouch) * 10 : st === 'winded' ? 6 : 0;
+  ctx.translate(0, crouch);
+  if (rolling) { ctx.translate(0, -50); ctx.rotate(k * 14); ctx.translate(0, 50); }
+  // bristling for its quill-ring: every quill stands out
+  const bristle = st === 'horn' ? Math.min(1, k / (PHYS.hunt.horn * 0.6)) : 0;
+  if (bristle > 0) {
+    ctx.strokeStyle = INK; ctx.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const a = -Math.PI + (i / 25) * Math.PI, L = 22 + bristle * 26 + R() * 6;
+      ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 30, -70 + Math.sin(a) * 26); ctx.lineTo(Math.cos(a) * (30 + L), -70 + Math.sin(a) * (26 + L)); ctx.stroke();
+      ctx.strokeStyle = BARK; ctx.lineWidth = 0.7; ctx.stroke(); ctx.strokeStyle = INK;
+    }
+  }
+  figureFill('#7d6650');
+  ctx.save(); ctx.scale(2.3, 2.3);
+  enemyInk(ctx, 'pincushion', 0, 0, 1, rolling ? 0 : t * 1.5, st === 'winded', false);
+  ctx.restore();
+  figureFill(null);
+  ctx.restore();
+  stars(ctx, b, t);
+}
+
+/** Draw any boss but the Hunt-Master (draw.ts draws him). */
+export function drawBoss(ctx: C, b: Boss, t: number) {
+  if (b.kind === 'gnarl') drawGnarl(ctx, b, t);
+  else if (b.kind === 'burrow') drawBurrow(ctx, b, t);
+  else if (b.kind === 'wight') drawWight(ctx, b, t);
+  else if (b.kind === 'pincushion') drawOldPincushion(ctx, b, t);
+}
+
+/** What the bosses throw, in flight. */
+export function bossShot(ctx: C, l: FoeShot, t: number) {
+  const a = Math.atan2(l.vy, l.vx);
+  if (l.kind === 'acorn') acorn(ctx, l.x, l.y, l.t * 9, 1.3);
+  else if (l.kind === 'wisp') wisp(ctx, l.x, l.y, l.vx, l.vy, t);
+  else if (l.kind === 'seed') {
+    ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(a);
+    ctx.fillStyle = '#5e4a38'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.quadraticCurveTo(0, -7, -8, 0); ctx.quadraticCurveTo(0, 7, 9, 0); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = PAPER; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(5, 0); ctx.stroke();
+    ctx.strokeStyle = INK2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-22, Math.sin(l.t * 30) * 2); ctx.stroke();
+    ctx.restore();
+  } else if (l.kind === 'quill') {
+    ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(a);
+    ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(10, 0); ctx.stroke();
+    ctx.strokeStyle = BARK; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(-12, 0); ctx.moveTo(-22, 0); ctx.lineTo(-26, -2); ctx.moveTo(-22, 0); ctx.lineTo(-26, 2); ctx.stroke();
+    ctx.restore();
+  }
+}

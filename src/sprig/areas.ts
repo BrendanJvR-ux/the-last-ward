@@ -1,8 +1,10 @@
 // The world of Sprig, side-on: areas joined at their edges, doors and shafts.
 // Hollow Green is the village in the middle. West lies the Old Wood, east the Downs (the long road to the
 // Hunt-Master and Goosebridge), and under the green the Old Tunnel runs to the Barrows, past a bramble wall.
+// Each wild place has a boss waiting in an arena of bramble: the Hunt-Master on the downs, Old Gnarl in the wood,
+// the Burrow Mother in the tunnel, the Barrow-Wight on the barrows and the Old Pincushion at the rockfall.
 // Past the Old Wood, the Mountain Road climbs the fynbos slopes under Table Mountain, where the hadedas feed.
-import { newWorld, blankWorld, makeFoe, newPlayer, type World, type Solid, type FoeKind, type Foe } from './world';
+import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, type World, type Solid, type FoeKind, type Foe } from './world';
 import type { Stats, Save, AreaId } from './rpg';
 
 const ground = (x0: number, x1: number, top: number): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 920 - top });
@@ -68,8 +70,10 @@ function build(area: AreaId, stats: Stats): World {
       w.items.push({ id: 'chest_tunnel', kind: 'chest', x: 1500, y: G - 40, w: 48, h: 40, got: false, holds: 'sail_tunnel' });
       w.foes.push(
         foe('levy', 600, 400, 960, G), foe('levy', 760, 400, 960, G), foe('runner', 1400, 1200, 1640, G),
-        foe('levy', 2000, 1920, 2400, G), foe('hound', 2200, 1920, 2560, G), foe('lancer', 2450, 2300, 2580, G),
+        foe('lancer', 900, 820, 960, G), foe('hound', 1300, 1200, 1640, G),
       );
+      // the Burrow Mother, a great old bulb rooted in the dark before the bramble wall
+      w.boss = newBoss('burrow', { x0: 1960, x1: 2580, floor: G, wallH: G - 330 }, 2380);
       const sleeper = foe('levy', 1580, 1560, 1620, G); sleeper.asleep = true; sleeper.hurtT = 1e9; w.foes.push(sleeper);
       w.foesTotal = w.foes.length;
       w.leaves.push(...[[700, 560], [1045, 500], [1140, 460], [1780, 580], [2300, 560]].map(([x, y]) => ({ x, y, got: false, t: x })));
@@ -92,11 +96,13 @@ function build(area: AreaId, stats: Stats): World {
       w.exits.push({ x: 2790, y: 300, w: 40, h: 330, to: 'green', entry: 'west', label: 'Hollow Green' }, { x: -200, y: 300, w: 30, h: 330, to: 'mountain', entry: 'east', label: 'the Mountain Road' });
       w.items.push({ id: 'sail_wood', kind: 'sail', x: 1965, y: 110, w: 50, h: 50, got: false });
       w.foes.push(
-        foe('runner', 2300, 2000, 2700, G), foe('hound', 1800, 900, 2600, G), foe('hound', 1500, 900, 2600, G),
+        foe('runner', 2450, 2280, 2700, G), foe('hound', 1300, 880, 1420, G), foe('hound', 1100, 880, 1420, G),
         foe('lancer', 1000, 880, 1180, G), foe('levy', 300, 40, 680, G), foe('pincushion', 560, 300, 690, G),
       );
       w.foesTotal = w.foes.length;
       w.leaves.push(...[[1290, 400], [1490, 290], [1720, 200], [2220, 220], [250, 260], [480, 390], [780, 520]].map(([x, y]) => ({ x, y, got: false, t: x })));
+      // Old Gnarl, the walking oak, among the tallest trees (the walls grow high: the crowns are no way out)
+      w.boss = newBoss('gnarl', { x0: 1460, x1: 2260, floor: G, wallH: 900 }, 1700);
       w.decor.push(...[100, 520, 1300, 1700, 2000, 2400].map((x, i) => ({ kind: 'tree' as const, x, y: G, h: 1.4 + (i % 3) * 0.3 })), { kind: 'sign', x: 200, y: G, text: ['← the Mountain Road'] });
       w.checkpoints.push({ x: 2400, y: G, lit: false });
       return w;
@@ -113,8 +119,10 @@ function build(area: AreaId, stats: Stats): World {
       w.exits.push({ x: 3390, y: 300, w: 40, h: 330, to: 'wood', entry: 'west', label: 'the Old Wood' });
       w.foes.push(
         foe('runner', 2900, 2560, 3250, G), foe('hound', 2100, 1440, 2280, G), foe('hound', 1700, 1440, 2280, G),
-        foe('lancer', 1050, 840, 1240, 560), foe('pincushion', 560, 120, 800, G), foe('levy', 260, 40, 800, G),
+        foe('lancer', 1050, 840, 1240, 560), foe('pincushion', 1560, 1440, 1800, G), foe('levy', 2450, 2320, 2500, 540),
       );
+      // the Old Pincushion guards the rockfall, and the egg that rolled there
+      w.boss = newBoss('pincushion', { x0: 40, x1: 790, floor: G, wallH: 620 }, 260);
       w.foesTotal = w.foes.length;
       w.leaves.push(...[[3000, 560], [2770, 460], [2400, 490], [1680, 460], [1890, 360], [2090, 260], [2150, 260], [1340, 480], [1100, 520], [490, 440], [200, 560]].map(([x, y]) => ({ x, y, got: false, t: x })));
       w.decor.push(
@@ -131,7 +139,7 @@ function build(area: AreaId, stats: Stats): World {
         { id: 'egg_shelf', kind: 'egg', x: 880, y: 560 - 30, w: 24, h: 30, got: false },
         { id: 'egg_rockfall', kind: 'egg', x: 40, y: G - 30, w: 24, h: 30, got: false },
       );
-      w.checkpoints.push({ x: 1900, y: G, lit: false });
+      w.checkpoints.push({ x: 1900, y: G, lit: false }, { x: 960, y: 560, lit: false });
       return w;
     }
 
@@ -143,8 +151,10 @@ function build(area: AreaId, stats: Stats): World {
       w.items.push({ id: 'chest_barrows', kind: 'chest', x: 2380, y: G - 40, w: 48, h: 40, got: false, holds: 'sail_barrows' });
       w.foes.push(
         foe('lancer', 700, 500, 880, G), foe('pincushion', 1200, 920, 1480, 560), foe('runner', 1350, 920, 1480, 560),
-        foe('bulb', 2100, 1950, 2300, G), foe('levy', 1700, 1520, 1900, G), foe('hound', 1900, 1520, 2350, G),
+        foe('bulb', 1800, 1680, 1920, G), foe('levy', 1600, 1520, 1900, G), foe('hound', 1750, 1520, 1930, G),
       );
+      // the Barrow-Wight, risen from the great mound, between Sprig and the last sail
+      w.boss = newBoss('wight', { x0: 1990, x1: 2580, floor: G }, 2300);
       w.foesTotal = w.foes.length;
       w.leaves.push(...[[1170, 400], [1770, 430], [600, 560], [2000, 560]].map(([x, y]) => ({ x, y, got: false, t: x })));
       w.decor.push({ kind: 'mound', x: 480, y: G, w: 300 }, { kind: 'mound', x: 1900, y: G, w: 380 }, { kind: 'mound', x: 2450, y: G, w: 260 });
@@ -165,6 +175,7 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   for (const it of w.items) if (save.sails.includes(it.id) || save.eggs.includes(it.id) || save.chests.includes(it.id)) it.got = true;
   for (const g of w.gates) if (save.gates.includes(g.id)) g.broken = true;
   if (area === 'downs' && save.bossBeaten) w.boss = null;
+  if (w.boss && save.bosses.includes(w.boss.kind)) w.boss = null;
   w.wantCollars = save.quests.collars === 'active';
   return w;
 }

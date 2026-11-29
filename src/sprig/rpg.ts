@@ -38,6 +38,8 @@ export interface Save {
   chests: string[];
   gates: string[];
   bossBeaten: boolean;
+  /** The other bosses brought down, one to each area (the Hunt-Master is bossBeaten). */
+  bosses: BossKind[];
   /** People already met, so they greet him differently the second time. */
   met: string[];
 }
@@ -55,6 +57,8 @@ export const QUESTS: Record<QuestId, { name: string; giver: string; where?: stri
   eggs: { name: 'Mevrou Hadeda\u2019s Eggs', giver: 'a hadeda', where: 'the Mountain Road', reward: { leaves: 35, sap: 55 }, goal: (s) => s.eggs.length >= EGGS ? 'All three eggs found: take them to Mevrou Hadeda' : `${s.eggs.length} of ${EGGS} eggs found` },
   hunt: { name: 'The Hunt on the Downs', giver: 'the old wizard', reward: { leaves: 40, sap: 50 }, goal: (s) => s.bossBeaten ? 'The Hunt-Master has fallen: tell the wizard' : 'Bring down the Hunt-Master at the castle gate' },
 };
+/** The bosses: the Hunt-Master on the downs, and one more guarding each of the other wild places. */
+export type BossKind = 'huntmaster' | 'gnarl' | 'burrow' | 'wight' | 'pincushion';
 export const SAILS = 4, COLLARS = 5, EGGS = 3;
 
 /** Hand in a quest: it is done, and its leaves and sap are paid. Returns how many levels the sap brought. */
@@ -73,7 +77,7 @@ export function newSave(): Save {
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
     area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none', eggs: 'none' },
-    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, met: [],
+    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [],
   };
 }
 

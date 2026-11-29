@@ -2,7 +2,8 @@
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
 import { capeSkyBirds } from './cape';
-import { arenaWalls, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast } from './world';
+import { drawBoss, bossShot } from './bosses';
+import { arenaWalls, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -254,9 +255,9 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
-  if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); drawHuntMaster(ctx, w.boss, t); }
+  if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); if (w.boss.kind === 'huntmaster') drawHuntMaster(ctx, w.boss, t); else drawBoss(ctx, w.boss, t); }
   for (const wv of w.waves) shockwave(ctx, wv);
-  for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : lanceInFlight(ctx, l.x, l.y, l.vx, l.vy);
+  for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : !l.kind || l.kind === 'lance' ? lanceInFlight(ctx, l.x, l.y, l.vx, l.vy) : bossShot(ctx, l, t);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   for (const d of w.drops) dropInk(ctx, d, t);
   for (const c of w.casts) castInk(ctx, c);
@@ -933,13 +934,14 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
   say(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);
   const b = w.boss;
   if (b && b.closed && (b.state !== 'fallen' || b.t < 2)) {
-    // the Hunt-Master's health, at the foot of the screen
+    // the boss's health, at the foot of the screen
     const bw = 560, bx = VIEW.w / 2 - bw / 2, by = VIEW.h - 56;
     ctx.fillStyle = 'rgba(228,211,182,0.85)'; ctx.fillRect(bx - 14, by - 34, bw + 28, 58);
     ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.strokeRect(bx - 14, by - 34, bw + 28, 58);
     ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.font = 'italic 600 20px Palatino, Georgia, serif';
     const weak = b.state === 'horn' || b.state === 'winded';
-    ctx.fillText(weak ? 'The Hunt-Master · winded: strike now!' : 'The Hunt-Master', VIEW.w / 2, by - 12);
+    const name = BOSSES[b.kind].name;
+    ctx.fillText(weak ? `${name} · winded: strike now!` : name, VIEW.w / 2, by - 12);
     ctx.strokeRect(bx, by, bw, 12);
     ctx.fillStyle = weak ? '#c39634' : '#a3201f'; ctx.fillRect(bx + 2, by + 2, (bw - 4) * (b.hp / b.maxHp), 8);
   }
