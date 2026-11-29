@@ -1,5 +1,5 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
-import { INK, INK2, PAPER, GOLD, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
+import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import type { World, Player, Foe, Solid, Rect } from './world';
 import type { Stats, Form, MainId, RangedId } from './rpg';
 
@@ -146,6 +146,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   gate(ctx, w.goal, t);
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
+  for (const l of w.foeShots) lanceInFlight(ctx, l.x, l.y, l.vx, l.vy);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   drawSprig(ctx, w.player, t, w.stats);
   ctx.restore();
@@ -204,14 +205,21 @@ function goldLeaf(ctx: C, x: number, y: number, t: number) {
   ctx.restore();
 }
 
+const FOE_FILL: Record<Foe['kind'], string> = { levy: '#8a7056', hound: '#6e5640', runner: '#94795c', pincushion: '#7d6650', bulb: '#a08a6e', lancer: '#8a7056', bud: '#9a8064' };
+/** How large each is drawn, from its ink study, to fit its box. */
+const FOE_SCALE: Record<Foe['kind'], number> = { levy: 1.45, hound: 1.35, runner: 0.95, pincushion: 1.15, bulb: 1.05, lancer: 1.35, bud: 0.95 };
+/** A Cone-Bush Lancer's thrown lance, pointing where it flies. */
+function lanceInFlight(ctx: C, x: number, y: number, vx: number, vy: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(vy, vx)); ctx.scale(1.3, 1.3); ctx.translate(-12, 0); thornLance(ctx); ctx.restore();
+}
 function drawFoe(ctx: C, f: Foe) {
   const cx = f.x + f.w / 2, by = f.y + f.h;
   ctx.save();
   if (f.deadT > 0) { ctx.globalAlpha = Math.max(0, 1 - f.deadT / 0.9); ctx.translate(cx, by); ctx.rotate(f.dir * -f.deadT * 2); ctx.translate(-cx, -by); }
   if (f.hurtT > 0 && Math.floor(f.hurtT * 30) % 2 === 0) ctx.globalAlpha *= 0.5;
-  figureFill(f.kind === 'levy' ? '#8a7056' : '#6e5640');
-  ctx.translate(cx, by); const k = f.kind === 'levy' ? 1.45 : 1.35; ctx.scale(k, k);
-  enemyInk(ctx, f.kind, 0, 0, f.dir, f.bob);
+  figureFill(FOE_FILL[f.kind]);
+  ctx.translate(cx, by); const k = FOE_SCALE[f.kind]; ctx.scale(k, k);
+  enemyInk(ctx, f.kind === 'bud' ? 'levy' : f.kind, 0, 0, f.dir, f.bob, false, f.kind === 'lancer' && f.actT < 1.2);
   figureFill(null);
   ctx.restore();
   if (f.asleep && f.deadT === 0) {

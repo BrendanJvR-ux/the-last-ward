@@ -210,6 +210,8 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 
 `sprig.html` (also **Play Sprig** on the title menu) is a small side-scrolling platformer set on the same downs: Sprig, a root-walker who left the hunt, runs home to Goosebridge. Run, jump (hold for higher), crack the close weapon (**X**/**J**) and throw the ranged one (**C**/**K**); lanterns are checkpoints and the castle gate ends the stage.
 
+The downs are patrolled by Fen Levy and war dogs, and by the later creeps: **Restio Runners** that dash and hop at you, a **Pincushion Warden** whose shield turns light blows from the front (strike from above or behind it, or with a heavy weapon), **Cone-Bush Lancers** that throw their lances from range, and a **Bulb Mother** who drops levy-buds while you are near.
+
 It has a light RPG layer, kept in this browser:
 
 - **Sap and levels.** Foes you bring down and leaves you pick up give sap. Each level offers three upgrades to choose one from (more hearts, reach, speed, jump, a mid-air glide, thick bark, quicker attacks, more shots).

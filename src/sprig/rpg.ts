@@ -38,10 +38,10 @@ export function newSave(): Save {
 // ── Levels ───────────────────────────────────────────────────────────────────
 
 /** Total sap needed to reach each level (index = level). */
-export const LEVEL_SAP = [0, 0, 12, 30, 55, 85, 120, 160, 205, 255, 310, 370, 435, 505];
+export const LEVEL_SAP = [0, 0, 20, 50, 95, 145, 205, 270, 350, 435, 525, 630, 740, 860];
 export const MAX_LEVEL = LEVEL_SAP.length - 1;
 /** Sap for each foe brought down, and for each leaf picked up. */
-export const SAP = { levy: 4, hound: 3, leaf: 1 };
+export const SAP = { levy: 4, hound: 3, runner: 3, pincushion: 8, bulb: 10, lancer: 5, bud: 1, leaf: 1 };
 /** The levels where Sprig grows: a new look, and new strength. */
 export const GROWTH = { sprig: 3, path: 6, bloom: 10 };
 

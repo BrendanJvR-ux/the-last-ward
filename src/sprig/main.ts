@@ -96,6 +96,9 @@ function onEvents(w: World) {
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
       case 'thud': sfx.noise(0.05, 600, 0.05); break;
+      case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
+      case 'throw': sfx.noise(0.16, 1800, 0.06); break;
+      case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
       case 'hit': sfx.tone(180, 90, 0.12, 'square', 0.06); sfx.noise(0.05, 900, 0.12); break;
       case 'fell': sfx.tone(240, 70, 0.3, 'triangle', 0.08); addSap(Math.round(SAP[e.foe ?? 'levy'] * mul)); break;
       case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;

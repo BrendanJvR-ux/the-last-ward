@@ -9,9 +9,13 @@ export interface Solid extends Rect {
 }
 /** A platform that drifts back and forth; it carries whoever stands on it. */
 export interface Mover extends Rect { x0: number; x1: number; speed: number; dir: 1 | -1; dx: number }
+/** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
+export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
+/** A lance thrown by a Cone-Bush Lancer. */
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number }
 export interface Foe {
   id: number;
-  kind: 'levy' | 'hound';
+  kind: FoeKind;
   x: number; y: number; vx: number; vy: number; w: number; h: number;
   hp: number;
   dir: 1 | -1;
@@ -26,6 +30,11 @@ export interface Foe {
   asleep: boolean;
   leapCd: number;
   bob: number;
+  /** Lancer: seconds since it threw (it is empty-handed for a moment). Bulb Mother: seconds to her next bud. */
+  actT: number;
+  /** A bud's mother, so she keeps only a few alive at once; and how many a mother has dropped. */
+  mother?: number;
+  spawned?: number;
 }
 export interface Player extends Rect {
   vx: number; vy: number;
@@ -67,6 +76,8 @@ export interface World {
   /** Bramble thorns along the ground: they sting and throw you up. */
   thorns: Rect[];
   foes: Foe[];
+  /** Lances in the air, thrown by Cone-Bush Lancers. */
+  foeShots: FoeShot[];
   seeds: Seed[];
   leaves: Leaf[];
   checkpoints: Checkpoint[];
@@ -77,7 +88,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind'] }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind'] }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean };
 }
@@ -101,6 +112,15 @@ export const P = {
   /** The seed sling: a lobbed shot that reaches far but lands softly (one hit), with a short wait between throws. */
   sling: { speed: 560, lift: 240, gravity: 1250, cd: 0.45, life: 1.6, pose: 0.25, size: 7 },
   levy: { hp: 2, speed: 46 },
+  /** Restio Runner: quick, frail, hops at you. */
+  runner: { hp: 1, speed: 150, hopV: 420, hopCd: 1.3, sees: 220 },
+  /** Pincushion Warden: slow and tough; its shield turns blows from the front (heavy blows and shots from above get through). */
+  pincushion: { hp: 4, speed: 30, turn: 0.9 },
+  /** Bulb Mother: barely moves, and drops a bud every few seconds while Sprig is near, keeping a few alive. */
+  bulb: { hp: 6, speed: 12, every: 3.4, keep: 3, near: 640, total: 6 },
+  bud: { hp: 1, speed: 70 },
+  /** Cone-Bush Lancer: throws its lance when Sprig is ahead and in reach. */
+  lancer: { hp: 2, speed: 50, reach: 360, cd: 2.6, lanceV: 430, lanceLift: 140, lanceG: 420 },
   hound: { hp: 1, speed: 62, chase: 250, sees: 320, leapV: 560, leapCd: 1.6 },
 };
 
@@ -140,10 +160,7 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     { x: 5120, y: G - 14, w: 90, h: 14 },
   ];
   let id = 1;
-  const foe = (kind: Foe['kind'], x: number, minX: number, maxX: number, ground = G): Foe => {
-    const h = kind === 'levy' ? 44 : 30, w = kind === 'levy' ? 26 : 40;
-    return { id: id++, kind, x, y: ground - h, vx: 0, vy: 0, w, h, hp: kind === 'levy' ? P.levy.hp : P.hound.hp, dir: -1, minX, maxX, onGround: true, hurtT: 0, deadT: 0, asleep: false, leapCd: 0, bob: 0 };
-  };
+  const foe = (kind: FoeKind, x: number, minX: number, maxX: number, ground = G): Foe => makeFoe(id++, kind, x, ground, minX, maxX);
   const foes: Foe[] = [
     foe('levy', 600, 360, 860),
     foe('levy', 1500, 1300, 1860),
@@ -156,6 +173,13 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     foe('levy', 5250, 4760, 5100),
     foe('levy', 5700, 5450, 5950, 560),
     foe('hound', 5850, 5450, 5950, 560),
+    // the later creeps of the downs
+    foe('runner', 1750, 1300, 1880),
+    foe('runner', 3950, 3760, 4280),
+    foe('pincushion', 4230, 3780, 4290),
+    foe('lancer', 3560, 3460, 3710),
+    foe('lancer', 5330, 5200, 5395),
+    foe('bulb', 5980, 5900, 6100, 560),
   ];
   const leaf = (x: number, y: number): Leaf => ({ x, y, got: false, t: Math.random() * 6 });
   const leaves = [
@@ -166,11 +190,32 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
   const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }];
   const spawn = { x: 120, y: G - stats.body.h };
   return {
-    stats, width: 6400, height: 720, solids, movers, thorns, foes, seeds: [], leaves, checkpoints,
+    stats, width: 6400, height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], leaves, checkpoints,
     goal: { x: 6180, y: 420, w: 120, h: 140 },
     player: newPlayer(spawn, stats),
     spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false },
   };
+}
+
+const FOE_SIZE: Record<FoeKind, [number, number]> = { levy: [26, 44], hound: [40, 30], runner: [20, 46], pincushion: [34, 48], bulb: [46, 60], lancer: [24, 46], bud: [18, 30] };
+export function makeFoe(id: number, kind: FoeKind, x: number, ground: number, minX: number, maxX: number): Foe {
+  const [w, h] = FOE_SIZE[kind];
+  return { id, kind, x, y: ground - h, vx: 0, vy: 0, w, h, hp: P[kind].hp, dir: -1, minX, maxX, onGround: true, hurtT: 0, deadT: 0, asleep: false, leapCd: 0, bob: Math.random() * 6, actT: kind === 'bulb' ? P.bulb.every : 9 };
+}
+
+/** Strike a foe from `fromX`. A Pincushion Warden's shield turns light blows from the side it faces, unless they come down from above. Returns false when blocked. */
+function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fromAbove = false, sleep = 0): boolean {
+  if (f.kind === 'pincushion' && dmg < 2 && !fromAbove && Math.sign(fromX - (f.x + f.w / 2)) === f.dir) {
+    w.events.push({ kind: 'block', x: f.x + f.w / 2 + f.dir * f.w / 2, y: f.y + f.h * 0.5 });
+    f.vx = -f.dir * 60;
+    return false;
+  }
+  f.hp -= dmg; f.hurtT = sleep || 0.3; f.asleep = sleep > 0;
+  const k = f.kind === 'pincushion' || f.kind === 'bulb' ? 0.35 : 1;
+  if (sleep) f.vx = 0; else { f.vx = Math.sign(f.x + f.w / 2 - fromX || 1) * knock * k; f.vy = -260 * k; f.onGround = false; }
+  w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y });
+  if (f.hp <= 0) { f.deadT = 0.0001; w.events.push({ kind: 'fell', x: f.x + f.w / 2, y: f.y, foe: f.kind }); }
+  return true;
 }
 
 function newPlayer(at: { x: number; y: number }, st: Stats): Player {
@@ -237,10 +282,8 @@ export function step(w: World, input: Input, dt: number) {
       for (const f of w.foes) {
         if (f.deadT > 0 || p.lashHit.includes(f.id) || !overlap(box, f)) continue;
         p.lashHit.push(f.id);
-        f.hp -= M.damage; f.hurtT = 0.3; f.asleep = false;
-        f.vx = p.face * M.knock; f.vy = -260; f.onGround = false;
-        w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y });
-        if (f.hp <= 0) { f.deadT = 0.0001; w.events.push({ kind: 'fell', x: f.x + f.w / 2, y: f.y, foe: f.kind }); }
+        // a blow from above (Sprig falling onto it, or the mace's overhead sweep) gets past a shield
+        strike(w, f, M.damage, p.x + p.w / 2, M.knock, p.y + p.h < f.y + 10 || M.height > 60);
       }
     }
     if (p.lashT >= M.dur) { p.lashT = 0; p.lashCd = M.cd; }
@@ -280,11 +323,7 @@ export function step(w: World, input: Input, dt: number) {
     const foe = w.foes.find((f) => f.deadT === 0 && !sd.hit.includes(f.id) && overlap(box, f));
     if (foe) {
       sd.hit.push(foe.id);
-      foe.hp -= RW.damage; foe.hurtT = 0.25;
-      if (RW.sleep) { foe.hurtT = RW.sleep; foe.asleep = true; foe.vx = 0; }
-      else { foe.asleep = false; foe.vx = Math.sign(sd.vx) * 140; foe.vy = -180; foe.onGround = false; }
-      w.events.push({ kind: 'hit', x: foe.x + foe.w / 2, y: foe.y });
-      if (foe.hp <= 0) { foe.deadT = 0.0001; w.events.push({ kind: 'fell', x: foe.x + foe.w / 2, y: foe.y, foe: foe.kind }); }
+      strike(w, foe, RW.damage, sd.x - sd.vx * 0.05, 140, sd.vy > 250, RW.sleep ?? 0);
       if (!RW.pierce) sd.t = 99;
     } else if (!(RW.returns && sd.back) && w.solids.some((s) => (s.kind === 'ground' || sd.vy > 0) && overlap(box, s))) {
       w.events.push({ kind: 'thud', x: sd.x, y: sd.y }); sd.t = 99;
@@ -293,16 +332,24 @@ export function step(w: World, input: Input, dt: number) {
   w.seeds = w.seeds.filter((sd) => sd.t < (sd.kind === 'boomerang' ? RW.life * 2.5 : RW.life) && sd.y < w.height + 40);
 
   // foes
-  for (const f of w.foes) stepFoe(w, f, dt);
+  for (const f of [...w.foes]) stepFoe(w, f, dt);
   w.foes = w.foes.filter((f) => f.deadT < 0.9);
+  // lances in flight
+  for (const l of w.foeShots) {
+    l.t += dt; l.vy += P.lancer.lanceG * dt; l.x += l.vx * dt; l.y += l.vy * dt;
+    if (w.solids.some((s) => s.kind === 'ground' && overlap({ x: l.x - 3, y: l.y - 3, w: 6, h: 6 }, s))) { l.t = 99; w.events.push({ kind: 'thud', x: l.x, y: l.y }); }
+  }
+  w.foeShots = w.foeShots.filter((l) => l.t < 2.5);
 
   // hurts: foes, thorns, the pit
   p.invuln = Math.max(0, p.invuln - dt);
   if (p.invuln === 0) {
-    const foe = w.foes.find((f) => f.deadT === 0 && overlap(p, f));
+    const foe = w.foes.find((f) => f.deadT === 0 && !f.asleep && overlap(p, f));
+    const lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
     const thorn = S.thornProof ? undefined : w.thorns.find((t) => overlap(p, t));
-    if (foe || thorn) {
-      const from = foe ? foe.x + foe.w / 2 : p.x + p.w / 2 - p.face;
+    if (lance) lance.t = 99;
+    if (foe || thorn || lance) {
+      const from = foe ? foe.x + foe.w / 2 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
       p.hp -= 1; p.invuln = S.invuln;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
@@ -343,6 +390,19 @@ function die(w: World) {
   w.player.invuln = 1;
 }
 
+/** The Bulb Mother drops a bud beside her every so often while Sprig is near, keeping only a few alive. */
+function bulbBuds(w: World, f: Foe, dt: number) {
+  const B = P.bulb, p = w.player;
+  void dt;
+  if (Math.abs(p.x - f.x) > B.near || f.actT < B.every || (f.spawned ?? 0) >= B.total) return;
+  if (w.foes.filter((b) => b.mother === f.id && b.deadT === 0).length >= B.keep) return;
+  f.actT = 0; f.spawned = (f.spawned ?? 0) + 1;
+  const bud = makeFoe(Math.max(0, ...w.foes.map((x) => x.id)) + 1, 'bud', f.x + (p.x < f.x ? -14 : f.w), f.y + f.h, f.minX - 260, f.maxX);
+  bud.mother = f.id; bud.dir = p.x < f.x ? -1 : 1; bud.vy = -300; bud.onGround = false;
+  w.foes.push(bud);
+  w.events.push({ kind: 'bud', x: bud.x, y: bud.y });
+}
+
 function stepFoe(w: World, f: Foe, dt: number) {
   f.bob += dt * (f.kind === 'hound' ? 9 : 5);
   if (f.deadT > 0) { f.deadT += dt; f.vy = Math.min(P.fallMax, f.vy + P.gravity * dt); f.y += f.vy * dt; return; }
@@ -351,8 +411,29 @@ function stepFoe(w: World, f: Foe, dt: number) {
   if (f.asleep) { f.vx = 0; f.bob -= dt * 5; }
   f.leapCd = Math.max(0, f.leapCd - dt);
   const p = w.player;
+  f.actT += dt;
+  if (f.kind === 'bulb' && !f.asleep) bulbBuds(w, f, dt);
   if (f.hurtT === 0 && f.onGround) {
-    let speed = f.kind === 'levy' ? P.levy.speed : P.hound.speed;
+    let speed = P[f.kind].speed;
+    const dx = p.x + p.w / 2 - (f.x + f.w / 2);
+    if (f.kind === 'runner' && Math.abs(dx) < P.runner.sees && Math.abs(p.y - f.y) < 120) {
+      // dashes at Sprig, and hops
+      f.dir = dx > 0 ? 1 : -1;
+      if (f.leapCd === 0) { f.vy = -P.runner.hopV; f.onGround = false; f.leapCd = P.runner.hopCd; }
+    }
+    if (f.kind === 'lancer') {
+      const ahead = Math.sign(dx) === f.dir || Math.abs(dx) < 20;
+      if (Math.abs(dx) < P.lancer.reach && Math.abs(p.y + p.h - (f.y + f.h)) < 90) {
+        f.dir = dx > 0 ? 1 : -1;
+        if (ahead && f.leapCd === 0) {
+          // a throw: the lance arcs a little toward where Sprig is
+          w.foeShots.push({ x: f.x + f.w / 2 + f.dir * 12, y: f.y + 12, vx: f.dir * P.lancer.lanceV, vy: -P.lancer.lanceLift + (p.y - f.y) * 0.6, t: 0 });
+          f.leapCd = P.lancer.cd; f.actT = 0; f.vx = 0;
+          w.events.push({ kind: 'throw', x: f.x, y: f.y });
+        }
+      }
+      if (f.actT < 0.5) speed = 0; // stands a moment after throwing
+    }
     if (f.kind === 'hound') {
       const dx = p.x - f.x, near = Math.abs(dx) < P.hound.sees && Math.abs(p.y - f.y) < 140 && p.x > f.minX - 40 && p.x < f.maxX + 40;
       if (near) {
@@ -362,6 +443,12 @@ function stepFoe(w: World, f: Foe, dt: number) {
       }
     }
     if (f.x <= f.minX) f.dir = 1; else if (f.x + f.w >= f.maxX) f.dir = -1;
+    if (f.kind === 'pincushion') {
+      // turns its shield to face Sprig, but slowly: jump over it and there is a moment to strike its back
+      const want = dx > 0 ? 1 : -1;
+      if (want === f.dir) f.actT = 0; else if (f.actT > P.pincushion.turn) { f.dir = want; f.actT = 0; }
+    }
+    if (f.kind === 'pincushion' && ((f.dir < 0 && f.x <= f.minX) || (f.dir > 0 && f.x + f.w >= f.maxX))) speed = 0;
     f.vx = f.dir * speed;
   }
   f.vy = Math.min(P.fallMax, f.vy + P.gravity * dt);
