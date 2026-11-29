@@ -141,7 +141,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.drawImage(L.mid, -camX * L.midK, -camY * 0.6);
   ctx.translate(-camX, -camY);
   ctx.drawImage(L.stage, 0, 0);
-  for (const m of w.movers) raft(ctx, m);
+  for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
   for (const c of w.checkpoints) lanternPost(ctx, c.x, c.y, c.lit, t);
   gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
@@ -154,6 +154,25 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.restore();
 }
 
+/** The Barrow Lift: a slab of chalk hung on two ropes from a wooden gantry, its counterweight swinging. */
+function liftSlab(ctx: C, m: Rect & { lift?: { y0: number } }) {
+  const top = (m.lift?.y0 ?? m.y) - 150;
+  ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  // the gantry
+  ctx.beginPath(); ctx.moveTo(m.x - 14, top); ctx.lineTo(m.x + m.w + 14, top); ctx.stroke();
+  ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(m.x - 8, top); ctx.lineTo(m.x - 8, top + 40); ctx.moveTo(m.x - 8, top + 20); ctx.lineTo(m.x + 12, top); ctx.stroke();
+  for (const px of [m.x + 14, m.x + m.w - 14]) { ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(px, top, 6, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 1.4; ctx.stroke(); }
+  // ropes
+  ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(m.x + 14, top); ctx.lineTo(m.x + 10, m.y); ctx.moveTo(m.x + m.w - 14, top); ctx.lineTo(m.x + m.w - 10, m.y); ctx.stroke();
+  ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(m.x + 14, top); ctx.lineTo(m.x + 10, m.y); ctx.stroke(); ctx.setLineDash([]);
+  // the slab
+  const slab = () => { ctx.beginPath(); ctx.rect(m.x, m.y, m.w, m.h + 6); };
+  ctx.fillStyle = '#d8c7a8'; slab(); ctx.fill(); hatch(ctx, slab, [m.x, m.y, m.w, m.h + 6], 0.8, 2.2, 0.45); ctx.strokeStyle = INK; ctx.lineWidth = 1.4; slab(); ctx.stroke();
+  // the counterweight, a stone in a net, opposite the slab
+  const cy = top + 40 + ((m.lift?.y0 ?? 0) + 240 - m.y) * 0.5;
+  ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(m.x - 8, top + 40); ctx.lineTo(m.x - 8, cy); ctx.stroke();
+  ctx.fillStyle = '#cbb99a'; ctx.beginPath(); ctx.ellipse(m.x - 8, cy + 10, 9, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
 function raft(ctx: C, m: Rect) {
   const R = rng(8);
   // a raft of bound reeds, floating on nothing at all

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { newWorld, step, P, type World, type Input } from '../src/sprig/world';
+import { newWorld, step, P, ARENA, type World, type Input } from '../src/sprig/world';
+import { botInput } from './sprig-bot';
 
 const none: Input = { left: false, right: false, jump: false, lash: false };
 const DT = 1 / 120;
@@ -140,22 +141,11 @@ describe('Sprig: the seed sling', () => {
 });
 
 describe('Sprig: the stage can be crossed', () => {
-  it('every gap can be cleared with a running jump (a scripted run reaches the gate)', () => {
+  it('every gap, raft and the lift can be managed (a scripted run reaches the arena)', () => {
     const w = quiet();
-    // a simple runner: always right; jump at the edge of any gap, onto the raft when it is near, and over the stone
-    for (let t = 0; t < 90 && w.state === 'play'; t += DT) {
-      const p = w.player, front = p.x + p.w + 6;
-      const below = w.solids.some((s) => front >= s.x && front <= s.x + s.w && s.y >= p.y + p.h - 2 && s.y <= p.y + p.h + 30)
-        || w.movers.some((m) => front >= m.x && front <= m.x + m.w && Math.abs(m.y - (p.y + p.h)) < 30);
-      const wall = w.solids.some((s) => s.kind === 'ground' && front + 20 >= s.x && p.x < s.x && s.y < p.y + p.h - 4);
-      const rafting = p.riding !== null;
-      const raft = w.movers[0];
-      const waitForRaft = !rafting && p.x > 2500 && p.x < 2600 && raft.x > 2640;
-      const jump = p.onGround && (!below || wall) && !waitForRaft;
-      const ride = rafting && raft.x + raft.w < 2830;
-      step(w, { ...none, right: !waitForRaft && !ride, jump: jump || (!p.onGround && p.vy < 0) }, DT);
-      if (w.deaths > 3) break;
-    }
-    expect(w.state).toBe('clear');
+    let t = 0, far = 0;
+    for (; t < 300 && w.player.x < ARENA.x0; t += DT) { step(w, botInput(w, t, false), DT); far = Math.max(far, w.player.x); }
+    expect(w.deaths, `died; got as far as x ${Math.round(far)}`).toBe(0);
+    expect(w.player.x).toBeGreaterThanOrEqual(ARENA.x0);
   });
 });

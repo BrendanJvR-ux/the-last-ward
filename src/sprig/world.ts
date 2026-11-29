@@ -8,7 +8,11 @@ export interface Solid extends Rect {
   kind: 'ground' | 'ledge';
 }
 /** A platform that drifts back and forth; it carries whoever stands on it. */
-export interface Mover extends Rect { x0: number; x1: number; speed: number; dir: 1 | -1; dx: number }
+export interface Mover extends Rect {
+  x0: number; x1: number; speed: number; dir: 1 | -1; dx: number;
+  /** A lift moves up and down instead, between y0 (top) and y1 (bottom). */
+  lift?: { y0: number; y1: number; dy: number };
+}
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
@@ -167,6 +171,9 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
   const G = 600; // the ground line
   const ground = (x0: number, x1: number, top = G): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 720 - top + 200 });
   const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y, w, h: 14 });
+  // The old road: the start, the raft gap, the hound field and the broken causeway (x 0 to 4720), then the
+  // long middle added later (x 4720 to 11720), then the last stretch, the arena and the gate (shifted on by SHIFT).
+  const o = (x: number) => x + SHIFT;
   const solids: Solid[] = [
     ground(-200, 900),
     // first pit
@@ -181,17 +188,46 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     ground(3720, 4300),
     // the broken causeway
     ledge(4390, 520, 110), ledge(4580, 450, 110),
-    ground(4720, 5400),
-    ledge(4980, 470, 140),
-    ground(5400, 7400, 560),
+    // ── the long middle ──
+    // the Chalk Steps: up three steps onto a high plateau, with ledges above for the leaves
+    ground(4720, 5100),
+    ground(5100, 5300, 540), ground(5300, 5480, 480), ground(5480, 6200, 420),
+    ledge(5760, 330, 120), ledge(5960, 260, 120),
+    // the Two Rafts over a wide gap, with a resting ledge between, down to the Hound Run
+    ledge(6430, 470, 70),
+    ground(6760, 8200, 500),
+    ledge(7000, 400, 140), ledge(7300, 360, 140), ledge(7650, 400, 140), ledge(7950, 380, 120),
+    // the Barrow Lift: a lift up the face of a high ridge
+    ground(8200, 8460, 500),
+    ground(8460, 9200, 260),
+    ledge(8700, 170, 120),
+    // Bramble Hollow: thorn beds, with low ledges to hop across them
+    ground(9200, 10600),
+    ledge(9370, 500, 160), ledge(9670, 490, 180), ledge(10020, 500, 160), ledge(10320, 490, 160),
+    // the Broken Bridge: stepping-stone ledges over a long pit, and a raft at the end
+    ledge(10650, 540, 120), ledge(10820, 500, 120), ledge(10990, 460, 120), ledge(11160, 500, 120), ledge(11320, 540, 110),
+    // ── the last stretch, the arena and the gate ──
+    ground(o(4720), o(5400)),
+    ledge(o(4980), 470, 140),
+    ground(o(5400), o(7400), 560),
   ];
   const movers: Mover[] = [
     { x: 2620, y: 520, w: 120, h: 16, x0: 2600, x1: 2720, speed: 70, dir: 1, dx: 0 },
+    // the Two Rafts
+    { x: 6220, y: 440, w: 110, h: 16, x0: 6210, x1: 6380, speed: 60, dir: 1, dx: 0 },
+    { x: 6600, y: 400, w: 110, h: 16, x0: 6470, x1: 6650, speed: 75, dir: -1, dx: 0 },
+    // the Barrow Lift
+    { x: 8350, y: 480, w: 100, h: 16, x0: 8350, x1: 8350, speed: 70, dir: -1, dx: 0, lift: { y0: 240, y1: 480, dy: 0 } },
+    // the Broken Bridge's last raft
+    { x: 11400, y: 560, w: 100, h: 16, x0: 11400, x1: 11600, speed: 65, dir: 1, dx: 0 },
   ];
   const thorns: Rect[] = [
     { x: 1580, y: G - 14, w: 110, h: 14 },
     { x: 3300, y: G - 14, w: 140, h: 14 },
-    { x: 5120, y: G - 14, w: 90, h: 14 },
+    { x: 4990, y: G - 14, w: 100, h: 14 },
+    { x: 7450, y: 500 - 14, w: 110, h: 14 },
+    { x: 9400, y: G - 14, w: 100, h: 14 }, { x: 9700, y: G - 14, w: 120, h: 14 }, { x: 10050, y: G - 14, w: 100, h: 14 }, { x: 10350, y: G - 14, w: 100, h: 14 },
+    { x: o(5120), y: G - 14, w: 90, h: 14 },
   ];
   let id = 1;
   const foe = (kind: FoeKind, x: number, minX: number, maxX: number, ground = G): Foe => makeFoe(id++, kind, x, ground, minX, maxX);
@@ -203,39 +239,70 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     foe('hound', 3600, 2900, 3700),
     foe('levy', 4000, 3780, 4280),
     foe('levy', 4150, 3780, 4280),
-    foe('hound', 5000, 4760, 5380),
-    foe('levy', 5250, 4760, 5100),
-    foe('levy', 5700, 5450, 5950, 560),
-    foe('hound', 5850, 5450, 5950, 560),
-    // the later creeps of the downs
     foe('runner', 1750, 1300, 1880),
     foe('runner', 3950, 3760, 4280),
     foe('pincushion', 4230, 3780, 4290),
     foe('lancer', 3560, 3460, 3710),
-    foe('lancer', 5330, 5200, 5395),
-    foe('bulb', 5980, 5900, 6100, 560),
+    // the Chalk Steps
+    foe('levy', 4900, 4740, 4980),
+    foe('runner', 5800, 5500, 6180, 420),
+    foe('lancer', 6120, 5950, 6190, 420),
+    foe('levy', 5700, 5500, 5900, 420),
+    // the Hound Run
+    foe('hound', 7200, 6800, 8180, 500),
+    foe('hound', 7550, 6800, 8180, 500),
+    foe('hound', 7850, 6800, 8180, 500),
+    foe('lancer', 8120, 7900, 8195, 500),
+    // the ridge above the Barrow Lift
+    foe('pincushion', 8800, 8480, 9180, 260),
+    foe('runner', 9050, 8700, 9190, 260),
+    // Bramble Hollow
+    foe('levy', 9600, 9520, 9690),
+    foe('runner', 9900, 9830, 10040),
+    foe('levy', 10200, 10160, 10340),
+    foe('lancer', 10500, 10460, 10595),
+    // the last stretch
+    foe('hound', o(5000), o(4760), o(5380)),
+    foe('levy', o(5250), o(4760), o(5100)),
+    foe('levy', o(5700), o(5450), o(5950), 560),
+    foe('hound', o(5850), o(5450), o(5950), 560),
+    foe('lancer', o(5330), o(5200), o(5395)),
+    foe('bulb', o(5980), o(5900), o(6100), 560),
   ];
   const leaf = (x: number, y: number): Leaf => ({ x, y, got: false, t: Math.random() * 6 });
   const leaves = [
     leaf(420, 540), leaf(960, 470), leaf(1255, 430), leaf(1465, 340), leaf(1465, 290),
     leaf(2285, 430), leaf(2700, 450), leaf(3140, 420), leaf(3320, 330), leaf(3530, 250), leaf(3600, 250),
-    leaf(4445, 470), leaf(4635, 400), leaf(5050, 420), leaf(6060, 480),
+    leaf(4445, 470), leaf(4635, 400),
+    // the long middle
+    leaf(5200, 490), leaf(5390, 430), leaf(5820, 280), leaf(6020, 210), leaf(6465, 420),
+    leaf(7070, 350), leaf(7370, 310), leaf(7720, 350), leaf(8010, 330),
+    leaf(8400, 300), leaf(8760, 120), leaf(9100, 210),
+    leaf(9450, 450), leaf(10100, 450), leaf(10700, 490), leaf(11020, 410), leaf(11340, 490),
+    // the last stretch
+    leaf(o(5050), 420), leaf(o(6060), 480),
   ];
-  const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }, { x: 6220, y: 560, lit: false }];
+  const checkpoints: Checkpoint[] = [
+    { x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false },
+    { x: 6840, y: 500, lit: false }, { x: 9280, y: G, lit: false },
+    { x: o(5480), y: 560, lit: false }, { x: o(6220), y: 560, lit: false },
+  ];
   const spawn = { x: 120, y: G - stats.body.h };
   return {
-    stats, width: 7400, height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], leaves, checkpoints,
+    stats, width: o(7400), height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], leaves, checkpoints,
     boss: newHuntMaster(), waves: [],
-    goal: { x: 7200, y: 420, w: 120, h: 140 },
+    goal: { x: o(7200), y: 420, w: 120, h: 140 },
     player: newPlayer(spawn, stats),
     spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false },
   };
 }
 
-export const ARENA = { x0: 6300, x1: 7120, floor: 560 };
+/** How far the long middle pushed the last stretch, the arena and the gate along. */
+export const SHIFT = 7000;
+export const ARENA = { x0: 6300 + SHIFT, x1: 7120 + SHIFT, floor: 560 };
 export function newHuntMaster(): Boss {
   const H = P.hunt;
-  return { x: 6900, y: ARENA.floor - 96, w: 44, h: 96, vx: 0, vy: 0, hp: H.hp, maxHp: H.hp, dir: -1, state: 'asleep', t: 0, step: 0, thrown: 0, onGround: true, hurtT: 0, fromX: 0, toX: 0, arena: { ...ARENA }, closed: false };
+  return { x: ARENA.x0 + 600, y: ARENA.floor - 96, w: 44, h: 96, vx: 0, vy: 0, hp: H.hp, maxHp: H.hp, dir: -1, state: 'asleep', t: 0, step: 0, thrown: 0, onGround: true, hurtT: 0, fromX: 0, toX: 0, arena: { ...ARENA }, closed: false };
 }
 /** His round of attacks, over and over: stalk, spears, stalk, leap, horn (then winded). */
 const ROUND: BossState[] = ['stalk', 'spear', 'stalk', 'leap', 'horn'];
@@ -279,11 +346,18 @@ export function step(w: World, input: Input, dt: number) {
 
   // movers drift first, so a rider is carried with them
   for (const m of w.movers) {
+    if (m.lift) {
+      // a lift: up (dir -1) and down (dir 1), resting a moment at each end
+      const L = m.lift, ny = m.y + m.speed * m.dir * dt;
+      L.dy = ny - m.y; m.y = ny; m.dx = 0;
+      if (m.y <= L.y0) { m.y = L.y0; m.dir = 1; } else if (m.y >= L.y1) { m.y = L.y1; m.dir = -1; }
+      continue;
+    }
     const nx = m.x + m.speed * m.dir * dt;
     m.dx = nx - m.x; m.x = nx;
     if (m.x <= m.x0) { m.x = m.x0; m.dir = 1; } else if (m.x >= m.x1) { m.x = m.x1; m.dir = -1; }
   }
-  if (p.riding) p.x += p.riding.dx;
+  if (p.riding) { p.x += p.riding.dx; if (p.riding.lift) p.y += p.riding.lift.dy; }
 
   // run
   const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -652,7 +726,7 @@ function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolea
   }
   for (const m of w.movers) {
     if (!overlap(b, m)) continue;
-    if (b.vy >= 0 && prevBottom <= m.y + 2 + Math.abs(m.dx)) { b.y = m.y - b.h; b.vy = 0; b.onGround = true; if (isPlayer) (b as Player).riding = m; }
+    if (b.vy >= 0 && prevBottom <= m.y + 2 + Math.abs(m.dx) + Math.abs(m.lift?.dy ?? 0) + 4) { b.y = m.y - b.h; b.vy = 0; b.onGround = true; if (isPlayer) (b as Player).riding = m; }
   }
 }
 
