@@ -81,7 +81,7 @@ describe('spells', () => {
 });
 
 describe('quest rewards', () => {
-  const pays = (q: QuestId, ready: (s: Save) => void, who: 'miller' | 'gander' | 'wizard') => {
+  const pays = (q: QuestId, ready: (s: Save) => void, who: 'miller' | 'gander' | 'wizard' | 'hadeda') => {
     const s = at(3, 0);
     talk(s, who).choices[0].act!(s);
     ready(s);
@@ -98,4 +98,5 @@ describe('quest rewards', () => {
   it('the Miller pays leaves and sap', () => pays('sails', (s) => s.sails.push('a', 'b', 'c', 'd'), 'miller'));
   it('Gander pays leaves and sap', () => pays('collars', (s) => { s.collars = 5; }, 'gander'));
   it('the wizard pays leaves and sap', () => pays('hunt', (s) => { s.bossBeaten = true; }, 'wizard'));
+  it('Mevrou Hadeda pays leaves and sap', () => pays('eggs', (s) => s.eggs.push('a', 'b', 'c'), 'hadeda'));
 });

@@ -4,7 +4,7 @@
 export type Form = 'little' | 'sprig' | 'scout' | 'knight' | 'bloom';
 export type MainId = 'whip' | 'pike' | 'hammer' | 'mace';
 export type RangedId = 'sling' | 'slingshot' | 'blowpipe' | 'boomerang' | 'bow';
-export type CharmId = 'none' | 'protea' | 'feather' | 'acorn' | 'lantern';
+export type CharmId = 'none' | 'protea' | 'feather' | 'acorn' | 'lantern' | 'quill';
 export type ArmourId = 'none' | 'moss' | 'bark' | 'heartwood';
 export type SpellId = 'none' | 'mend' | 'gust' | 'thornbloom';
 export type UpgradeId = 'heart' | 'reach' | 'seeds' | 'swift' | 'spring' | 'double' | 'bark' | 'quick';
@@ -31,8 +31,9 @@ export interface Save {
   entry: string;
   visited: AreaId[];
   quests: Record<QuestId, QuestState>;
-  /** The Miller's sails found (by id), dog collars gathered for Gander, chests opened, bramble gates broken. */
+  /** The Miller's sails found (by id), Mevrou Hadeda's eggs found, dog collars gathered for Gander, chests opened, bramble gates broken. */
   sails: string[];
+  eggs: string[];
   collars: number;
   chests: string[];
   gates: string[];
@@ -44,16 +45,17 @@ export interface Save {
 /** The places of the world, side-on, joined at their edges and doors. */
 export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows' | 'mountain';
 export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows', mountain: 'The Mountain Road' };
-export type QuestId = 'sails' | 'hunt' | 'collars';
+export type QuestId = 'sails' | 'hunt' | 'collars' | 'eggs';
 export type QuestState = 'none' | 'active' | 'done';
 /** What each quest pays when it is handed in: Gilded Leaves and sap. */
 export interface Reward { leaves: number; sap: number }
-export const QUESTS: Record<QuestId, { name: string; giver: string; reward: Reward; goal: (s: Save) => string }> = {
+export const QUESTS: Record<QuestId, { name: string; giver: string; where?: string; reward: Reward; goal: (s: Save) => string }> = {
   sails: { name: 'The Miller\u2019s Lost Sails', giver: 'the Miller', reward: { leaves: 30, sap: 60 }, goal: (s) => s.sails.length >= SAILS ? 'All four sails found: take them to the Miller' : `${s.sails.length} of ${SAILS} sails found` },
   collars: { name: 'Gander\u2019s Training', giver: 'Gander', reward: { leaves: 25, sap: 45 }, goal: (s) => s.collars >= COLLARS ? `${COLLARS} dog collars: take them to Gander` : `${s.collars} of ${COLLARS} dog collars` },
+  eggs: { name: 'Mevrou Hadeda\u2019s Eggs', giver: 'a hadeda', where: 'the Mountain Road', reward: { leaves: 35, sap: 55 }, goal: (s) => s.eggs.length >= EGGS ? 'All three eggs found: take them to Mevrou Hadeda' : `${s.eggs.length} of ${EGGS} eggs found` },
   hunt: { name: 'The Hunt on the Downs', giver: 'the old wizard', reward: { leaves: 40, sap: 50 }, goal: (s) => s.bossBeaten ? 'The Hunt-Master has fallen: tell the wizard' : 'Bring down the Hunt-Master at the castle gate' },
 };
-export const SAILS = 4, COLLARS = 5;
+export const SAILS = 4, COLLARS = 5, EGGS = 3;
 
 /** Hand in a quest: it is done, and its leaves and sap are paid. Returns how many levels the sap brought. */
 export function completeQuest(s: Save, q: QuestId): number {
@@ -70,8 +72,8 @@ export function newSave(): Save {
     owned: { main: ['whip'], ranged: ['sling'], charm: ['none'], armour: ['none'], spell: ['none'] },
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
-    area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none' },
-    sails: [], collars: 0, chests: [], gates: [], bossBeaten: false, met: [],
+    area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none', eggs: 'none' },
+    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, met: [],
   };
 }
 
@@ -157,13 +159,14 @@ export const RANGEDS: Record<RangedId, RangedWeapon> = {
   boomerang: { id: 'boomerang', name: 'Leaf Boomerang', text: 'flies out and comes back, hitting on both ways', price: 35, minLevel: 4, speed: 520, lift: 0, gravity: 0, damage: 1, cd: 0.7, life: 1.4, returns: true, pierce: true },
   bow: { id: 'bow', name: 'Bramble Longbow', text: 'a strong straight arrow: two hits in one', price: 50, minLevel: 7, speed: 1000, lift: 60, gravity: 500, damage: 2, cd: 0.75, life: 1.2 },
 };
-export interface Charm { id: CharmId; name: string; text: string; price: number; minLevel: number }
+export interface Charm { id: CharmId; name: string; text: string; price: number; minLevel: number; /** Not for sale: only given, for a quest. */ gift?: boolean }
 export const CHARMS: Record<CharmId, Charm> = {
   none: { id: 'none', name: 'No charm', text: '', price: 0, minLevel: 1 },
   feather: { id: 'feather', name: 'Sugarbird Feather', text: 'jump 10% higher', price: 18, minLevel: 1 },
   acorn: { id: 'acorn', name: 'Acorn Cap', text: 'bramble thorns cannot hurt you', price: 15, minLevel: 1 },
   protea: { id: 'protea', name: 'Protea Charm', text: '+1 heart', price: 30, minLevel: 3 },
   lantern: { id: 'lantern', name: 'Little Lantern', text: '+25% sap from everything', price: 30, minLevel: 2 },
+  quill: { id: 'quill', name: 'Hadeda Quill', text: 'run 12% faster (a gift from Mevrou Hadeda)', price: 0, minLevel: 1, gift: true },
 };
 
 /** Armour, worn over the bark: more hearts, and some of it steadies him. */
@@ -185,11 +188,12 @@ export const SPELLS: Record<SpellId, Spell> = {
 
 export type Slot = 'main' | 'ranged' | 'charm' | 'armour' | 'spell';
 const TABLE = { main: MAINS, ranged: RANGEDS, charm: CHARMS, armour: ARMOURS, spell: SPELLS } as const;
-export const itemOf = (slot: Slot, id: string) => (TABLE[slot] as Record<string, { name: string; text: string; price: number; minLevel: number }>)[id];
+export const itemOf = (slot: Slot, id: string) => (TABLE[slot] as Record<string, { name: string; text: string; price: number; minLevel: number; gift?: boolean }>)[id];
 
 export function canBuy(s: Save, slot: Slot, id: string): { ok: boolean; reason: string } {
   const it = itemOf(slot, id);
   if ((s.owned[slot] as string[]).includes(id)) return { ok: false, reason: 'owned' };
+  if (it.gift) return { ok: false, reason: 'not for sale' };
   if (s.level < it.minLevel) return { ok: false, reason: `from level ${it.minLevel}` };
   if (s.leaves < it.price) return { ok: false, reason: `${it.price - s.leaves} more leaves` };
   return { ok: true, reason: '' };
@@ -246,7 +250,7 @@ export function statsOf(s: Save): Stats {
   return {
     form,
     hearts: 3 + n('heart') + formHearts + (s.equip.charm === 'protea' ? 1 : 0) + a.hearts,
-    runMax: 290 * formSpeed * (1 + 0.08 * n('swift')) * a.speed,
+    runMax: 290 * formSpeed * (1 + 0.08 * n('swift')) * a.speed * (s.equip.charm === 'quill' ? 1.12 : 1),
     jumpV: 780 * formJump * (1 + 0.07 * n('spring')) * (s.equip.charm === 'feather' ? 1.1 : 1),
     doubleJump: n('double') > 0 || form === 'scout' || form === 'bloom',
     invuln: 1.1 + (n('bark') ? 0.5 : 0) + a.grace,

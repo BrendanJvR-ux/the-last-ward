@@ -142,7 +142,10 @@ function onEvents(w: World) {
       case 'chain': banner = { text: e.n! >= 6 ? 'Hunt chain! Sap ×3' : 'Hunt chain! Sap ×2', t: 1.8 }; sfx.chord(e.n! >= 6 ? [523, 659, 784] : [440, 554]); break;
       case 'sweep': break;
       case 'talk': talking = e.id as NpcId; if (!save.met.includes(talking)) { /* marked as met after the first words */ } show('talk'); break;
-      case 'item': if (e.id && !save.sails.includes(e.id)) save.sails.push(e.id); writeSave(save); banner = { text: `One of the Miller\u2019s sails! (${save.sails.length} of 4)`, t: 2.6 }; sfx.chord([523, 659, 784]); break;
+      case 'item':
+        if (e.id?.startsWith('egg')) { if (!save.eggs.includes(e.id)) save.eggs.push(e.id); banner = { text: `A hadeda egg! (${save.eggs.length} of 3)`, t: 2.6 }; }
+        else { if (e.id && !save.sails.includes(e.id)) save.sails.push(e.id); banner = { text: `One of the Miller\u2019s sails! (${save.sails.length} of 4)`, t: 2.6 }; }
+        writeSave(save); sfx.chord([523, 659, 784]); break;
       case 'chest': if (e.id && !save.chests.includes(e.id)) save.chests.push(e.id); writeSave(save); sfx.tone(300, 600, 0.3, 'triangle', 0.07); break;
       case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); writeSave(save); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
       case 'collar': save.collars++; writeSave(save); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
@@ -260,7 +263,7 @@ function journalPanel() {
   const qs = (Object.keys(QUESTS) as QuestId[]);
   const quest = (id: QuestId) => {
     const st = save.quests[id], Q = QUESTS[id];
-    if (st === 'none') return `<li class="q none"><b>?</b> <span>Someone in Hollow Green may need help (${esc(Q.giver)}).</span></li>`;
+    if (st === 'none') return `<li class="q none"><b>?</b> <span>Someone ${Q.where ? `on ${esc(Q.where)}` : 'in Hollow Green'} may need help (${esc(Q.giver)}).</span></li>`;
     return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}<small class="reward"><span class="leaf"></span> ${Q.reward.leaves} leaves · ${Q.reward.sap} sap${st === 'done' ? ' (paid)' : ''}</small></span></li>`;
   };
   // the map of places: where each lies, found or not
@@ -271,7 +274,7 @@ function journalPanel() {
     <h1>Sprig's Journal</h1>
     <div class="split">
       <div><h2>Quests</h2><ul class="quests">${qs.map(quest).join('')}</ul>
-        <p class="taken">Sails ${save.sails.length} of 4 · Collars ${save.collars} · Gates broken ${save.gates.length}</p></div>
+        <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
     <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button></nav>
@@ -283,7 +286,7 @@ function npcPortrait(who: NpcId) {
   const c = ui.querySelector<HTMLCanvasElement>('canvas[data-npc]'); if (!c) return;
   const g = c.getContext('2d')!;
   const fake = { npcs: [{ id: who, x: 80, y: 160, face: 1 as const }], decor: [], gates: [], items: [], exits: [], talkTo: null, doorHere: null, player: { x: -999 } } as unknown as World;
-  g.save(); const k = who === 'heron' ? 1 : who === 'wizard' ? 1.2 : who === 'child' ? 2 : 1.4; g.translate(80, 160); g.scale(k, k); g.translate(-80, -160);
+  g.save(); const k = who === 'heron' ? 1 : who === 'wizard' ? 1.2 : who === 'child' ? 2 : who === 'hadeda' ? 1.7 : 1.4; g.translate(80, 160); g.scale(k, k); g.translate(-80, -160);
   drawNpcOnly(g, fake);
   g.restore();
 }
@@ -322,6 +325,7 @@ function shopPanel() {
     const it = itemOf(slot, id), owned = (save.owned[slot] as string[]).includes(id), on = (save.equip as Record<Slot, string>)[slot] === id;
     const c = canBuy(save, slot, id);
     const act = on ? `<span class="on">Carried</span>` : owned ? `<button data-equip="${slot}:${id}">Carry</button>`
+      : it.gift ? `<span class="no"><small>a gift, not for sale</small></span>`
       : c.ok ? `<button data-buy="${slot}:${id}" class="primary"><span class="leaf"></span> ${it.price}</button>` : `<span class="no"><span class="leaf"></span> ${it.price}<small>${esc(c.reason)}</small></span>`;
     return `<li class="${on ? 'carried' : ''}"><canvas width="64" height="64" data-icon="${slot}:${id}"></canvas><div><b>${esc(it.name)}</b><span>${esc(it.text)}</span></div>${act}</li>`;
   };

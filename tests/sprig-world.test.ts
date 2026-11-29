@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { step, type Input, type World } from '../src/sprig/world';
 import { enterArea, ENTRIES } from '../src/sprig/areas';
-import { newSave, statsOf, gainSap, LEVEL_SAP, buy, GROWTH, type AreaId } from '../src/sprig/rpg';
+import { newSave, statsOf, gainSap, LEVEL_SAP, buy, canBuy, GROWTH, type AreaId } from '../src/sprig/rpg';
 import { talk, marks } from '../src/sprig/talk';
 
 const DT = 1 / 120;
@@ -158,6 +158,30 @@ describe('quests', () => {
     talk(s, 'wizard').choices[0].act!(s);
     expect(s.quests.hunt).toBe('done');
     expect(enterArea(statsOf(s), 'downs', 'start', s).boss).toBeNull();
+  });
+
+  it("Mevrou Hadeda's eggs: three on the Mountain Road, picked up, kept, and handed in for a gift", () => {
+    const s = save();
+    expect(marks(s).hadeda).toBe('!');
+    talk(s, 'hadeda').choices[0].act!(s);
+    expect(s.quests.eggs).toBe('active');
+    const w = enterArea(statsOf(s), 'mountain', 'east', s); w.foes = [];
+    const eggs = w.items.filter((i) => i.kind === 'egg');
+    expect(eggs).toHaveLength(3);
+    const e = eggs[0]; w.player.x = e.x; w.player.y = e.y + e.h - w.player.h;
+    step(w, none, DT);
+    expect(w.events.some((ev) => ev.kind === 'item' && ev.id === e.id)).toBe(true);
+    s.eggs.push(e.id);
+    expect(enterArea(statsOf(s), 'mountain', 'east', s).items.find((i) => i.id === e.id)!.got).toBe(true);
+    expect(talk(s, 'hadeda').lines[0]).toMatch(/1 of 3/);
+    s.eggs.push('egg_shelf', 'egg_rockfall');
+    expect(marks(s).hadeda).toBe('?');
+    talk(s, 'hadeda').choices[0].act!(s);
+    expect(s.quests.eggs).toBe('done');
+    expect(s.owned.charm).toContain('quill');
+    expect(canBuy(save(), 'charm', 'quill').ok).toBe(false);
+    s.equip.charm = 'quill';
+    expect(statsOf(s).runMax).toBeGreaterThan(statsOf({ ...s, equip: { ...s.equip, charm: 'none' } }).runMax);
   });
 
   it('the heron opens her stall', () => {

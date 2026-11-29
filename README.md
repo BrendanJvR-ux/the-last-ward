@@ -219,7 +219,7 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 - **The Old Tunnel**, down the well (press **E** at the well): dark, with a chest, a sleeping levy and a bramble wall that only a heavy blow breaks (a hammer, or a Bramble-Knight).
 - **The Barrows**, past that bramble: the barrow downs at night, and the last sail.
 
-**Quests** (the journal, **Q** or **Tab**, keeps them, with a map of places found): *The Miller's Lost Sails* (find four), *Gander's Training* (war dogs drop collars while it is on; he teaches the Leaf Glide), and *The Hunt on the Downs* (the wizard's). Every quest pays Gilded Leaves and sap when handed in (sails 30 and 60, collars 25 and 45, the Hunt 40 and 50), shown in the journal. People with something for you show a gold **!**, or **?** when a quest is ready to hand in.
+**Quests** (the journal, **Q** or **Tab**, keeps them, with a map of places found): *The Miller's Lost Sails* (find four), *Gander's Training* (war dogs drop collars while it is on; he teaches the Leaf Glide), *The Hunt on the Downs* (the wizard's), and on the Mountain Road *Mevrou Hadeda's Eggs* (the wind blew her nest out of the silver tree: find her three eggs, on the high lookout, on the sandstone shelf past the pit, and at the rockfall; she gives a Hadeda Quill charm, run 12% faster). Every quest pays Gilded Leaves and sap when handed in (sails 30 and 60, collars 25 and 45, eggs 35 and 55, the Hunt 40 and 50), shown in the journal. People with something for you show a gold **!**, or **?** when a quest is ready to hand in.
 
 Controls: ← → run · Space (or ↑) jump · ↑ ↓ climb ladders · E talk, open, use doors · X close weapon · C ranged weapon · V cast a spell · Q journal · P pause · M sound.
 

@@ -168,7 +168,7 @@ export function drawSceneryLive(ctx: C, w: World, t: number, marks: Partial<Reco
     }
   }
   for (const g of w.gates) brambleGate(ctx, g, t);
-  for (const it of w.items) it.kind === 'chest' ? chest(ctx, it) : !it.got && sail(ctx, it, t);
+  for (const it of w.items) it.kind === 'chest' ? chest(ctx, it) : it.kind === 'egg' ? !it.got && egg(ctx, it, t) : !it.got && sail(ctx, it, t);
   for (const n of w.npcs) npcInk(ctx, n, t, marks[n.id]);
   // the talk prompt, or the door's name
   const near = w.npcs.find((n) => n.id === w.talkTo);
@@ -222,6 +222,23 @@ function sail(ctx: C, it: Item, t: number) {
   ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-10, 26); ctx.lineTo(-10, 40); ctx.stroke();
   ctx.restore();
 }
+/** A hadeda egg: pale buff with brown speckles, glowing a little so it can be found. */
+function egg(ctx: C, it: Item, t: number) {
+  const x = it.x + it.w / 2, y = it.y + it.h - 13 + Math.sin(t * 2.2 + it.x) * 1.5;
+  const g = ctx.createRadialGradient(x, y, 3, x, y, 38); g.addColorStop(0, 'rgba(250,226,150,0.55)'); g.addColorStop(1, 'rgba(250,226,150,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 38, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * 1.4 + it.x) * 0.12);
+  ctx.fillStyle = '#e6d9b4'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.ellipse(0, 0, 9, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  const R = rng(Math.round(it.x)); ctx.fillStyle = 'rgba(110,80,50,0.75)';
+  for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc((R() - 0.5) * 12, (R() - 0.5) * 16, 0.8 + R() * 1.2, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+/** A nest of sticks, empty, blown down beside her. */
+function emptyNest(ctx: C) {
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.fillStyle = '#9a8460';
+  ctx.beginPath(); ctx.ellipse(0, -6, 20, 7, 0, 0, Math.PI); ctx.fill(); ctx.stroke();
+  const R = rng(5); ctx.lineWidth = 1; for (let i = 0; i < 12; i++) { const a = R() * Math.PI; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 18 - 6, -6 + Math.sin(a) * 6); ctx.lineTo(Math.cos(a) * 18 + 8, -8 + Math.sin(a) * 5); ctx.stroke(); }
+}
 function chest(ctx: C, it: Item) {
   ctx.save(); ctx.translate(it.x + it.w / 2, it.y + it.h);
   ctx.fillStyle = '#8e6c4e'; ctx.fillRect(-24, -28, 48, 28); ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.strokeRect(-24, -28, 48, 28);
@@ -232,8 +249,8 @@ function chest(ctx: C, it: Item) {
 }
 
 // ── the people ──
-export function npcHeight(id: NpcId) { return id === 'wizard' ? 82 : id === 'gander' ? 50 : id === 'heron' ? 96 : id === 'child' ? 32 : 56; }
-export const NPC_NAME: Record<NpcId, string> = { wizard: 'The old wizard', miller: 'The Miller', heron: 'Mistress Heron', gander: 'Gander', child: 'Little Burr' };
+export function npcHeight(id: NpcId) { return id === 'wizard' ? 82 : id === 'gander' ? 50 : id === 'heron' ? 96 : id === 'child' ? 32 : id === 'hadeda' ? 64 : 56; }
+export const NPC_NAME: Record<NpcId, string> = { wizard: 'The old wizard', miller: 'The Miller', heron: 'Mistress Heron', gander: 'Gander', child: 'Little Burr', hadeda: 'Mevrou Hadeda' };
 function npcInk(ctx: C, n: Npc, t: number, mark?: '!' | '?') {
   ctx.fillStyle = 'rgba(58,34,18,0.3)'; ctx.beginPath(); ctx.ellipse(n.x, n.y + 2, 18, 4, 0, 0, Math.PI * 2); ctx.fill();
   const bob = Math.sin(t * 1.6 + n.x) * 1.2;
@@ -243,6 +260,15 @@ function npcInk(ctx: C, n: Npc, t: number, mark?: '!' | '?') {
     // his little pot helm and plume
     ctx.fillStyle = '#cbb99a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(n.face * 26, -48, 7, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.strokeStyle = RED; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(n.face * 26, -55); ctx.quadraticCurveTo(n.face * 14, -66, n.face * 4, -60); ctx.stroke();
+    ctx.restore();
+  } else if (n.id === 'hadeda') {
+    // Mevrou Hadeda: head up (she has a lot to say), in a red headscarf, beside her empty nest
+    ctx.save(); ctx.translate(n.x - n.face * 36, n.y); emptyNest(ctx); ctx.restore();
+    hadedaStanding(ctx, n.x, n.y, 1.05, n.face, Math.max(0, Math.sin(t * 0.8)) ** 6, true);
+    ctx.save(); ctx.translate(n.x, n.y); ctx.scale(n.face * 1.05, 1.05);
+    // the headscarf, knotted under the chin
+    ctx.fillStyle = RED; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(19, -57); ctx.quadraticCurveTo(24, -66, 30, -57); ctx.lineTo(27, -54); ctx.quadraticCurveTo(24, -60, 21, -54); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(21, -54); ctx.lineTo(16, -47); ctx.lineTo(20, -48); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
   } else if (n.id === 'heron') {
     ctx.save(); ctx.translate(n.x, n.y); ctx.scale(n.face * 1.6, 1.6);

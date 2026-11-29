@@ -124,6 +124,13 @@ function build(area: AreaId, stats: Stats): World {
         { kind: 'hadeda', x: 2860, y: G, face: -1 }, { kind: 'hadeda', x: 2960, y: G, face: 1 }, { kind: 'hadeda', x: 1980, y: G, face: -1 },
         { kind: 'hadeda', x: 1150, y: 560, face: 1 }, { kind: 'hadeda', x: 640, y: G, face: -1 },
       );
+      // Mevrou Hadeda, by the road, and the three eggs the wind rolled away from her nest
+      w.npcs.push({ id: 'hadeda', x: 2640, y: G, face: -1 });
+      w.items.push(
+        { id: 'egg_lookout', kind: 'egg', x: 2180, y: 300 - 30, w: 24, h: 30, got: false },
+        { id: 'egg_shelf', kind: 'egg', x: 880, y: 560 - 30, w: 24, h: 30, got: false },
+        { id: 'egg_rockfall', kind: 'egg', x: 40, y: G - 30, w: 24, h: 30, got: false },
+      );
       w.checkpoints.push({ x: 1900, y: G, lit: false });
       return w;
     }
@@ -155,7 +162,7 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   w.player.face = at.face;
   if (hp !== undefined) w.player.hp = Math.max(1, Math.min(stats.hearts, hp));
   w.spawn = { x: at.x, y: at.y - stats.body.h };
-  for (const it of w.items) if (save.sails.includes(it.id) || save.chests.includes(it.id)) it.got = true;
+  for (const it of w.items) if (save.sails.includes(it.id) || save.eggs.includes(it.id) || save.chests.includes(it.id)) it.got = true;
   for (const g of w.gates) if (save.gates.includes(g.id)) g.broken = true;
   if (area === 'downs' && save.bossBeaten) w.boss = null;
   w.wantCollars = save.quests.collars === 'active';

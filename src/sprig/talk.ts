@@ -1,5 +1,5 @@
 // What the people of Hollow Green say, and the quests they give: pure, so it can be tested.
-import { SAILS, COLLARS, picksOf, completeQuest, rewardText, type Save } from './rpg';
+import { SAILS, COLLARS, EGGS, picksOf, completeQuest, rewardText, type Save } from './rpg';
 import type { NpcId } from './world';
 
 export interface Choice {
@@ -86,6 +86,33 @@ export function talk(s: Save, who: NpcId): Talk {
       };
       return { lines: ['Hup! Hup! Practising my charge. Thank you, friend.'], choices: [bye] };
     }
+    case 'hadeda': {
+      const q = s.quests.eggs, n = s.eggs.length;
+      const where: Record<string, string> = {
+        egg_lookout: 'one rolled up and up, to the lookout ledges above the road',
+        egg_shelf: 'one fetched up on the sandstone shelf, past the pit',
+        egg_rockfall: 'and one went all the way west to the rockfall, where the Pincushion stands guard',
+      };
+      const missing = Object.keys(where).filter((id) => !s.eggs.includes(id)).map((id) => where[id]);
+      if (q === 'none') return {
+        lines: [
+          first ? 'HA-HA-HAAA! Oh! Forgive me, little one. I shout when I am upset, and I am very upset.' : 'HA-HAA! You again. Have you thought about my eggs?',
+          'The wind came down off the mountain like a broom, swept my nest clean out of the silver tree, and my three eggs rolled away down the road.',
+          `${n ? `You have found ${n} already! ` : ''}Will you bring them back to me? Carefully, mind.`,
+        ],
+        choices: [{ label: 'I’ll find your eggs', act: (v) => { v.quests.eggs = 'active'; return `Bless your roots. I think ${missing.slice(0, 2).join(', and ')}.`; } }, { label: 'Not now' }],
+      };
+      if (q === 'active' && n < EGGS) return { lines: [`${n} of ${EGGS} eggs. Still out there: ${missing.join('; ')}.`], choices: [bye] };
+      if (q === 'active') return {
+        lines: ['All three! And not a crack on them. HA-HA-HAAA! That one was a happy shout.'],
+        choices: [{ label: 'Give her the eggs', act: (v) => {
+          completeQuest(v, 'eggs');
+          if (!v.owned.charm.includes('quill')) v.owned.charm.push('quill');
+          return `Mevrou Hadeda pays you ${rewardText('eggs')}, and pulls a Hadeda Quill from her own wing: wear it from the stall, and run 12% faster.`;
+        } }],
+      };
+      return { lines: ['The chicks will hatch any day now. Come back and hear them shout!'], choices: [bye] };
+    }
     case 'child': {
       const tips = [
         'The bramble in the tunnel? Nothing gets through. Only a heavy blow: a hammer, or a Bramble-Knight’s whip.',
@@ -104,6 +131,7 @@ export function marks(s: Save): Partial<Record<NpcId, '!' | '?'>> {
   const m: Partial<Record<NpcId, '!' | '?'>> = {};
   if (s.quests.hunt === 'none') m.wizard = '!'; else if (s.quests.hunt === 'active' && s.bossBeaten) m.wizard = '?';
   if (s.quests.sails === 'none') m.miller = '!'; else if (s.quests.sails === 'active' && s.sails.length >= SAILS) m.miller = '?';
+  if (s.quests.eggs === 'none') m.hadeda = '!'; else if (s.quests.eggs === 'active' && s.eggs.length >= EGGS) m.hadeda = '?';
   if (s.quests.collars === 'none') m.gander = '!'; else if (s.quests.collars === 'active' && s.collars >= COLLARS) m.gander = '?';
   return m;
 }

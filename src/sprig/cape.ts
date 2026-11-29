@@ -151,20 +151,20 @@ export function hadedaFlying(ctx: C, x: number, y: number, k: number, flap: numb
   hatch(ctx, wing, [-22, -42, 34, 46], 1.2, 2.6, lw(0.5), INK2); ctx.strokeStyle = INK; ctx.lineWidth = lw(1.1); wing(); ctx.stroke();
   ctx.restore();
 }
-/** A hadeda on the ground, probing the turf; `peck` from 0 (head up) to 1 (bill in the ground). */
-export function hadedaStanding(ctx: C, x: number, y: number, k: number, dir: 1 | -1, peck: number) {
+/** A hadeda on the ground, probing the turf; `peck` from 0 (head low) to 1 (bill in the ground). With `up`, it stands tall, head raised, to talk. */
+export function hadedaStanding(ctx: C, x: number, y: number, k: number, dir: 1 | -1, peck: number, up = false) {
   ctx.save(); ctx.translate(x, y); ctx.scale(dir * k, k);
   const lw = (n: number) => n / k;
   groundWash(ctx, 0, 0, 26, 4, 0.35);
   ctx.strokeStyle = '#2e2218'; ctx.lineWidth = lw(2); ctx.beginPath(); ctx.moveTo(-4, -22); ctx.lineTo(-6, 0); ctx.moveTo(4, -22); ctx.lineTo(8, 0); ctx.stroke();
-  const tilt = 0.15 + peck * 0.25;
+  const tilt = up ? -0.12 : 0.15 + peck * 0.25;
   const body = () => { ctx.beginPath(); ctx.ellipse(0, -30, 22, 11, tilt, 0, Math.PI * 2); };
   ctx.fillStyle = '#7a7062'; body(); ctx.fill(); hatch(ctx, body, [-22, -42, 44, 24], 0.6, 2.4, lw(0.5), INK2); ctx.strokeStyle = INK; ctx.lineWidth = lw(1.2); body(); ctx.stroke();
   const w = () => { ctx.beginPath(); ctx.moveTo(14, -30 + peck * 3); ctx.quadraticCurveTo(0, -44, -22, -32); ctx.quadraticCurveTo(-8, -26, 14, -30 + peck * 3); ctx.closePath(); };
   ctx.fillStyle = '#6d6556'; w(); ctx.fill(); ctx.save(); w(); ctx.clip(); ctx.fillStyle = 'rgba(108,132,84,0.6)'; ctx.fillRect(-8, -40, 18, 12); ctx.restore(); ctx.stroke();
   // the neck reaches forward and down as it probes
-  const hx = 24 + peck * 4, hy = -30 + 18 + peck * 10;
-  neckAndHead(ctx, 16, -30 + 6, hx - 2, hy - 2, hx, hy, hx + 14 - peck * 2, hy + 12 + peck * 6, lw);
+  if (up) neckAndHead(ctx, 16, -36, 22, -52, 24, -56, 42, -44 + peck * 6, lw);
+  else { const hx = 24 + peck * 4, hy = -30 + 18 + peck * 10; neckAndHead(ctx, 16, -30 + 6, hx - 2, hy - 2, hx, hy, hx + 14 - peck * 2, hy + 12 + peck * 6, lw); }
   ctx.restore();
 }
 function neckAndHead(ctx: C, x0: number, y0: number, x1: number, y1: number, hx: number, hy: number, bx: number, by: number, lw: (n: number) => number) {

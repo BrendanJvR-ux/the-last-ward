@@ -107,10 +107,10 @@ export interface Cast { kind: SpellId; x: number; y: number; t: number; r: numbe
 export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape';
 /** Walking into this sends Sprig to another area, arriving at the named entry. */
 export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean }
-export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child';
+export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child' | 'hadeda';
 export interface Npc { id: NpcId; x: number; y: number; face: 1 | -1 }
-/** A sail lying somewhere, or a chest that holds one. */
-export interface Item extends Rect { id: string; kind: 'sail' | 'chest'; got: boolean; holds?: string }
+/** A sail or an egg lying somewhere, or a chest that holds a sail. */
+export interface Item extends Rect { id: string; kind: 'sail' | 'chest' | 'egg'; got: boolean; holds?: string }
 /** A wall of bramble: solid until a heavy enough blow breaks it. */
 export interface Gate extends Rect { id: string; hp: number; broken: boolean; need: number }
 /** Scenery drawn into the stage (houses, the well, a stall, a signpost, trees, mounds, mushrooms). */
@@ -675,6 +675,7 @@ export function step(w: World, input: Input, dt: number) {
   for (const it of w.items) {
     if (it.got || !overlap(p, it)) continue;
     if (it.kind === 'sail') { it.got = true; w.events.push({ kind: 'item', x: it.x, y: it.y, id: it.id }); w.floats.push({ x: it.x + it.w / 2, y: it.y, text: 'one of the Miller\u2019s sails!', t: 0, gold: true }); }
+    else if (it.kind === 'egg') { it.got = true; w.events.push({ kind: 'item', x: it.x, y: it.y, id: it.id }); w.floats.push({ x: it.x + it.w / 2, y: it.y, text: 'a hadeda egg!', t: 0, gold: true }); }
     else if (interactPressed || it.holds) {
       it.got = true; w.events.push({ kind: 'chest', x: it.x, y: it.y, id: it.id });
       if (it.holds) w.items.push({ id: it.holds, kind: 'sail', x: it.x - 4, y: it.y - 70, w: 50, h: 50, got: false });
