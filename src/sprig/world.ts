@@ -12,7 +12,29 @@ export interface Mover extends Rect { x0: number; x1: number; speed: number; dir
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
-export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number }
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' }
+
+/** The Hunt-Master: the downs' boss, waiting in the arena before the castle gate. */
+export type BossState = 'asleep' | 'stalk' | 'spear' | 'crouch' | 'leap' | 'horn' | 'winded' | 'fallen';
+export interface Boss {
+  x: number; y: number; w: number; h: number; vx: number; vy: number;
+  hp: number; maxHp: number; dir: 1 | -1;
+  state: BossState;
+  /** Seconds in the current state, and where he is in his round of attacks. */
+  t: number; step: number;
+  /** Spears thrown in this volley; dogs called in all. */
+  thrown: number;
+  onGround: boolean;
+  hurtT: number;
+  /** For the leap: where from, where to. */
+  fromX: number; toX: number;
+  /** The arena between its bramble walls. */
+  arena: { x0: number; x1: number; floor: number };
+  /** The walls closed behind Sprig. */
+  closed: boolean;
+}
+/** A shockwave running along the ground from his landing: jump it. */
+export interface Wave { x: number; dir: 1 | -1; t: number; floor: number }
 export interface Foe {
   id: number;
   kind: FoeKind;
@@ -78,6 +100,9 @@ export interface World {
   foes: Foe[];
   /** Lances in the air, thrown by Cone-Bush Lancers. */
   foeShots: FoeShot[];
+  /** The stage's boss (null once there is none). */
+  boss: Boss | null;
+  waves: Wave[];
   seeds: Seed[];
   leaves: Leaf[];
   checkpoints: Checkpoint[];
@@ -88,7 +113,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind'] }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind'] }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean };
 }
@@ -121,6 +146,15 @@ export const P = {
   bud: { hp: 1, speed: 70 },
   /** Cone-Bush Lancer: throws its lance when Sprig is ahead and in reach. */
   lancer: { hp: 2, speed: 50, reach: 360, cd: 2.6, lanceV: 430, lanceLift: 140, lanceG: 420 },
+  /** The Hunt-Master: how long each part of his round lasts, his spears, his leap, his horn. */
+  hunt: {
+    hp: 46, speed: 80, stalk: 1.3, spears: 2, spearGap: 0.55, spearV: 520, spearLift: 320,
+    crouch: 0.5, leapT: 0.85, leapH: 260, waveV: 430, waveLife: 0.9, waveH: 20,
+    horn: 1.8, dogs: 1, winded: 1.2, weakMul: 2, hurtT: 0.18,
+    /** Below half health he is quicker and calls more dogs. */
+    angry: { speed: 1.15, spears: 3, dogs: 2 },
+    leaves: 10,
+  },
   hound: { hp: 1, speed: 62, chase: 250, sees: 320, leapV: 560, leapCd: 1.6 },
 };
 
@@ -149,7 +183,7 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     ledge(4390, 520, 110), ledge(4580, 450, 110),
     ground(4720, 5400),
     ledge(4980, 470, 140),
-    ground(5400, 6400, 560),
+    ground(5400, 7400, 560),
   ];
   const movers: Mover[] = [
     { x: 2620, y: 520, w: 120, h: 16, x0: 2600, x1: 2720, speed: 70, dir: 1, dx: 0 },
@@ -187,15 +221,24 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     leaf(2285, 430), leaf(2700, 450), leaf(3140, 420), leaf(3320, 330), leaf(3530, 250), leaf(3600, 250),
     leaf(4445, 470), leaf(4635, 400), leaf(5050, 420), leaf(6060, 480),
   ];
-  const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }];
+  const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }, { x: 6220, y: 560, lit: false }];
   const spawn = { x: 120, y: G - stats.body.h };
   return {
-    stats, width: 6400, height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], leaves, checkpoints,
-    goal: { x: 6180, y: 420, w: 120, h: 140 },
+    stats, width: 7400, height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], leaves, checkpoints,
+    boss: newHuntMaster(), waves: [],
+    goal: { x: 7200, y: 420, w: 120, h: 140 },
     player: newPlayer(spawn, stats),
     spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false },
   };
 }
+
+export const ARENA = { x0: 6300, x1: 7120, floor: 560 };
+export function newHuntMaster(): Boss {
+  const H = P.hunt;
+  return { x: 6900, y: ARENA.floor - 96, w: 44, h: 96, vx: 0, vy: 0, hp: H.hp, maxHp: H.hp, dir: -1, state: 'asleep', t: 0, step: 0, thrown: 0, onGround: true, hurtT: 0, fromX: 0, toX: 0, arena: { ...ARENA }, closed: false };
+}
+/** His round of attacks, over and over: stalk, spears, stalk, leap, horn (then winded). */
+const ROUND: BossState[] = ['stalk', 'spear', 'stalk', 'leap', 'horn'];
 
 const FOE_SIZE: Record<FoeKind, [number, number]> = { levy: [26, 44], hound: [40, 30], runner: [20, 46], pincushion: [34, 48], bulb: [46, 60], lancer: [24, 46], bud: [18, 30] };
 export function makeFoe(id: number, kind: FoeKind, x: number, ground: number, minX: number, maxX: number): Foe {
@@ -286,6 +329,10 @@ export function step(w: World, input: Input, dt: number) {
         strike(w, f, M.damage, p.x + p.w / 2, M.knock, p.y + p.h < f.y + 10 || M.height > 60);
       }
     }
+    const b = w.boss;
+    if (b && b.state !== 'asleep' && b.state !== 'fallen' && !p.lashHit.includes(-1) && p.lashT >= M.dur * 0.22 && p.lashT <= M.dur * 0.7 && overlap(lashBox(p, S), b)) {
+      p.lashHit.push(-1); hitBoss(w, b, M.damage);
+    }
     if (p.lashT >= M.dur) { p.lashT = 0; p.lashCd = M.cd; }
   }
 
@@ -320,6 +367,11 @@ export function step(w: World, input: Input, dt: number) {
     } else sd.vy += RANGED_GRAVITY(sd.kind) * dt;
     sd.x += sd.vx * dt; sd.y += sd.vy * dt;
     const r = P.sling.size / 2, box = { x: sd.x - r, y: sd.y - r, w: r * 2, h: r * 2 };
+    const bs = w.boss;
+    if (bs && bs.state !== 'asleep' && bs.state !== 'fallen' && !sd.hit.includes(-1) && overlap(box, bs)) {
+      sd.hit.push(-1); hitBoss(w, bs, RW.damage);
+      if (!RW.pierce) { sd.t = 99; continue; }
+    }
     const foe = w.foes.find((f) => f.deadT === 0 && !sd.hit.includes(f.id) && overlap(box, f));
     if (foe) {
       sd.hit.push(foe.id);
@@ -334,9 +386,12 @@ export function step(w: World, input: Input, dt: number) {
   // foes
   for (const f of [...w.foes]) stepFoe(w, f, dt);
   w.foes = w.foes.filter((f) => f.deadT < 0.9);
-  // lances in flight
+  if (w.boss) stepBoss(w, w.boss, dt);
+  for (const wv of w.waves) { wv.t += dt; wv.x += wv.dir * P.hunt.waveV * dt; }
+  w.waves = w.waves.filter((wv) => wv.t < P.hunt.waveLife && wv.x > ARENA.x0 && wv.x < ARENA.x1);
+  // lances and spears in flight
   for (const l of w.foeShots) {
-    l.t += dt; l.vy += P.lancer.lanceG * dt; l.x += l.vx * dt; l.y += l.vy * dt;
+    l.t += dt; l.vy += (l.kind === 'spear' ? 900 : P.lancer.lanceG) * dt; l.x += l.vx * dt; l.y += l.vy * dt;
     if (w.solids.some((s) => s.kind === 'ground' && overlap({ x: l.x - 3, y: l.y - 3, w: 6, h: 6 }, s))) { l.t = 99; w.events.push({ kind: 'thud', x: l.x, y: l.y }); }
   }
   w.foeShots = w.foeShots.filter((l) => l.t < 2.5);
@@ -347,9 +402,12 @@ export function step(w: World, input: Input, dt: number) {
     const foe = w.foes.find((f) => f.deadT === 0 && !f.asleep && overlap(p, f));
     const lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
     const thorn = S.thornProof ? undefined : w.thorns.find((t) => overlap(p, t));
+    // he only hurts to touch while he comes at you (stalking, or in a leap); busy with spears or the horn, or winded, he can be struck up close
+    const bb = w.boss && (w.boss.state === 'stalk' || (w.boss.state === 'leap' && !w.boss.onGround)) && overlap(p, w.boss) ? w.boss : null;
+    const wave = w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
     if (lance) lance.t = 99;
-    if (foe || thorn || lance) {
-      const from = foe ? foe.x + foe.w / 2 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
+    if (foe || thorn || lance || bb || wave) {
+      const from = foe ? foe.x + foe.w / 2 : bb ? bb.x + bb.w / 2 : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
       p.hp -= 1; p.invuln = S.invuln;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
@@ -364,13 +422,15 @@ export function step(w: World, input: Input, dt: number) {
     if (!l.got && overlap(p, { x: l.x - 12, y: l.y - 12, w: 24, h: 24 })) { l.got = true; w.events.push({ kind: 'leaf', x: l.x, y: l.y }); }
   }
   for (const c of w.checkpoints) {
-    if (!c.lit && p.x + p.w / 2 >= c.x && p.y + p.h <= c.y + 4) {
+    // a lantern lights as Sprig passes it, and only ever moves his waking place forward
+    if (!c.lit && p.x + p.w / 2 >= c.x && p.x + p.w / 2 < c.x + 160 && p.y + p.h <= c.y + 4 && c.x > w.spawn.x) {
       c.lit = true; w.spawn = { x: c.x - 10, y: c.y - p.h - 2 };
       p.hp = S.hearts;
       w.events.push({ kind: 'lantern', x: c.x, y: c.y });
     }
   }
-  if (overlap(p, w.goal)) { w.state = 'clear'; w.events.push({ kind: 'clear', x: p.x, y: p.y }); }
+  // the castle gate opens only once the Hunt-Master has fallen
+  if (overlap(p, w.goal) && (!w.boss || w.boss.state === 'fallen')) { w.state = 'clear'; w.events.push({ kind: 'clear', x: p.x, y: p.y }); }
 }
 
 /** The reach of the close weapon in front of Sprig (the mace's sweep also reaches over his head). */
@@ -385,6 +445,12 @@ function die(w: World) {
   w.deaths++;
   w.events.push({ kind: 'die', x: w.player.x, y: w.player.y });
   const face = w.player.face;
+  // a lost fight starts over: the walls open, the Hunt-Master is whole again, his dogs and spears are gone
+  if (w.boss && w.boss.state !== 'asleep' && w.boss.state !== 'fallen') {
+    const a = w.boss.arena;
+    w.foes = w.foes.filter((f) => !(f.kind === 'hound' && f.x > a.x0 - 40 && f.x < a.x1 + 40));
+    w.boss = newHuntMaster(); w.foeShots = []; w.waves = [];
+  }
   w.player = newPlayer(w.spawn, w.stats);
   w.player.face = face;
   w.player.invuln = 1;
@@ -459,10 +525,113 @@ function stepFoe(w: World, f: Foe, dt: number) {
   if (f.y > w.height + 60) f.deadT = 1;
 }
 
+/** The bramble walls of the arena, while the fight is on. */
+export function arenaWalls(b: Boss): Rect[] {
+  if (!b.closed || b.state === 'fallen') return [];
+  return [{ x: b.arena.x0 - 24, y: b.arena.floor - 260, w: 24, h: 260 }, { x: b.arena.x1, y: b.arena.floor - 260, w: 24, h: 260 }];
+}
+
+function hitBoss(w: World, b: Boss, dmg: number) {
+  const H = P.hunt;
+  const weak = b.state === 'horn' || b.state === 'winded';
+  b.hp -= dmg * (weak ? H.weakMul : 1); b.hurtT = H.hurtT;
+  w.events.push({ kind: 'bossHit', x: b.x + b.w / 2, y: b.y });
+  if (b.hp <= 0) {
+    b.hp = 0; b.state = 'fallen'; b.t = 0; b.vx = 0;
+    // his dogs run off, and the Gilded Leaves he took spill out of his coat
+    for (const f of w.foes) if (f.deadT === 0 && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === 'hound') f.deadT = 0.0001;
+    w.foeShots = w.foeShots.filter((l) => l.kind !== 'spear'); w.waves = [];
+    for (let i = 0; i < H.leaves; i++) w.leaves.push({ x: b.x + b.w / 2 + (i - (H.leaves - 1) / 2) * 26, y: b.arena.floor - 60 - (i % 3) * 30, got: false, t: i });
+    w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y });
+  }
+}
+
+function setBoss(b: Boss, s: BossState) { b.state = s; b.t = 0; b.thrown = 0; }
+
+function stepBoss(w: World, b: Boss, dt: number) {
+  const H = P.hunt, p = w.player;
+  b.t += dt; b.hurtT = Math.max(0, b.hurtT - dt);
+  if (b.state === 'fallen') { b.vx = 0; b.vy = Math.min(P.fallMax, b.vy + P.gravity * dt); moveBody(w, b, dt, false); return; }
+  // waits until Sprig steps into the arena; then the walls close behind him
+  if (b.state === 'asleep') {
+    if (p.x > b.arena.x0 + 20 && p.x < b.arena.x1) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y }); }
+    return;
+  }
+  const angry = b.hp <= b.maxHp / 2;
+  const speed = H.speed * (angry ? H.angry.speed : 1);
+  const dx = p.x + p.w / 2 - (b.x + b.w / 2);
+  const next = () => {
+    if (b.state === 'horn') { setBoss(b, 'winded'); return; }
+    if (b.state === 'winded') { b.step = 0; setBoss(b, ROUND[0]); return; }
+    b.step = (b.step + 1) % ROUND.length; setBoss(b, ROUND[b.step]);
+  };
+  if (b.onGround && b.state !== 'leap') b.dir = dx > 0 ? 1 : -1;
+  switch (b.state) {
+    case 'stalk':
+      b.vx = Math.abs(dx) > 110 ? b.dir * speed : 0;
+      if (b.t > H.stalk / (angry ? H.angry.speed : 1)) next();
+      break;
+    case 'spear': {
+      b.vx = 0;
+      const n = angry ? H.angry.spears : H.spears;
+      if (b.thrown < n && b.t > 0.35 + b.thrown * H.spearGap) {
+        // a boar-spear thrown in a high arc to land where Sprig is
+        const fly = Math.max(0.55, Math.min(1.1, Math.abs(dx) / H.spearV));
+        w.foeShots.push({ kind: 'spear', x: b.x + b.w / 2 + b.dir * 20, y: b.y + 16, vx: dx / fly, vy: (p.y + p.h / 2 - (b.y + 16)) / fly - 0.5 * 900 * fly, t: 0 });
+        b.thrown++;
+        w.events.push({ kind: 'throw', x: b.x, y: b.y });
+      }
+      if (b.t > 0.35 + n * H.spearGap + 0.3) next();
+      break;
+    }
+    case 'leap':
+      if (b.thrown === 0) {
+        // crouch first (still on the ground), then spring at where Sprig is
+        b.vx = 0;
+        if (b.t > H.crouch) {
+          b.fromX = b.x; b.toX = Math.max(b.arena.x0 + 10, Math.min(b.arena.x1 - b.w - 10, p.x + p.w / 2 - b.w / 2));
+          b.vx = (b.toX - b.fromX) / H.leapT; b.vy = -Math.sqrt(2 * P.gravity * H.leapH); b.onGround = false; b.thrown = 1;
+        }
+      } else if (b.onGround) {
+        // landed: shockwaves run out both ways along the ground
+        for (const d of [-1, 1] as const) w.waves.push({ x: b.x + b.w / 2 + d * 30, dir: d, t: 0, floor: b.arena.floor });
+        w.events.push({ kind: 'stomp', x: b.x + b.w / 2, y: b.y + b.h });
+        b.vx = 0; next();
+      }
+      break;
+    case 'horn':
+      b.vx = 0;
+      if (b.thrown === 0 && b.t > H.horn * 0.6) {
+        // the horn's call: war dogs leap in from the arena's ends
+        const n = angry ? H.angry.dogs : H.dogs;
+        for (let i = 0; i < n; i++) {
+          const side = i % 2 === 0 ? (dx > 0 ? 1 : -1) : (dx > 0 ? -1 : 1);
+          const x = side > 0 ? b.arena.x1 - 60 - i * 20 : b.arena.x0 + 20 + i * 20;
+          const dog = makeFoe(Math.max(0, ...w.foes.map((f) => f.id)) + 1, 'hound', x, b.arena.floor, b.arena.x0 + 10, b.arena.x1 - 10);
+          dog.dir = side > 0 ? -1 : 1; dog.vy = -380; dog.onGround = false;
+          w.foes.push(dog);
+        }
+        b.thrown = 1;
+        w.events.push({ kind: 'horn', x: b.x, y: b.y });
+      }
+      if (b.t > H.horn) next();
+      break;
+    case 'winded':
+      b.vx = 0;
+      if (b.t > H.winded) next();
+      break;
+    default: break;
+  }
+  b.vy = Math.min(P.fallMax, b.vy + P.gravity * dt);
+  moveBody(w, b, dt, false);
+  b.x = Math.max(b.arena.x0, Math.min(b.arena.x1 - b.w, b.x));
+}
+
 /** Move a body by its velocity, x then y, against ground (all sides), ledges and movers (from above only). */
 function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolean; riding?: Mover | null }, dt: number, isPlayer: boolean) {
   b.x += b.vx * dt;
-  for (const s of w.solids) {
+  const walls: Solid[] = w.boss ? arenaWalls(w.boss).map((r) => ({ ...r, kind: 'ground' as const })) : [];
+  for (const s of walls.length ? [...w.solids, ...walls] : w.solids) {
     if (s.kind !== 'ground' || !overlap(b, s)) continue;
     if (b.vx > 0) b.x = s.x - b.w; else if (b.vx < 0) b.x = s.x + s.w;
     else b.x = b.x + b.w / 2 < s.x + s.w / 2 ? s.x - b.w : s.x + s.w;

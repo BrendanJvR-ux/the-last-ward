@@ -5,7 +5,7 @@ const none: Input = { left: false, right: false, jump: false, lash: false };
 const DT = 1 / 120;
 const run = (w: World, secs: number, inp: Partial<Input> = {}) => { for (let t = 0; t < secs; t += DT) step(w, { ...none, ...inp }, DT); };
 /** A world with no foes, so movement can be watched alone. */
-const quiet = () => { const w = newWorld(); w.foes = []; return w; };
+const quiet = () => { const w = newWorld(); w.foes = []; w.boss = null; return w; };
 
 describe('Sprig: moving', () => {
   it('falls onto the ground and stands there', () => {

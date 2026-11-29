@@ -96,6 +96,11 @@ function onEvents(w: World) {
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
       case 'thud': sfx.noise(0.05, 600, 0.05); break;
+      case 'arena': banner = { text: 'The Hunt-Master bars the gate!', t: 3 }; hornCall(); break;
+      case 'horn': hornCall(); break;
+      case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
+      case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
+      case 'bossFell': banner = { text: 'The Hunt-Master falls! The gate is open.', t: 4 }; sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
@@ -114,6 +119,8 @@ function onEvents(w: World) {
     }
   }
 }
+/** The Hunt-Master's horn: a long low call, rising and falling. */
+function hornCall() { sfx.tone(146, 164, 0.9, 'sawtooth', 0.05); setTimeout(() => sfx.tone(164, 110, 0.9, 'sawtooth', 0.05), 600); }
 function addSap(n: number) {
   const gained = gainSap(save, n);
   writeSave(save);

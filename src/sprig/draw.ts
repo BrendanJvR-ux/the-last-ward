@@ -1,6 +1,6 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
-import type { World, Player, Foe, Solid, Rect } from './world';
+import { arenaWalls, P as PHYS, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave } from './world';
 import type { Stats, Form, MainId, RangedId } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -143,10 +143,12 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.drawImage(L.stage, 0, 0);
   for (const m of w.movers) raft(ctx, m);
   for (const c of w.checkpoints) lanternPost(ctx, c.x, c.y, c.lit, t);
-  gate(ctx, w.goal, t);
+  gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
-  for (const l of w.foeShots) lanceInFlight(ctx, l.x, l.y, l.vx, l.vy);
+  if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); drawHuntMaster(ctx, w.boss, t); }
+  for (const wv of w.waves) shockwave(ctx, wv);
+  for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : lanceInFlight(ctx, l.x, l.y, l.vx, l.vy);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   drawSprig(ctx, w.player, t, w.stats);
   ctx.restore();
@@ -177,7 +179,7 @@ function lanternPost(ctx: C, x: number, y: number, lit: boolean, t: number) {
   if (lit) inkFlame(ctx, lx, ly + 20, 11, 0.12 + Math.sin(t * 7) * 0.08);
   else { ctx.fillStyle = INK2; ctx.fillRect(lx - 1, ly + 14, 2, 6); }
 }
-function gate(ctx: C, g: Rect, t: number) {
+function gate(ctx: C, g: Rect, t: number, shut = false) {
   // the castle's postern gate: two little towers and an open door with light inside
   const x = g.x, y = g.y + g.h;
   ctx.fillStyle = PAPER; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
@@ -191,7 +193,13 @@ function gate(ctx: C, g: Rect, t: number) {
   const door = () => { ctx.beginPath(); ctx.moveTo(x + 30, y); ctx.lineTo(x + 30, y - 70); ctx.arc(x + g.w / 2, y - 70, g.w / 2 - 30, Math.PI, 0); ctx.lineTo(x + g.w - 30, y); ctx.closePath(); };
   const glow = ctx.createLinearGradient(0, y - 110, 0, y);
   glow.addColorStop(0, 'rgba(250,214,130,0.9)'); glow.addColorStop(1, 'rgba(240,180,90,0.6)');
-  ctx.fillStyle = glow; door(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = shut ? '#4a3626' : glow; door(); ctx.fill(); ctx.stroke();
+  if (shut) {
+    // the portcullis is down until the Hunt-Master falls
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
+    for (let k = x + 36; k < x + g.w - 30; k += 10) { ctx.beginPath(); ctx.moveTo(k, y - 108); ctx.lineTo(k, y); ctx.stroke(); }
+    for (let yy = y - 96; yy < y; yy += 16) { ctx.beginPath(); ctx.moveTo(x + 30, yy); ctx.lineTo(x + g.w - 30, yy); ctx.stroke(); }
+  }
   ctx.fillStyle = INK; for (let k = x + 14; k < x + g.w - 10; k += 16) ctx.fillRect(k, y - 132, 10, 12);
 }
 function goldLeaf(ctx: C, x: number, y: number, t: number) {
@@ -208,6 +216,115 @@ function goldLeaf(ctx: C, x: number, y: number, t: number) {
 const FOE_FILL: Record<Foe['kind'], string> = { levy: '#8a7056', hound: '#6e5640', runner: '#94795c', pincushion: '#7d6650', bulb: '#a08a6e', lancer: '#8a7056', bud: '#9a8064' };
 /** How large each is drawn, from its ink study, to fit its box. */
 const FOE_SCALE: Record<Foe['kind'], number> = { levy: 1.45, hound: 1.35, runner: 0.95, pincushion: 1.15, bulb: 1.05, lancer: 1.35, bud: 0.95 };
+// ── The Hunt-Master ────────────────────────────────────────────────────────
+
+/** The bramble walls that close the arena: thick tangled stems, thorns, a few red hips. */
+function brambleWall(ctx: C, r: Rect, t: number) {
+  // a thicket much wider than the wall itself: arching stems, thorns, leaves and red hips
+  const R = rng(Math.round(r.x));
+  const cx = r.x + r.w / 2, half = 46;
+  ctx.save();
+  ctx.fillStyle = 'rgba(58,34,18,0.18)'; ctx.beginPath(); ctx.ellipse(cx, r.y + r.h, half + 10, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const x0 = cx + (R() - 0.5) * half * 1.6, top = r.y + R() * r.h * 0.35, lean = (R() - 0.5) * half * 1.8, sway = Math.sin(t * 2 + i) * 2;
+    ctx.lineWidth = 2 + R() * 2.4;
+    ctx.beginPath(); ctx.moveTo(x0, r.y + r.h); ctx.bezierCurveTo(x0 + lean * 0.3, r.y + r.h * 0.65, x0 + lean + sway, top + r.h * 0.2, x0 + lean * 0.6 + sway, top); ctx.stroke();
+  }
+  ctx.lineWidth = 1; ctx.beginPath();
+  for (let k = 0; k < 70; k++) { const x = cx + (R() - 0.5) * half * 2, y = r.y + R() * r.h; ctx.moveTo(x, y); ctx.lineTo(x + (R() < 0.5 ? -5 : 5), y - 3); }
+  ctx.stroke();
+  for (let k = 0; k < 10; k++) leafShape(ctx, cx + (R() - 0.5) * half * 1.8, r.y + R() * r.h * 0.9, R() * Math.PI * 2, 9 + R() * 5);
+  ctx.fillStyle = RED; for (let k = 0; k < 9; k++) { ctx.beginPath(); ctx.arc(cx + (R() - 0.5) * half * 1.8, r.y + R() * r.h, 2.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+function shockwave(ctx: C, wv: Wave) {
+  const k = wv.t / PHYS.hunt.waveLife;
+  ctx.save(); ctx.globalAlpha = 1 - k * 0.6;
+  ctx.fillStyle = 'rgba(92,70,50,0.5)'; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(wv.x - 18, wv.floor); ctx.quadraticCurveTo(wv.x - wv.dir * 6, wv.floor - PHYS.hunt.waveH * 1.6, wv.x + wv.dir * 14, wv.floor); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(58,34,18,0.7)'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(wv.x - wv.dir * (8 + i * 7), wv.floor - 4 - (i % 2) * 6, 2 - i * 0.3, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+/** A boar-spear with a leaf-shaped head and a crossbar, pointing where it flies. */
+function spearInFlight(ctx: C, x: number, y: number, vx: number, vy: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(vy, vx));
+  ctx.strokeStyle = INK; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-44, 0); ctx.lineTo(6, 0); ctx.stroke();
+  ctx.strokeStyle = BARK; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.fillStyle = '#d8c7a8'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(6, -5); ctx.lineTo(1, 0); ctx.lineTo(6, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(0, 6); ctx.stroke();
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(-2, 1); ctx.quadraticCurveTo(-10, 8, -18, 7); ctx.lineTo(-12, 2); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+/** The Hunt-Master in his pose: stalking, throwing, crouched, leaping, winding the horn, winded, or fallen. */
+export function drawHuntMaster(ctx: C, b: Boss, t: number) {
+  const R = rng(71);
+  const x = b.x + b.w / 2, y = b.y + b.h;
+  ctx.save();
+  if (b.state === 'fallen') { ctx.globalAlpha = Math.max(0.25, 1 - b.t / 3); ctx.translate(x, y); ctx.rotate(-b.dir * Math.min(1.3, b.t * 2)); ctx.translate(-x, -y); }
+  if (b.hurtT > 0) ctx.globalAlpha *= 0.6;
+  ctx.translate(x, y); ctx.scale(b.dir * 0.74, 0.74);
+  groundWash(ctx, 0, 2, 40, 7, b.onGround ? 0.5 : 0.15);
+  const st = b.state, k = b.t;
+  const crouch = st === 'leap' && b.onGround ? Math.min(1, k / PHYS.hunt.crouch) * 12 : st === 'winded' ? 8 : 0;
+  ctx.translate(0, crouch);
+  const walk = st === 'stalk' ? Math.sin(t * 9) * 7 : 0;
+  // root legs under the coat
+  const segs: Seg[] = [];
+  for (const [fx, sw] of [[-9, walk], [9, -walk]] as [number, number][]) segs.push({ x1: fx * 0.4, y1: -34, x2: fx + sw * 0.4, y2: -16 - crouch * 0.4, w: 5 }, { x1: fx + sw * 0.4, y1: -16 - crouch * 0.4, x2: fx * 1.3 + sw, y2: -crouch, w: 4 });
+  limbs(ctx, segs, R, true);
+  // the long patched coat
+  const coat = () => { ctx.beginPath(); ctx.moveTo(-13, -92); ctx.quadraticCurveTo(-22, -60, -26, -24); ctx.lineTo(-8, -20); ctx.lineTo(-4, -30); ctx.lineTo(6, -20); ctx.lineTo(26, -26); ctx.quadraticCurveTo(22, -60, 13, -92); ctx.closePath(); };
+  ctx.fillStyle = '#7d6650'; coat(); ctx.fill();
+  ctx.save(); coat(); ctx.clip();
+  hatch(ctx, coat, [-28, -94, 56, 76], 1.1, 1.8, 0.45, INK, R);
+  for (const [px, py] of [[-12, -50], [8, -70], [10, -38]]) { ctx.fillStyle = BARK; ctx.fillRect(px - 5, py - 4, 10, 8); ctx.strokeStyle = INK; ctx.lineWidth = 0.6; ctx.strokeRect(px - 5, py - 4, 10, 8); }
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.5; coat(); ctx.stroke();
+  ctx.strokeStyle = RED; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-18, -58); ctx.lineTo(18, -56); ctx.stroke();
+  // arms and what they hold
+  const hornUp = st === 'horn';
+  const throwing = st === 'spear' ? (k % PHYS.hunt.spearGap) / PHYS.hunt.spearGap : 0;
+  const armA: Seg[] = hornUp
+    ? [{ x1: 10, y1: -86, x2: 20, y2: -96, w: 4.4 }, { x1: 20, y1: -96, x2: 14, y2: -106, w: 3.4 }]
+    : st === 'spear' ? [{ x1: 10, y1: -86, x2: 6 - throwing * 4 + (throwing > 0.5 ? 26 : 0), y2: -104 + (throwing > 0.5 ? 18 : 0), w: 4.4 }]
+      : [{ x1: 10, y1: -86, x2: 22, y2: -74, w: 4.4 }, { x1: 22, y1: -74, x2: 30, y2: -84, w: 3.4 }];
+  limbs(ctx, [...armA, { x1: -10, y1: -86, x2: -20, y2: -70, w: 4.4 }, { x1: -20, y1: -70, x2: -20, y2: -58, w: 3.4 }], R, true);
+  if (st !== 'spear' && st !== 'horn' && st !== 'fallen') {
+    // the boar-spear held upright
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(30, -crouch * 0.2); ctx.lineTo(32, -150); ctx.stroke();
+    ctx.strokeStyle = BARK; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#d8c7a8'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(32, -150); ctx.lineTo(27, -134); ctx.lineTo(32, -128); ctx.lineTo(37, -134); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(32, -124); ctx.quadraticCurveTo(44, -118 + Math.sin(t * 4) * 2, 52, -120); ctx.lineTo(46, -112); ctx.quadraticCurveTo(40, -114, 32, -116); ctx.closePath(); ctx.fill();
+  }
+  // the horn: on its strap, or raised to the mouth with the call rolling out
+  const horn = (hx: number, hy: number, a: number) => {
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(a);
+    const hp = () => { ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(10, -6, 22, 0, 22, 12); ctx.lineTo(16, 14); ctx.bezierCurveTo(16, 4, 8, 2, 2, 4); ctx.closePath(); };
+    ctx.fillStyle = '#e8dcc2'; hp(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.1; hp(); ctx.stroke();
+    ctx.restore();
+  };
+  if (hornUp) {
+    horn(10, -106, -1.6);
+    ctx.strokeStyle = 'rgba(58,34,18,0.55)'; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) { const r = 14 + ((t * 40 + i * 14) % 42); ctx.globalAlpha = 1 - r / 56; ctx.beginPath(); ctx.arc(18, -126, r, -1.1, 0.4); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  } else horn(8, -54, 0);
+  // hood, protea crown and bark mask
+  const hood = () => { ctx.beginPath(); ctx.moveTo(-16, -88); ctx.bezierCurveTo(-22, -116, 0, -134, 14, -118); ctx.bezierCurveTo(22, -108, 18, -94, 16, -88); ctx.closePath(); };
+  ctx.fillStyle = '#5e4a38'; hood(); ctx.fill(); hatch(ctx, hood, [-24, -134, 46, 48], 0.6, 1.6, 0.4, INK, R); ctx.strokeStyle = INK; ctx.lineWidth = 1.3; hood(); ctx.stroke();
+  for (let i = 0; i < 9; i++) { const a = -Math.PI / 2 + (i - 4) * 0.28; leafShape(ctx, -2 + Math.cos(a) * 6, -124 + Math.sin(a) * 4, a, 16 + (4 - Math.abs(i - 4)) * 2); }
+  ctx.fillStyle = '#e8dcc2'; ctx.beginPath(); ctx.ellipse(2, -104, 8, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(4, -107, 3.4, st === 'winded' ? 0.8 : 2.4, 0, 0, Math.PI * 2); ctx.fill();
+  if (st !== 'winded') { ctx.fillStyle = '#e0b040'; ctx.beginPath(); ctx.arc(4.6, -107, 1.2, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+  // winded: little puffs of breath and circling stars over his head
+  if (b.state === 'winded') {
+    ctx.fillStyle = GOLD; ctx.strokeStyle = INK; ctx.lineWidth = 0.6;
+    for (let i = 0; i < 3; i++) { const a = t * 3 + i * 2.1; const sx = x + Math.cos(a) * 22, sy = b.y - 6 + Math.sin(a) * 6; ctx.beginPath(); for (let j = 0; j < 10; j++) { const r = j % 2 ? 2 : 5, aa = (j / 10) * Math.PI * 2; ctx.lineTo(sx + Math.cos(aa) * r, sy + Math.sin(aa) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  }
+}
+
 /** A Cone-Bush Lancer's thrown lance, pointing where it flies. */
 function lanceInFlight(ctx: C, x: number, y: number, vx: number, vy: number) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(vy, vx)); ctx.scale(1.3, 1.3); ctx.translate(-12, 0); thornLance(ctx); ctx.restore();
@@ -531,6 +648,18 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
   ctx.textAlign = 'right'; ctx.font = 'italic 20px Palatino, Georgia, serif';
   const tm = Math.floor(w.time);
   ctx.fillText(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);
+  const b = w.boss;
+  if (b && b.closed && (b.state !== 'fallen' || b.t < 2)) {
+    // the Hunt-Master's health, at the foot of the screen
+    const bw = 560, bx = VIEW.w / 2 - bw / 2, by = VIEW.h - 56;
+    ctx.fillStyle = 'rgba(228,211,182,0.85)'; ctx.fillRect(bx - 14, by - 34, bw + 28, 58);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.strokeRect(bx - 14, by - 34, bw + 28, 58);
+    ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.font = 'italic 600 20px Palatino, Georgia, serif';
+    const weak = b.state === 'horn' || b.state === 'winded';
+    ctx.fillText(weak ? 'The Hunt-Master · winded: strike now!' : 'The Hunt-Master', VIEW.w / 2, by - 12);
+    ctx.strokeRect(bx, by, bw, 12);
+    ctx.fillStyle = weak ? '#c39634' : '#a3201f'; ctx.fillRect(bx + 2, by + 2, (bw - 4) * (b.hp / b.maxHp), 8);
+  }
   if (banner && banner.t > 0) {
     ctx.save(); ctx.globalAlpha = Math.min(1, banner.t);
     ctx.textAlign = 'center'; ctx.font = 'italic 600 30px Palatino, Georgia, serif';
