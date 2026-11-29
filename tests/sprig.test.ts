@@ -84,15 +84,25 @@ describe('Sprig: fighting', () => {
     expect(w.foes).toHaveLength(0);
   });
 
-  it('touching a foe costs a heart, knocks you back and gives a moment of grace', () => {
+  it('running into a foe does no harm', () => {
     const w = newWorld();
     const f = w.foes[0]; w.foes = [f];
     w.player.x = f.x - w.player.w + 4; w.player.y = f.y + f.h - w.player.h;
+    run(w, 0.5, { right: true });
+    expect(w.player.hp).toBe(P.hp);
+    expect(w.events.some((e) => e.kind === 'hurt')).toBe(false);
+  });
+
+  it('a thrown lance costs a heart, knocks you back and gives a moment of grace', () => {
+    const w = newWorld(); w.foes = [];
+    const p = w.player;
+    w.foeShots.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, vx: -200, vy: 0, t: 0 });
     step(w, none, DT);
-    expect(w.player.hp).toBe(P.hp - 1);
-    expect(w.player.invuln).toBeGreaterThan(0);
+    expect(p.hp).toBe(P.hp - 1);
+    expect(p.invuln).toBeGreaterThan(0);
+    w.foeShots.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, vx: -200, vy: 0, t: 0 });
     step(w, none, DT);
-    expect(w.player.hp).toBe(P.hp - 1); // no second hit while flashing
+    expect(p.hp).toBe(P.hp - 1); // no second hit while flashing
   });
 
   it('a fall into a pit sends you back to the last lit lantern', () => {

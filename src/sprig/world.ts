@@ -710,15 +710,13 @@ export function step(w: World, input: Input, dt: number) {
   // hurts: foes, thorns, the pit
   p.invuln = Math.max(0, p.invuln - dt);
   if (p.invuln === 0) {
-    const foe = w.foes.find((f) => f.deadT === 0 && !f.asleep && overlap(p, f));
+    // running into a creep or a boss does no harm: only what they throw, their shockwaves and bramble thorns hurt
     const lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
     const thorn = S.thornProof ? undefined : w.thorns.find((t) => overlap(p, t));
-    // he only hurts to touch while he comes at you (stalking, or in a leap); busy with spears or the horn, or winded, he can be struck up close
-    const bb = w.boss && (w.boss.state === 'stalk' || (w.boss.state === 'leap' && !w.boss.onGround)) && overlap(p, w.boss) ? w.boss : null;
     const wave = w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
     if (lance) lance.t = 99;
-    if (foe || thorn || lance || bb || wave) {
-      const from = foe ? foe.x + foe.w / 2 : bb ? bb.x + bb.w / 2 : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
+    if (thorn || lance || wave) {
+      const from = wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
       p.hp -= w.hurt; p.invuln = S.invuln;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
