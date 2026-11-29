@@ -14,21 +14,25 @@ const RED = '#a3201f', BARK = '#cbb99a', EARTH = '#d9c6a2';
 // ── Static layers, drawn once ─────────────────────────────────────────────
 
 /** The far sky and hills, the middle distance, and the stage itself, each a long strip scrolled at its own rate. */
-export interface Layers { far: HTMLCanvasElement; mid: HTMLCanvasElement; stage: HTMLCanvasElement; farK: number; midK: number }
+export interface Layers {
+  far: HTMLCanvasElement; mid: HTMLCanvasElement; stage: HTMLCanvasElement; farK: number; midK: number;
+  /** Where smoke rises from chimneys (in each strip's own coordinates), and where the windmill's sails turn. */
+  smokeFar: { x: number; y: number }[]; smokeMid: { x: number; y: number }[]; mills: { x: number; y: number }[];
+}
 
 export function buildLayers(w: World): Layers {
   const farK = 0.2, midK = 0.45;
   const far = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * farK) + 40, VIEW.h);
   const mid = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * midK) + 40, VIEW.h);
   const stage = strip(w.width, VIEW.h);
-  paintFar(far.getContext('2d')!, far.width);
-  paintMid(mid.getContext('2d')!, mid.width);
+  const smokeFar = paintFar(far.getContext('2d')!, far.width);
+  const { smoke: smokeMid, mills } = paintMid(mid.getContext('2d')!, mid.width);
   paintStage(stage.getContext('2d')!, w);
-  return { far, mid, stage, farK, midK };
+  return { far, mid, stage, farK, midK, smokeFar, smokeMid, mills };
 }
 function strip(wd: number, h: number) { const c = document.createElement('canvas'); c.width = wd; c.height = h; return c; }
 
-function paintFar(ctx: C, wd: number) {
+function paintFar(ctx: C, wd: number): { x: number; y: number }[] {
   const R = rng(3);
   // dusk paper: warm at the horizon, a little grey above
   const g = ctx.createLinearGradient(0, 0, 0, VIEW.h);
@@ -52,9 +56,24 @@ function paintFar(ctx: C, wd: number) {
   // a few far barrows and standing stones
   ctx.fillStyle = 'rgba(110,90,66,0.35)';
   for (let x = 200; x < wd; x += 340 + R() * 300) { ctx.beginPath(); ctx.ellipse(x, 452, 40 + R() * 30, 14, 0, Math.PI, Math.PI * 2); ctx.fill(); if (R() < 0.5) ctx.fillRect(x + 60, 420, 6, 30); }
+  // far farmsteads with smoking chimneys, a church spire, sheep on the slopes, a line of telegraph-thin fence
+  const smoke: { x: number; y: number }[] = [];
+  ctx.strokeStyle = 'rgba(58,34,18,0.35)'; ctx.lineWidth = 1;
+  for (let x = 420; x < wd - 200; x += 700 + R() * 500) {
+    const y = 452 - R() * 10;
+    ctx.fillStyle = 'rgba(150,128,100,0.55)'; ctx.fillRect(x, y - 14, 26, 14); ctx.strokeRect(x, y - 14, 26, 14);
+    ctx.fillStyle = 'rgba(120,98,74,0.6)'; ctx.beginPath(); ctx.moveTo(x - 3, y - 14); ctx.lineTo(x + 13, y - 26); ctx.lineTo(x + 29, y - 14); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillRect(x + 19, y - 28, 3, 8);
+    smoke.push({ x: x + 20.5, y: y - 29 });
+    if (R() < 0.6) for (let k = 0; k < 4 + R() * 5; k++) { ctx.fillStyle = 'rgba(244,236,220,0.7)'; ctx.beginPath(); ctx.ellipse(x + 50 + R() * 60, y - 2 + R() * 6, 2.4, 1.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(58,34,18,0.3)'; ctx.stroke(); }
+  }
+  const spire = wd * 0.47;
+  ctx.fillStyle = 'rgba(120,98,74,0.5)'; ctx.fillRect(spire, 420, 12, 34); ctx.beginPath(); ctx.moveTo(spire - 2, 420); ctx.lineTo(spire + 6, 388); ctx.lineTo(spire + 14, 420); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(58,34,18,0.25)'; ctx.beginPath(); for (let x = 0; x < wd; x += 46) { ctx.moveTo(x, 462); ctx.lineTo(x, 455); } ctx.moveTo(0, 458); ctx.lineTo(wd, 458); ctx.stroke();
+  return smoke;
 }
 
-function paintMid(ctx: C, wd: number) {
+function paintMid(ctx: C, wd: number): { smoke: { x: number; y: number }[]; mills: { x: number; y: number }[] } {
   const R = rng(5);
   // rolling fields with hedge lines
   ctx.fillStyle = 'rgba(200,182,148,0.8)'; ctx.beginPath(); ctx.moveTo(0, VIEW.h);
@@ -64,11 +83,80 @@ function paintMid(ctx: C, wd: number) {
   for (let x = 0; x < wd; x += 90) { ctx.beginPath(); ctx.moveTo(x, 520 + R() * 10); ctx.lineTo(x + 70, 515 + R() * 10); ctx.stroke(); }
   // the windmill and a few trees along the way, and the castle near the end
   ctx.save(); ctx.globalAlpha = 0.75;
-  windmillBody(ctx, wd * 0.18, 500); windmillSails(ctx, wd * 0.18, 446, 0.4);
+  const mills = [{ x: wd * 0.18, y: 446 }, { x: wd * 0.63, y: 446 }];
+  for (const m of mills) windmillBody(ctx, m.x, 500);
   for (let x = 120; x < wd - 300; x += 260 + R() * 200) tree(ctx, x, 505, 0.7 + R() * 0.5, R);
+  // haystacks and a cottage or two along the hedges
+  const smoke: { x: number; y: number }[] = [];
+  for (let x = 300; x < wd - 400; x += 500 + R() * 400) {
+    if (R() < 0.5) {
+      ctx.fillStyle = 'rgba(200,168,110,0.8)'; ctx.strokeStyle = 'rgba(58,34,18,0.5)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x - 16, 512); ctx.quadraticCurveTo(x - 14, 486, x, 482); ctx.quadraticCurveTo(x + 14, 486, x + 16, 512); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); for (let k = -10; k <= 10; k += 4) { ctx.moveTo(x + k, 510); ctx.lineTo(x + k * 0.6, 490); } ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(216,199,168,0.9)'; ctx.strokeStyle = 'rgba(58,34,18,0.6)'; ctx.lineWidth = 1.2;
+      ctx.fillRect(x, 488, 40, 24); ctx.strokeRect(x, 488, 40, 24);
+      ctx.fillStyle = 'rgba(140,110,80,0.85)'; ctx.beginPath(); ctx.moveTo(x - 5, 488); ctx.lineTo(x + 20, 470); ctx.lineTo(x + 45, 488); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(58,34,18,0.7)'; ctx.fillRect(x + 8, 496, 7, 16); ctx.fillRect(x + 25, 495, 8, 7);
+      ctx.fillRect(x + 30, 468, 5, 12);
+      smoke.push({ x: x + 32.5, y: 467 });
+    }
+  }
   ctx.restore();
   // Goosebridge castle far ahead
   ctx.save(); ctx.globalAlpha = 0.55; ctx.translate(wd - 380, 505); castleSil(ctx); ctx.restore();
+  return { smoke, mills };
+}
+
+// ── Light life in the background: drawn each frame, kept faint ───────────────
+
+/** Soft clouds drifting across, and chimney smoke on the far hills. */
+function ambientFar(ctx: C, L: Layers, camX: number, camY: number, t: number) {
+  const SPAN = SEE.w + 600;
+  for (let i = 0; i < 5; i++) {
+    const x = (((i * 420 + t * (5 + i)) - camX * 0.08) % SPAN + SPAN) % SPAN - 300, y = 70 + (i * 53) % 150;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, 90);
+    g.addColorStop(0, 'rgba(250,244,230,0.45)'); g.addColorStop(1, 'rgba(250,244,230,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 130, 34, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  const ox = -camX * L.farK, oy = -camY * 0.3;
+  for (const sm of L.smokeFar) smokePuffs(ctx, sm.x + ox, sm.y + oy, t + sm.x, 0.5);
+}
+/** The windmills turning, smoke from the nearer cottages, and birds crossing the sky in loose flocks. */
+function ambientMid(ctx: C, L: Layers, camX: number, camY: number, t: number) {
+  const ox = -camX * L.midK, oy = -camY * 0.6;
+  ctx.save(); ctx.globalAlpha = 0.75;
+  for (const m of L.mills) if (m.x + ox > -120 && m.x + ox < SEE.w + 120) windmillSails(ctx, m.x + ox, m.y + oy, t * 0.35 + m.x);
+  ctx.restore();
+  for (const sm of L.smokeMid) if (sm.x + ox > -60 && sm.x + ox < SEE.w + 60) smokePuffs(ctx, sm.x + ox, sm.y + oy, t + sm.x, 0.8);
+  const SPAN = SEE.w + 400;
+  ctx.strokeStyle = 'rgba(58,34,18,0.55)'; ctx.lineWidth = 1; ctx.lineCap = 'round';
+  for (let f = 0; f < 3; f++) {
+    const fx = (((f * 520 + t * (18 + f * 6)) - camX * 0.25) % SPAN + SPAN) % SPAN - 200, fy = 120 + f * 60 + Math.sin(t * 0.3 + f) * 14;
+    for (let b = 0; b < 4 + f; b++) {
+      const bx = fx - b * 16 - (b % 2) * 6, by = fy + (b % 3) * 9 + Math.sin(t * 2 + b) * 2, flap = Math.sin(t * 9 + b * 1.7) * 2.2, s = 3.2;
+      ctx.beginPath(); ctx.moveTo(bx - s, by - flap); ctx.quadraticCurveTo(bx - s * 0.4, by - 1, bx, by); ctx.quadraticCurveTo(bx + s * 0.4, by - 1, bx + s, by - flap); ctx.stroke();
+    }
+  }
+}
+function smokePuffs(ctx: C, x: number, y: number, t: number, k: number) {
+  for (let i = 0; i < 4; i++) {
+    const u = ((t * 0.25 + i / 4) % 1), r = (2 + u * 7) * k;
+    ctx.fillStyle = `rgba(120,104,86,${0.28 * (1 - u)})`;
+    ctx.beginPath(); ctx.arc(x + Math.sin(t * 0.8 + i) * 4 * k + u * 10 * k, y - u * 40 * k, r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+/** Seed fluff drifting on the evening air, just in front of the stage. */
+function ambientNear(ctx: C, camX: number, t: number) {
+  const SPAN = SEE.w + 200;
+  for (let i = 0; i < 16; i++) {
+    const x = ((i * 157 + t * (10 + (i % 5) * 4) - camX * 1.1) % SPAN + SPAN) % SPAN - 100;
+    const y = 120 + ((i * 97) % 360) + Math.sin(t * 0.7 + i * 1.3) * 18;
+    ctx.strokeStyle = 'rgba(244,236,220,0.6)'; ctx.lineWidth = 0.6; ctx.beginPath();
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + t * 0.5; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(58,34,18,0.5)'; ctx.beginPath(); ctx.arc(x, y, 0.8, 0, Math.PI * 2); ctx.fill();
+  }
 }
 function tree(ctx: C, x: number, y: number, k: number, R: () => number) {
   const segs: Seg[] = [{ x1: x, y1: y, x2: x, y2: y - 40 * k, w: 6 * k }];
@@ -138,7 +226,9 @@ function sign(ctx: C, x: number, y: number, text: string) {
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
+  ambientFar(ctx, L, camX, camY, t);
   ctx.drawImage(L.mid, -camX * L.midK, -camY * 0.6);
+  ambientMid(ctx, L, camX, camY, t);
   ctx.translate(-camX, -camY);
   ctx.drawImage(L.stage, 0, 0);
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
@@ -150,7 +240,17 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const wv of w.waves) shockwave(ctx, wv);
   for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : lanceInFlight(ctx, l.x, l.y, l.vx, l.vy);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
+  for (const d of w.drops) dropInk(ctx, d, t);
   drawSprig(ctx, w.player, t, w.stats);
+  for (const fl of w.floats) {
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - fl.t / 1.4);
+    ctx.font = 'italic 600 15px Palatino, Georgia, serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(239,228,204,0.9)'; ctx.strokeText(fl.text, fl.x, fl.y);
+    ctx.fillStyle = fl.gold ? '#8a6a1a' : '#4f6b2a'; ctx.fillText(fl.text, fl.x, fl.y);
+    ctx.restore();
+  }
+  ctx.translate(camX, camY);
+  ambientNear(ctx, camX, t);
   ctx.restore();
 }
 
@@ -172,6 +272,19 @@ function liftSlab(ctx: C, m: Rect & { lift?: { y0: number } }) {
   const cy = top + 40 + ((m.lift?.y0 ?? 0) + 240 - m.y) * 0.5;
   ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(m.x - 8, top + 40); ctx.lineTo(m.x - 8, cy); ctx.stroke();
   ctx.fillStyle = '#cbb99a'; ctx.beginPath(); ctx.ellipse(m.x - 8, cy + 10, 9, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+/** A fallen creep's spoils on the ground: a Gilded Leaf, or a drop of protea nectar. They blink as they fade. */
+function dropInk(ctx: C, d: { kind: 'leaf' | 'nectar'; x: number; y: number; w: number; h: number; t: number }, t: number) {
+  const left = PHYS.spoils.fade - d.t;
+  if (left < 2.5 && Math.floor(left * 8) % 2 === 0) return;
+  const cx = d.x + d.w / 2, cy = d.y + d.h / 2 + Math.sin(t * 3 + d.x) * 1.5;
+  if (d.kind === 'leaf') { ctx.save(); ctx.translate(cx, cy); ctx.scale(0.8, 0.8); goldLeaf(ctx, 0, 0, t + d.x); ctx.restore(); return; }
+  const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, 18);
+  g.addColorStop(0, 'rgba(240,120,110,0.55)'); g.addColorStop(1, 'rgba(240,120,110,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 18, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#c23a30'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx, cy - 8); ctx.quadraticCurveTo(cx + 7, cy + 1, cx + 5, cy + 4); ctx.arc(cx, cy + 3, 5.2, 0.2, Math.PI - 0.2); ctx.quadraticCurveTo(cx - 7, cy + 1, cx, cy - 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.ellipse(cx - 2, cy + 1, 1.2, 2.2, 0.4, 0, Math.PI * 2); ctx.fill();
 }
 function raft(ctx: C, m: Rect) {
   const R = rng(8);
@@ -664,6 +777,18 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
   ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.strokeRect(barX, 38, barW, 12);
   ctx.fillStyle = '#6b8a3a'; ctx.fillRect(barX + 2, 40, (barW - 4) * Math.min(1, lvl.into / lvl.need), 8);
   ctx.fillStyle = INK; ctx.font = 'italic 13px Palatino, Georgia, serif'; ctx.fillText('sap', barX + barW + 8, 49);
+  // the hunt chain, while it runs
+  const ch = w.chain;
+  if (ch.n >= 2) {
+    const mul = ch.n >= PHYS.spoils.chain3 ? 3 : ch.n >= PHYS.spoils.chain2 ? 2 : 1;
+    ctx.font = 'italic 600 17px Palatino, Georgia, serif'; ctx.fillStyle = mul > 1 ? '#a3201f' : INK;
+    ctx.fillText(`Hunt chain ${ch.n}${mul > 1 ? ` · sap ×${mul}` : ''}`, bx, 76);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(bx, 82, 150, 5);
+    ctx.fillStyle = mul > 1 ? '#a3201f' : INK2; ctx.fillRect(bx + 1, 83, 148 * (ch.t / PHYS.spoils.chainT), 3);
+  }
+  // the tally of the stage's creeps
+  ctx.textAlign = 'right'; ctx.font = 'italic 15px Palatino, Georgia, serif'; ctx.fillStyle = INK;
+  ctx.fillText(`creeps ${w.kills} / ${w.foesTotal}`, VIEW.w - 30, 74); ctx.textAlign = 'left';
   ctx.textAlign = 'right'; ctx.font = 'italic 20px Palatino, Georgia, serif';
   const tm = Math.floor(w.time);
   ctx.fillText(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);

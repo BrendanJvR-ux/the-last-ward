@@ -4,7 +4,7 @@
 // Gilded Leaves buy gear from the wizard. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
-import { newWorld, step, leafCount, type World, type Input, type Player } from './world';
+import { newWorld, step, leafCount, P, type World, type Input, type Player } from './world';
 import { VIEW, SEE, buildLayers, drawWorld, drawHud, drawCard, drawSprig, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
@@ -26,6 +26,8 @@ let backTo: 'title' | 'clear' = 'title';
 let camX = 0, camY = 166;
 let banner: { text: string; t: number } | null = null;
 let offer: UpgradeId[] = [];
+/** The last run brought down every creep on the stage. */
+let sweptLast = false;
 
 const FORM_NAME: Record<Form, string> = { little: 'Little Sprig', sprig: 'Sprig', scout: 'Sprig the Scout', knight: 'Sprig the Bramble-Knight', bloom: 'Sprig in Bloom' };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -58,6 +60,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
 canvas.addEventListener('pointerdown', () => { sound.unlock(); sfx.unlock(); if (screen === 'paused') show('play'); });
 
 function startRun() {
+  sweptLast = false;
   world = newWorld(statsOf(save)); layers = buildLayers(world);
   camX = 0; camY = 166; banner = null; keys.clear();
   show('play');
@@ -100,12 +103,15 @@ function onEvents(w: World) {
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': banner = { text: 'The Hunt-Master falls! The gate is open.', t: 4 }; sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(Math.round(SAP.huntmaster * mul)); break;
+      case 'bossFell': banner = { text: 'The Hunt-Master falls! The gate is open.', t: 4 }; sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
       case 'hit': sfx.tone(180, 90, 0.12, 'square', 0.06); sfx.noise(0.05, 900, 0.12); break;
-      case 'fell': sfx.tone(240, 70, 0.3, 'triangle', 0.08); addSap(Math.round(SAP[e.foe ?? 'levy'] * mul)); break;
+      case 'fell': sfx.tone(240, 70, 0.3, 'triangle', 0.08); addSap(e.sap ?? Math.round(SAP[e.foe ?? 'levy'] * mul)); break;
+      case 'nectar': sfx.tone(660, 990, 0.2, 'sine', 0.07); setTimeout(() => sfx.tone(990, 1320, 0.25, 'sine', 0.05), 90); break;
+      case 'chain': banner = { text: e.n! >= 6 ? 'Hunt chain! Sap ×3' : 'Hunt chain! Sap ×2', t: 1.8 }; sfx.chord(e.n! >= 6 ? [523, 659, 784] : [440, 554]); break;
+      case 'sweep': save.leaves += e.n ?? 0; sweptLast = true; break;
       case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;
       case 'leaf': sfx.tone(1320, 1760, 0.12, 'sine', 0.07); setTimeout(() => sfx.tone(1760, 2200, 0.16, 'sine', 0.06), 70); save.leaves++; addSap(Math.max(1, Math.round(SAP.leaf * mul))); break;
       case 'lantern': banner = { text: 'A lantern lit: you will wake here', t: 2.6 }; sfx.tone(660, 655, 1.4, 'sine', 0.07); sfx.tone(990, 985, 1.2, 'sine', 0.04); break;
@@ -171,7 +177,8 @@ function clearPanel() {
   const tm = Math.floor(world.time);
   ui.innerHTML = `<section class="panel">
     <h1>Home to Goosebridge</h1>
-    <p class="lede">Gilded Leaves this run: ${leafCount(world)} of ${world.leaves.length} · Time ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')} · back to a lantern ${world.deaths} time${world.deaths === 1 ? '' : 's'}</p>
+    <p class="lede">Gilded Leaves on the road: ${leafCount(world)} of ${world.leaves.length} · Time ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')} · back to a lantern ${world.deaths} time${world.deaths === 1 ? '' : 's'}</p>
+    <p class="tally">Creeps brought down: <b>${world.kills} of ${world.foesTotal}</b> · best hunt chain <b>${world.chain.best}</b>${sweptLast ? `<br><span class="sweep">A clean sweep! The wizard pays ${P.spoils.sweepLeaves} Gilded Leaves.</span>` : world.kills < world.foesTotal ? `<br><small>Bring down all ${world.foesTotal} for a clean sweep: ${P.spoils.sweepLeaves} more leaves.</small>` : ''}</p>
     ${sapBar()}
     <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves in the purse</p>
     <nav class="col">

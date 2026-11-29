@@ -61,3 +61,6 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .stats dt { font-style: italic; } .stats dd { margin: 0; font-weight: 600; }
 .taken { font-size: 14px; margin: 6px 0; }
 @media (max-width: 760px) { .shop .cols, .picks { grid-template-columns: 1fr; } .sprig-page .split { grid-template-columns: 1fr; } .panel h1 { font-size: 30px; } }
+.tally { font-size: 15px; margin: 4px 0 8px; }
+.tally .sweep { color: #a3201f; font-style: italic; font-weight: 600; }
+.tally small { font-style: italic; opacity: 0.7; }

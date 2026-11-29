@@ -1,6 +1,6 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
-import { statsOf, newSave, GROWTH, type Stats, type RangedId } from './rpg';
+import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Solid extends Rect {
@@ -58,6 +58,8 @@ export interface Foe {
   bob: number;
   /** Lancer: seconds since it threw (it is empty-handed for a moment). Bulb Mother: seconds to her next bud. */
   actT: number;
+  /** One of the stage's own creeps (not a bud or a dog the horn called), counted in the tally. */
+  native?: boolean;
   /** A bud's mother, so she keeps only a few alive at once; and how many a mother has dropped. */
   mother?: number;
   spawned?: number;
@@ -87,6 +89,10 @@ export interface Player extends Rect {
   airJumps: number;
 }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
+/** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
+export interface Drop { kind: 'leaf' | 'nectar'; x: number; y: number; vx: number; vy: number; t: number; onGround: boolean; w: number; h: number }
+/** A word rising from where something happened ("+8 sap"). */
+export interface Float { x: number; y: number; text: string; t: number; gold?: boolean }
 export interface Checkpoint { x: number; y: number; lit: boolean }
 export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean }
 /** A shot from the ranged weapon: a seed, a berry, a dart, a boomerang or an arrow. */
@@ -108,6 +114,12 @@ export interface World {
   boss: Boss | null;
   waves: Wave[];
   seeds: Seed[];
+  drops: Drop[];
+  floats: Float[];
+  /** The hunt chain: creeps brought down in quick succession, and the seconds left to keep it going. */
+  chain: { n: number; t: number; best: number };
+  /** The stage's own creeps brought down, out of how many there were. */
+  kills: number; foesTotal: number;
   leaves: Leaf[];
   checkpoints: Checkpoint[];
   goal: Rect;
@@ -117,7 +129,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind'] }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean };
 }
@@ -150,6 +162,18 @@ export const P = {
   bud: { hp: 1, speed: 70 },
   /** Cone-Bush Lancer: throws its lance when Sprig is ahead and in reach. */
   lancer: { hp: 2, speed: 50, reach: 360, cd: 2.6, lanceV: 430, lanceLift: 140, lanceG: 420 },
+  /** Why bring creeps down: what each may leave behind, and the hunt chain. */
+  spoils: {
+    /** Chance of a Gilded Leaf (and how many), and of protea nectar, from each kind. */
+    leaf: { levy: 0.35, hound: 0.3, runner: 0.45, pincushion: 1, bulb: 1, lancer: 0.6, bud: 0 } as Record<string, number>,
+    leaves: { pincushion: 2, bulb: 3 } as Record<string, number>,
+    nectar: { levy: 0.1, hound: 0.1, runner: 0.1, pincushion: 0.5, bulb: 1, lancer: 0.2, bud: 0.04 } as Record<string, number>,
+    fade: 12, magnet: 70,
+    /** A chain lasts this long after each fall; from 3 falls sap is doubled, from 6 tripled. */
+    chainT: 3.5, chain2: 3, chain3: 6,
+    /** Bring down every one of the stage's creeps and the wizard pays this many leaves at the gate. */
+    sweepLeaves: 15,
+  },
   /** The Hunt-Master: how long each part of his round lasts, his spears, his leap, his horn. */
   hunt: {
     hp: 46, speed: 80, stalk: 1.3, spears: 2, spearGap: 0.55, spearV: 520, spearLift: 320,
@@ -230,7 +254,7 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
     { x: o(5120), y: G - 14, w: 90, h: 14 },
   ];
   let id = 1;
-  const foe = (kind: FoeKind, x: number, minX: number, maxX: number, ground = G): Foe => makeFoe(id++, kind, x, ground, minX, maxX);
+  const foe = (kind: FoeKind, x: number, minX: number, maxX: number, ground = G): Foe => ({ ...makeFoe(id++, kind, x, ground, minX, maxX), native: true });
   const foes: Foe[] = [
     foe('levy', 600, 360, 860),
     foe('levy', 1500, 1300, 1860),
@@ -289,7 +313,7 @@ export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sp
   ];
   const spawn = { x: 120, y: G - stats.body.h };
   return {
-    stats, width: o(7400), height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], leaves, checkpoints,
+    stats, width: o(7400), height: 720, solids, movers, thorns, foes, foeShots: [], seeds: [], drops: [], floats: [], chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: foes.length, leaves, checkpoints,
     boss: newHuntMaster(), waves: [],
     goal: { x: o(7200), y: 420, w: 120, h: 140 },
     player: newPlayer(spawn, stats),
@@ -313,6 +337,26 @@ export function makeFoe(id: number, kind: FoeKind, x: number, ground: number, mi
   return { id, kind, x, y: ground - h, vx: 0, vy: 0, w, h, hp: P[kind].hp, dir: -1, minX, maxX, onGround: true, hurtT: 0, deadT: 0, asleep: false, leapCd: 0, bob: Math.random() * 6, actT: kind === 'bulb' ? P.bulb.every : 9 };
 }
 
+/** A creep has fallen: sap (more in a hunt chain), maybe a leaf or nectar, and the tally. */
+function fell(w: World, f: Foe) {
+  const S = P.spoils;
+  f.deadT = 0.0001;
+  const c = w.chain;
+  c.n = c.t > 0 ? c.n + 1 : 1; c.t = S.chainT; c.best = Math.max(c.best, c.n);
+  const mul = c.n >= S.chain3 ? 3 : c.n >= S.chain2 ? 2 : 1;
+  const sap = Math.max(1, Math.round(SAP[f.kind] * mul * w.stats.sapMul));
+  const x = f.x + f.w / 2, y = f.y;
+  w.events.push({ kind: 'fell', x, y, foe: f.kind, sap });
+  w.floats.push({ x, y: y - 6, text: `+${sap} sap${mul > 1 ? ` ×${mul}` : ''}`, t: 0 });
+  if (mul > 1 && (c.n === S.chain2 || c.n === S.chain3)) w.events.push({ kind: 'chain', x, y, n: c.n });
+  if (f.native) w.kills++;
+  // what it leaves behind, tossed up out of where it fell
+  const n = Math.random() < (S.leaf[f.kind] ?? 0) ? (S.leaves[f.kind] ?? 1) : 0;
+  const toss = (kind: Drop['kind'], i: number, of: number) => w.drops.push({ kind, x: x - 8 + (i - (of - 1) / 2) * 18, y: y + 6, vx: (i - (of - 1) / 2) * 60 + (Math.random() - 0.5) * 60, vy: -320 - Math.random() * 120, t: 0, onGround: false, w: 16, h: 16 });
+  for (let i = 0; i < n; i++) toss('leaf', i, n);
+  if (Math.random() < (S.nectar[f.kind] ?? 0)) toss('nectar', 0, 1);
+}
+
 /** Strike a foe from `fromX`. A Pincushion Warden's shield turns light blows from the side it faces, unless they come down from above. Returns false when blocked. */
 function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fromAbove = false, sleep = 0): boolean {
   if (f.kind === 'pincushion' && dmg < 2 && !fromAbove && Math.sign(fromX - (f.x + f.w / 2)) === f.dir) {
@@ -324,7 +368,7 @@ function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fro
   const k = f.kind === 'pincushion' || f.kind === 'bulb' ? 0.35 : 1;
   if (sleep) f.vx = 0; else { f.vx = Math.sign(f.x + f.w / 2 - fromX || 1) * knock * k; f.vy = -260 * k; f.onGround = false; }
   w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y });
-  if (f.hp <= 0) { f.deadT = 0.0001; w.events.push({ kind: 'fell', x: f.x + f.w / 2, y: f.y, foe: f.kind }); }
+  if (f.hp <= 0) fell(w, f);
   return true;
 }
 
@@ -490,6 +534,25 @@ export function step(w: World, input: Input, dt: number) {
   }
   if (p.y > w.height + 40) die(w);
 
+  // spoils: drops fall and settle, drift to Sprig when he is near, and are picked up; the chain runs down
+  const SP = P.spoils;
+  w.chain.t = Math.max(0, w.chain.t - dt);
+  if (w.chain.t === 0) w.chain.n = 0;
+  for (const d of w.drops) {
+    d.t += dt;
+    const dx = p.x + p.w / 2 - (d.x + d.w / 2), dy = p.y + p.h / 2 - (d.y + d.h / 2), dist = Math.hypot(dx, dy);
+    if (dist < SP.magnet && d.t > 0.35) { d.x += (dx / dist) * 420 * dt; d.y += (dy / dist) * 420 * dt; }
+    else { d.vx *= d.onGround ? 0.8 : 0.99; d.vy = Math.min(P.fallMax, d.vy + P.gravity * 0.6 * dt); moveBody(w, d, dt, false); }
+    if (d.t > 0.25 && overlap(p, d)) {
+      d.t = 99;
+      if (d.kind === 'leaf') w.events.push({ kind: 'leaf', x: d.x, y: d.y });
+      else { p.hp = Math.min(S.hearts, p.hp + 1); w.events.push({ kind: 'nectar', x: d.x, y: d.y }); w.floats.push({ x: d.x, y: d.y - 10, text: '+1 heart', t: 0, gold: true }); }
+    }
+  }
+  w.drops = w.drops.filter((d) => d.t < SP.fade && d.y < w.height + 40);
+  for (const fl of w.floats) { fl.t += dt; fl.y -= 34 * dt; }
+  w.floats = w.floats.filter((fl) => fl.t < 1.4);
+
   // leaves, lanterns, the gate
   for (const l of w.leaves) {
     l.t += dt;
@@ -504,7 +567,11 @@ export function step(w: World, input: Input, dt: number) {
     }
   }
   // the castle gate opens only once the Hunt-Master has fallen
-  if (overlap(p, w.goal) && (!w.boss || w.boss.state === 'fallen')) { w.state = 'clear'; w.events.push({ kind: 'clear', x: p.x, y: p.y }); }
+  if (overlap(p, w.goal) && (!w.boss || w.boss.state === 'fallen')) {
+    w.state = 'clear';
+    if (w.foesTotal > 0 && w.kills >= w.foesTotal) w.events.push({ kind: 'sweep', x: p.x, y: p.y, n: SP.sweepLeaves });
+    w.events.push({ kind: 'clear', x: p.x, y: p.y });
+  }
 }
 
 /** The reach of the close weapon in front of Sprig (the mace's sweep also reaches over his head). */
@@ -616,7 +683,9 @@ function hitBoss(w: World, b: Boss, dmg: number) {
     for (const f of w.foes) if (f.deadT === 0 && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === 'hound') f.deadT = 0.0001;
     w.foeShots = w.foeShots.filter((l) => l.kind !== 'spear'); w.waves = [];
     for (let i = 0; i < H.leaves; i++) w.leaves.push({ x: b.x + b.w / 2 + (i - (H.leaves - 1) / 2) * 26, y: b.arena.floor - 60 - (i % 3) * 30, got: false, t: i });
-    w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y });
+    const sap = Math.round(SAP.huntmaster * w.stats.sapMul);
+    w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y, sap });
+    w.floats.push({ x: b.x + b.w / 2, y: b.y - 10, text: `+${sap} sap`, t: 0, gold: true });
   }
 }
 

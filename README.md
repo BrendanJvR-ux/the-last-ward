@@ -216,6 +216,8 @@ The downs are patrolled by Fen Levy and war dogs, and by the later creeps: **Res
 
 **The Hunt-Master** guards the castle gate. Step into his arena and bramble walls close behind you; the gate's portcullis stays down until he falls. He works through a round of attacks: stalking toward you, a volley of boar-spears in high arcs, a crouch and a leap that sends shockwaves along the ground (jump them), and his horn, which calls war dogs into the arena. While he winds the horn, and for a moment after, he is **winded** and takes double damage: that is the time to close in. Below half health he is quicker, throws more spears and calls more dogs. He only hurts to touch while he is coming at you. Lose and the fight starts over from the lantern just outside; win and he drops ten Gilded Leaves and a great deal of sap.
 
+**Why bring creeps down.** Every creep gives sap, and many leave something behind where they fall: Gilded Leaves (always from a Pincushion Warden or a Bulb Mother) or a drop of protea nectar that heals a heart. Spoils near Sprig drift in to him; the rest fade after a while. Bring creeps down in quick succession for a **hunt chain**: from three in a row the sap is doubled, from six tripled. The end of the run tallies the stage's creeps brought down; get every one for a **clean sweep**, and the wizard pays 15 more Gilded Leaves at the gate.
+
 It has a light RPG layer, kept in this browser:
 
 - **Sap and levels.** Foes you bring down and leaves you pick up give sap. Each level offers three upgrades to choose one from (more hearts, reach, speed, jump, a mid-air glide, thick bark, quicker attacks, more shots).
