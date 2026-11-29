@@ -870,6 +870,7 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
   // hearts: little protea buds, filled while you have them
   for (let i = 0; i < w.stats.hearts; i++) {
     const x = 34 + i * 34, y = 40;
+    if (dark) { ctx.save(); ctx.globalAlpha = i < p.hp ? 0.85 : 0.35; ctx.fillStyle = 'rgba(239,228,204,1)'; ctx.beginPath(); ctx.arc(x, y + 6, 14, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
     ctx.save(); ctx.globalAlpha = i < p.hp ? 1 : 0.3;
     proteaHead(ctx, x, y + 10, 1.2, rng(9 + i));
     if (i < p.hp) { ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, y + 6, 3, 0, Math.PI * 2); ctx.fill(); }
