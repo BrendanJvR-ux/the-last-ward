@@ -12,9 +12,10 @@ const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y
 /** A low ceiling of rock, for the tunnel. */
 const roof = (x0: number, x1: number, bottom: number): Solid => ({ kind: 'ground', x: x0, y: -400, w: x1 - x0, h: bottom + 400 });
 
-/** The top of the ground at x (null over a pit), for standing things on. */
-function groundAt(w: World, x: number): number | null {
-  const tops = w.solids.filter((g) => g.kind === 'ground' && x - 30 >= g.x && x + 30 <= g.x + g.w && g.y > 0).map((g) => g.y);
+/** The highest ground at x with open air above it for a tower to stand in (null over a pit). A roof is no floor. */
+function groundAt(w: World, x: number, room = 120): number | null {
+  const hw = 30, open = (top: number) => !w.solids.some((o) => o.kind === 'ground' && o.x < x + hw && o.x + o.w > x - hw && o.y < top && o.y + o.h > top - room);
+  const tops = w.solids.filter((g) => g.kind === 'ground' && x - hw >= g.x && x + hw <= g.x + g.w && g.y > 0 && open(g.y)).map((g) => g.y);
   return tops.length ? Math.min(...tops) : null;
 }
 /** The wild towers of each level: [kind, x], stood on the ground there. */

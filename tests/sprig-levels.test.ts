@@ -106,6 +106,17 @@ describe('the wild towers', () => {
     expect(w.foeShots).toHaveLength(0);
   });
 
+  it('stand in open air, never inside rock or under a roof', () => {
+    for (const a of LEVELS) {
+      const w = enter(a);
+      for (const t of w.turrets) {
+        const inRock = w.solids.some((g) => g.kind === 'ground' && g.x < t.x + t.w && g.x + g.w > t.x && g.y < t.y + t.h - 1 && g.y + g.h > t.y);
+        expect(inRock, `${a}: ${t.kind} at ${Math.round(t.x)}`).toBe(false);
+        expect(w.solids.some((g) => g.kind === 'ground' && t.y + t.h === g.y && g.x <= t.x && g.x + g.w >= t.x + t.w), `${a}: ${t.kind} stands on ground`).toBe(true);
+      }
+    }
+  });
+
   it('are tougher in later levels', () => {
     const hp = (a: AreaId) => enter(a).turrets.find((t) => t.kind === 'bell')!.maxHp;
     expect(hp('barrows')).toBeGreaterThan(hp('mountain'));
