@@ -1,5 +1,6 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
+import { statsOf, newSave, GROWTH, type Stats, type RangedId } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Solid extends Rect {
@@ -21,6 +22,8 @@ export interface Foe {
   hurtT: number;
   /** Seconds since it fell (0 while alive); it fades out and is removed. */
   deadT: number;
+  /** Put to sleep by a blowpipe dart (it stands still while hurtT runs). */
+  asleep: boolean;
   leapCd: number;
   bob: number;
 }
@@ -45,14 +48,18 @@ export interface Player extends Rect {
   slingCd: number;
   /** Platform it stands on, if moving. */
   riding: Mover | null;
+  /** Mid-air jumps left (with Leaf Glide or as the Scout). */
+  airJumps: number;
 }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 export interface Checkpoint { x: number; y: number; lit: boolean }
 export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean }
-/** A hard seed flung from the sling, falling in an arc. */
-export interface Seed { x: number; y: number; vx: number; vy: number; t: number; spin: number }
+/** A shot from the ranged weapon: a seed, a berry, a dart, a boomerang or an arrow. */
+export interface Seed { kind: RangedId; x: number; y: number; vx: number; vy: number; t: number; spin: number; hit: number[]; back: boolean }
 
 export interface World {
+  /** What Sprig can do: from his level, form, upgrades and gear. */
+  stats: Stats;
   width: number;
   height: number;
   solids: Solid[];
@@ -70,7 +77,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'fell' | 'hurt' | 'leaf' | 'lantern' | 'die' | 'clear'; x: number; y: number; foe?: Foe['kind'] }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean };
 }
@@ -101,7 +108,8 @@ const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y 
 
 // ── The stage: The Downs at Dusk ──────────────────────────────────────────────
 
-export function newWorld(): World {
+/** A fresh run of the stage. Without stats, Sprig is as he is at the first level of the Sprig form. */
+export function newWorld(stats: Stats = statsOf({ ...newSave(), level: GROWTH.sprig })): World {
   const G = 600; // the ground line
   const ground = (x0: number, x1: number, top = G): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 720 - top + 200 });
   const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y, w, h: 14 });
@@ -134,7 +142,7 @@ export function newWorld(): World {
   let id = 1;
   const foe = (kind: Foe['kind'], x: number, minX: number, maxX: number, ground = G): Foe => {
     const h = kind === 'levy' ? 44 : 30, w = kind === 'levy' ? 26 : 40;
-    return { id: id++, kind, x, y: ground - h, vx: 0, vy: 0, w, h, hp: kind === 'levy' ? P.levy.hp : P.hound.hp, dir: -1, minX, maxX, onGround: true, hurtT: 0, deadT: 0, leapCd: 0, bob: 0 };
+    return { id: id++, kind, x, y: ground - h, vx: 0, vy: 0, w, h, hp: kind === 'levy' ? P.levy.hp : P.hound.hp, dir: -1, minX, maxX, onGround: true, hurtT: 0, deadT: 0, asleep: false, leapCd: 0, bob: 0 };
   };
   const foes: Foe[] = [
     foe('levy', 600, 360, 860),
@@ -156,17 +164,17 @@ export function newWorld(): World {
     leaf(4445, 470), leaf(4635, 400), leaf(5050, 420), leaf(6060, 480),
   ];
   const checkpoints: Checkpoint[] = [{ x: 2000, y: 540, lit: false }, { x: 3800, y: G, lit: false }, { x: 5480, y: 560, lit: false }];
-  const spawn = { x: 120, y: G - 46 };
+  const spawn = { x: 120, y: G - stats.body.h };
   return {
-    width: 6400, height: 720, solids, movers, thorns, foes, seeds: [], leaves, checkpoints,
+    stats, width: 6400, height: 720, solids, movers, thorns, foes, seeds: [], leaves, checkpoints,
     goal: { x: 6180, y: 420, w: 120, h: 140 },
-    player: newPlayer(spawn),
+    player: newPlayer(spawn, stats),
     spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false },
   };
 }
 
-function newPlayer(at: { x: number; y: number }): Player {
-  return { x: at.x, y: at.y, w: 22, h: 46, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: P.hp, invuln: 0, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null };
+function newPlayer(at: { x: number; y: number }, st: Stats): Player {
+  return { x: at.x, y: at.y, w: st.body.w, h: st.body.h, vx: 0, vy: 0, onGround: false, coyote: 0, jumpBuf: 0, face: 1, hp: st.hearts, invuln: 0, airJumps: 0, lashT: 0, lashCd: 0, lashHit: [], stride: 0, slingT: 9, slingCd: 0, riding: null };
 }
 
 // ── One step ───────────────────────────────────────────────────────────────
@@ -175,7 +183,7 @@ export function step(w: World, input: Input, dt: number) {
   w.events = [];
   if (w.state !== 'play') { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling }; return; }
   w.time += dt;
-  const p = w.player;
+  const p = w.player, S = w.stats;
   const jumpPressed = input.jump && !w.held.jump;
   const lashPressed = input.lash && !w.held.lash;
   const slingPressed = !!input.sling && !w.held.sling;
@@ -193,15 +201,20 @@ export function step(w: World, input: Input, dt: number) {
   const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   if (want) p.face = want > 0 ? 1 : -1;
   const accel = p.onGround ? P.accelGround : P.accelAir;
-  if (want) p.vx = clamp(p.vx + want * accel * dt, -P.runMax, P.runMax);
+  if (want) p.vx = clamp(p.vx + want * accel * dt, -S.runMax, S.runMax);
   else if (p.onGround) p.vx = approach(p.vx, 0, P.friction * dt);
   else p.vx = approach(p.vx, 0, P.friction * 0.25 * dt);
 
   // jump: buffered a moment before landing, allowed a moment after leaving an edge
   p.jumpBuf = jumpPressed ? P.buffer : Math.max(0, p.jumpBuf - dt);
   p.coyote = p.onGround ? P.coyote : Math.max(0, p.coyote - dt);
+  if (p.onGround) p.airJumps = S.doubleJump ? 1 : 0;
   if (p.jumpBuf > 0 && p.coyote > 0) {
-    p.vy = -P.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null;
+    p.vy = -S.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null;
+    w.events.push({ kind: 'jump', x: p.x, y: p.y });
+  } else if (jumpPressed && !p.onGround && p.coyote === 0 && p.airJumps > 0) {
+    // the second jump: a flap of the leaf cloak
+    p.airJumps--; p.vy = -S.jumpV * 0.88; p.jumpBuf = 0;
     w.events.push({ kind: 'jump', x: p.x, y: p.y });
   }
   if (!input.jump && p.vy < 0) p.vy *= Math.pow(P.jumpCut, dt * 30); // a short tap is a short hop
@@ -218,45 +231,66 @@ export function step(w: World, input: Input, dt: number) {
   if (lashPressed && p.lashT === 0 && p.lashCd === 0) { p.lashT = 0.0001; p.lashHit = []; w.events.push({ kind: 'lash', x: p.x, y: p.y }); }
   if (p.lashT > 0) {
     p.lashT += dt;
-    if (p.lashT >= P.lash.active[0] && p.lashT <= P.lash.active[1]) {
-      const box = lashBox(p);
+    const M = S.main;
+    if (p.lashT >= M.dur * 0.22 && p.lashT <= M.dur * 0.7) {
+      const box = lashBox(p, S);
       for (const f of w.foes) {
         if (f.deadT > 0 || p.lashHit.includes(f.id) || !overlap(box, f)) continue;
         p.lashHit.push(f.id);
-        f.hp -= 1; f.hurtT = 0.3;
-        f.vx = p.face * 220; f.vy = -260; f.onGround = false;
+        f.hp -= M.damage; f.hurtT = 0.3; f.asleep = false;
+        f.vx = p.face * M.knock; f.vy = -260; f.onGround = false;
         w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y });
-        if (f.hp <= 0) { f.deadT = 0.0001; w.events.push({ kind: 'fell', x: f.x + f.w / 2, y: f.y }); }
+        if (f.hp <= 0) { f.deadT = 0.0001; w.events.push({ kind: 'fell', x: f.x + f.w / 2, y: f.y, foe: f.kind }); }
       }
     }
-    if (p.lashT >= P.lash.dur) { p.lashT = 0; p.lashCd = P.lash.cd; }
+    if (p.lashT >= M.dur) { p.lashT = 0; p.lashCd = M.cd; }
   }
 
-  // the seed sling: a seed flung forward and up, carrying a little of Sprig's own speed
+  // the ranged weapon: shots flung forward, carrying a little of Sprig's own speed
+  const RW = S.ranged;
   p.slingCd = Math.max(0, p.slingCd - dt);
   p.slingT += dt;
   if (slingPressed && p.slingCd === 0 && p.lashT === 0) {
-    const S = P.sling;
-    w.seeds.push({ x: p.x + p.w / 2 + p.face * 10, y: p.y + 8, vx: p.face * S.speed + p.vx * 0.3, vy: -S.lift + Math.min(0, p.vy) * 0.2, t: 0, spin: 0 });
-    p.slingCd = S.cd; p.slingT = 0;
+    for (let i = 0; i < S.shots; i++) {
+      const off = i - (S.shots - 1) / 2;
+      const arc = RW.gravity > 0 && RW.lift > 60;
+      w.seeds.push({
+        kind: RW.id, x: p.x + p.w / 2 + p.face * 10, y: arc ? p.y + 8 : p.y + p.h * 0.55 + off * 10, // straight shots fly at waist height, so they meet dogs too
+        vx: p.face * RW.speed * (arc ? 1 - Math.abs(off) * 0.12 : 1) + p.vx * 0.3,
+        vy: -RW.lift + (arc ? off * 110 : off * 40) + Math.min(0, p.vy) * 0.2,
+        t: 0, spin: 0, hit: [], back: false,
+      });
+    }
+    p.slingCd = RW.cd; p.slingT = 0;
     w.events.push({ kind: 'sling', x: p.x, y: p.y });
   }
   for (const sd of w.seeds) {
     sd.t += dt; sd.spin += dt * 18;
-    sd.vy += P.sling.gravity * dt;
+    if (RW.returns && sd.kind === 'boomerang') {
+      // out, then home to Sprig's hand
+      if (!sd.back && sd.t > RW.life * 0.45) { sd.back = true; sd.hit = []; }
+      if (sd.back) {
+        const dx = p.x + p.w / 2 - sd.x, dy = p.y + 14 - sd.y, d = Math.hypot(dx, dy) || 1;
+        sd.vx = (dx / d) * RW.speed * 1.1; sd.vy = (dy / d) * RW.speed * 1.1;
+        if (d < 18) sd.t = 99;
+      }
+    } else sd.vy += RANGED_GRAVITY(sd.kind) * dt;
     sd.x += sd.vx * dt; sd.y += sd.vy * dt;
     const r = P.sling.size / 2, box = { x: sd.x - r, y: sd.y - r, w: r * 2, h: r * 2 };
-    const foe = w.foes.find((f) => f.deadT === 0 && overlap(box, f));
+    const foe = w.foes.find((f) => f.deadT === 0 && !sd.hit.includes(f.id) && overlap(box, f));
     if (foe) {
-      foe.hp -= 1; foe.hurtT = 0.25; foe.vx = Math.sign(sd.vx) * 140; foe.vy = -180; foe.onGround = false;
+      sd.hit.push(foe.id);
+      foe.hp -= RW.damage; foe.hurtT = 0.25;
+      if (RW.sleep) { foe.hurtT = RW.sleep; foe.asleep = true; foe.vx = 0; }
+      else { foe.asleep = false; foe.vx = Math.sign(sd.vx) * 140; foe.vy = -180; foe.onGround = false; }
       w.events.push({ kind: 'hit', x: foe.x + foe.w / 2, y: foe.y });
-      if (foe.hp <= 0) { foe.deadT = 0.0001; w.events.push({ kind: 'fell', x: foe.x + foe.w / 2, y: foe.y }); }
-      sd.t = 99;
-    } else if (w.solids.some((s) => (s.kind === 'ground' || sd.vy > 0) && overlap(box, s))) {
+      if (foe.hp <= 0) { foe.deadT = 0.0001; w.events.push({ kind: 'fell', x: foe.x + foe.w / 2, y: foe.y, foe: foe.kind }); }
+      if (!RW.pierce) sd.t = 99;
+    } else if (!(RW.returns && sd.back) && w.solids.some((s) => (s.kind === 'ground' || sd.vy > 0) && overlap(box, s))) {
       w.events.push({ kind: 'thud', x: sd.x, y: sd.y }); sd.t = 99;
     }
   }
-  w.seeds = w.seeds.filter((sd) => sd.t < P.sling.life && sd.y < w.height + 40);
+  w.seeds = w.seeds.filter((sd) => sd.t < (sd.kind === 'boomerang' ? RW.life * 2.5 : RW.life) && sd.y < w.height + 40);
 
   // foes
   for (const f of w.foes) stepFoe(w, f, dt);
@@ -266,11 +300,11 @@ export function step(w: World, input: Input, dt: number) {
   p.invuln = Math.max(0, p.invuln - dt);
   if (p.invuln === 0) {
     const foe = w.foes.find((f) => f.deadT === 0 && overlap(p, f));
-    const thorn = w.thorns.find((t) => overlap(p, t));
+    const thorn = S.thornProof ? undefined : w.thorns.find((t) => overlap(p, t));
     if (foe || thorn) {
       const from = foe ? foe.x + foe.w / 2 : p.x + p.w / 2 - p.face;
-      p.hp -= 1; p.invuln = P.invuln;
-      p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x; p.vy = -P.knock.y; p.onGround = false; p.riding = null;
+      p.hp -= 1; p.invuln = S.invuln;
+      p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
       if (p.hp <= 0) die(w);
     }
@@ -285,24 +319,26 @@ export function step(w: World, input: Input, dt: number) {
   for (const c of w.checkpoints) {
     if (!c.lit && p.x + p.w / 2 >= c.x && p.y + p.h <= c.y + 4) {
       c.lit = true; w.spawn = { x: c.x - 10, y: c.y - p.h - 2 };
-      p.hp = P.hp;
+      p.hp = S.hearts;
       w.events.push({ kind: 'lantern', x: c.x, y: c.y });
     }
   }
   if (overlap(p, w.goal)) { w.state = 'clear'; w.events.push({ kind: 'clear', x: p.x, y: p.y }); }
 }
 
-/** The reach of the whip in front of Sprig. */
-export function lashBox(p: Player): Rect {
-  const cx = p.x + p.w / 2;
-  return { x: p.face > 0 ? cx : cx - P.lash.reach, y: p.y - 6, w: P.lash.reach, h: P.lash.height };
+/** The reach of the close weapon in front of Sprig (the mace's sweep also reaches over his head). */
+export function lashBox(p: Player, S: Stats): Rect {
+  const cx = p.x + p.w / 2, M = S.main;
+  const top = M.height > 60 ? p.y - M.height + p.h * 0.6 : p.y - 6 + (M.height < 30 ? 14 : 0);
+  return { x: p.face > 0 ? cx - (M.height > 60 ? 20 : 0) : cx - M.reach + (M.height > 60 ? 20 : 0), y: top, w: M.reach, h: M.height };
 }
+const RANGED_GRAVITY = (k: RangedId) => ({ sling: 1250, slingshot: 700, blowpipe: 0, boomerang: 0, bow: 500 })[k];
 
 function die(w: World) {
   w.deaths++;
   w.events.push({ kind: 'die', x: w.player.x, y: w.player.y });
   const face = w.player.face;
-  w.player = newPlayer(w.spawn);
+  w.player = newPlayer(w.spawn, w.stats);
   w.player.face = face;
   w.player.invuln = 1;
 }
@@ -311,6 +347,8 @@ function stepFoe(w: World, f: Foe, dt: number) {
   f.bob += dt * (f.kind === 'hound' ? 9 : 5);
   if (f.deadT > 0) { f.deadT += dt; f.vy = Math.min(P.fallMax, f.vy + P.gravity * dt); f.y += f.vy * dt; return; }
   f.hurtT = Math.max(0, f.hurtT - dt);
+  if (f.hurtT === 0) f.asleep = false;
+  if (f.asleep) { f.vx = 0; f.bob -= dt * 5; }
   f.leapCd = Math.max(0, f.leapCd - dt);
   const p = w.player;
   if (f.hurtT === 0 && f.onGround) {

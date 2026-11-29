@@ -1,6 +1,7 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
-import { P, leafCount, type World, type Player, type Foe, type Solid, type Rect } from './world';
+import type { World, Player, Foe, Solid, Rect } from './world';
+import type { Stats, Form, MainId, RangedId } from './rpg';
 
 type C = CanvasRenderingContext2D;
 export const VIEW = { w: 1280, h: 720 };
@@ -145,8 +146,8 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   gate(ctx, w.goal, t);
   for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of w.foes) drawFoe(ctx, f);
-  for (const sd of w.seeds) seedShot(ctx, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
-  drawSprig(ctx, w.player, t);
+  for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
+  drawSprig(ctx, w.player, t, w.stats);
   ctx.restore();
 }
 
@@ -213,56 +214,109 @@ function drawFoe(ctx: C, f: Foe) {
   enemyInk(ctx, f.kind, 0, 0, f.dir, f.bob);
   figureFill(null);
   ctx.restore();
+  if (f.asleep && f.deadT === 0) {
+    ctx.fillStyle = INK; ctx.font = 'italic 600 14px Palatino, Georgia, serif'; ctx.textAlign = 'left';
+    const k = (performance.now() / 600) % 1;
+    for (let i = 0; i < 3; i++) { ctx.globalAlpha = 1 - ((k + i / 3) % 1); ctx.fillText('z', cx + 8 + i * 7, f.y - 6 - ((k + i / 3) % 1) * 18); }
+    ctx.globalAlpha = 1;
+  }
 }
 
 // ── Sprig ───────────────────────────────────────────────────────────────────
 
 const SPRIG_R = () => rng(51);
-/** Sprig with his feet at the bottom centre of his box, posed by what he is doing. */
-export function drawSprig(ctx: C, p: Player, t: number) {
+/** Sprig with his feet at the bottom centre of his box, drawn in his current form, posed by what he is doing. */
+export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
   if (p.invuln > 0 && Math.floor(p.invuln * 16) % 2 === 0) return;
   const R = SPRIG_R();
+  const form = S.form;
   const x = p.x + p.w / 2, y = p.y + p.h;
-  ctx.save(); ctx.translate(x, y); ctx.scale(p.face * 1.05, 1.05);
+  const size = form === 'little' ? 0.86 : form === 'bloom' ? 1.1 : 1.05;
+  ctx.save(); ctx.translate(x, y); ctx.scale(p.face * size, size);
   groundWash(ctx, 0, 2, 16, 3, p.onGround ? 0.45 : 0.15);
   const air = !p.onGround, rising = p.vy < 0;
   const s = p.stride, run = Math.abs(p.vx) > 20 && !air;
-  const lash = p.lashT > 0 ? p.lashT / P.lash.dur : 0;
-  // the leaf cloak, streaming back with speed
-  const stream = Math.min(1, Math.abs(p.vx) / P.runMax) + (air ? 0.4 : 0);
-  for (let i = 0; i < 4; i++) leafShape(ctx, -2, -28 + i * 3, Math.PI + 0.4 + i * 0.22 - stream * 0.5 + Math.sin(t * 6 + i) * 0.05 * stream, 14 - i * 2);
+  const lash = p.lashT > 0 ? p.lashT / S.main.dur : 0;
+  const shot = !lash && p.slingT < 0.25 ? p.slingT / 0.25 : 0;
+  const stream = Math.min(1, Math.abs(p.vx) / S.runMax) + (air ? 0.4 : 0);
+  const stout = form === 'knight' ? 1.15 : 1;
+  // the leaf cloak, streaming back with speed (Little Sprig has only two seed leaves)
+  if (form !== 'little') {
+    const n = form === 'bloom' ? 6 : 4;
+    for (let i = 0; i < n; i++) leafShape(ctx, -2, -28 + i * 3, Math.PI + 0.4 + i * 0.2 - stream * 0.5 + Math.sin(t * 6 + i) * 0.05 * stream, (form === 'bloom' ? 17 : 14) - i * 2);
+  }
+  // carried weapon on the back
+  if (!lash) carried(ctx, S.main.id);
   // legs
   const legs: [number, number][] = air
     ? (rising ? [[-6, -6], [6, -3]] : [[-5, 0], [7, -2]])
     : run ? [[Math.sin(s * 6) * 9, -Math.max(0, Math.cos(s * 6)) * 4], [-Math.sin(s * 6) * 9, -Math.max(0, -Math.cos(s * 6)) * 4]]
       : [[-5, 0], [5, 0]];
   const hip = -16, segs: Seg[] = [];
-  for (const [fx, fy] of legs) { const kx = fx * 0.5 + (fx > 0 ? 2 : -1), ky = hip * 0.5 + (air ? -2 : 0); segs.push({ x1: fx * 0.15, y1: hip, x2: kx, y2: ky, w: 3 }, { x1: kx, y1: ky, x2: fx, y2: fy, w: 2.3 }); }
-  segs.push({ x1: 0, y1: hip + 1, x2: 0.5, y2: hip - 9, w: 8 }, { x1: 0.5, y1: hip - 9, x2: 2, y2: hip - 16, w: 6 });
-  // arms: the back arm swings; the whip arm is raised and cracks forward
+  for (const [fx, fy] of legs) { const kx = fx * 0.5 + (fx > 0 ? 2 : -1), ky = hip * 0.5 + (air ? -2 : 0); segs.push({ x1: fx * 0.15, y1: hip, x2: kx, y2: ky, w: 3 * stout }, { x1: kx, y1: ky, x2: fx, y2: fy, w: 2.3 * stout }); }
+  segs.push({ x1: 0, y1: hip + 1, x2: 0.5, y2: hip - 9, w: 8 * stout }, { x1: 0.5, y1: hip - 9, x2: 2, y2: hip - 16, w: 6 * stout });
   const back = run ? Math.sin(s * 6) * 5 : 0;
   segs.push({ x1: -4, y1: -28, x2: -9 - back, y2: -21, w: 2.4 }, { x1: -9 - back, y1: -21, x2: -11 - back, y2: -15, w: 1.8 });
-  const sling = !lash && p.slingT < P.sling.pose ? p.slingT / P.sling.pose : 0;
-  const hand = lash ? (lash < 0.25 ? { x: -2, y: -42 } : { x: 14, y: -30 })
-    : sling ? (sling < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + sling * 8 })
+  const hand = lash ? mainHand(S.main.id, lash)
+    : shot ? (S.ranged.id === 'sling' ? (shot < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + shot * 8 }) : { x: 16, y: -33 })
       : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
   segs.push({ x1: 4, y1: -28, x2: (4 + hand.x) / 2 + 2, y2: (hand.y - 28) / 2 - 2, w: 2.4 }, { x1: (4 + hand.x) / 2 + 2, y1: (hand.y - 28) / 2 - 2, x2: hand.x, y2: hand.y, w: 1.8 });
   limbs(ctx, segs, R, true);
   whorl(ctx, 1.5, hip - 6, 1.6, R, 0.35);
-  // scarf, flying back
-  ctx.strokeStyle = RED; ctx.lineCap = 'round'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.lineTo(6, -30); ctx.stroke();
-  const flap = Math.sin(t * 10) * 2 * (0.3 + stream);
-  ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.bezierCurveTo(-9, -30 + flap, -13 - stream * 4, -26 - stream * 3, -18 - stream * 6, -28 - stream * 4 + flap); ctx.stroke();
-  proteaHead(ctx, 4, -37, 1.5, R);
-  eye(ctx, 7, -36.5, 2.6, 0.45);
-  // the root whip
-  if (sling) slingCords(ctx, hand, sling);
-  if (lash) whip(ctx, hand, lash, R);
-  else { // coiled at the belt
-    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(-4, -18, 4, 2.4, 0.3, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = BARK; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(-4, -18, 3, 1.6, 0.3, 0, Math.PI * 2); ctx.stroke();
+  // the Knight's woven bramble shield on the back arm
+  if (form === 'knight') brambleShield(ctx, -11 - back, -19, 7);
+  // the Scout's seed satchel
+  if (form === 'scout') {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.lineTo(-8, -16); ctx.stroke();
+    const bag = () => { ctx.beginPath(); ctx.moveTo(-13, -19); ctx.lineTo(-4, -19); ctx.quadraticCurveTo(-3, -11, -8, -10); ctx.quadraticCurveTo(-14, -11, -13, -19); ctx.closePath(); };
+    ctx.fillStyle = BARK; bag(); ctx.fill(); ctx.lineWidth = 0.9; bag(); ctx.stroke();
   }
+  // scarf, flying back
+  if (form !== 'little') {
+    ctx.strokeStyle = RED; ctx.lineCap = 'round'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.lineTo(6, -30); ctx.stroke();
+    const flap = Math.sin(t * 10) * 2 * (0.3 + stream);
+    ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.bezierCurveTo(-9, -30 + flap, -13 - stream * 4, -26 - stream * 3, -18 - stream * 6, -28 - stream * 4 + flap); ctx.stroke();
+  }
+  headFor(ctx, form, R);
+  // weapons in use
+  if (shot) rangedInHand(ctx, S.ranged.id, hand, shot);
+  if (lash) mainInUse(ctx, S, hand, lash, R);
   ctx.restore();
+}
+
+function headFor(ctx: C, form: Form, R: () => number) {
+  if (form === 'little') {
+    leafShape(ctx, -1, -29, Math.PI + 0.5, 9); leafShape(ctx, 2, -29, -0.5, 9);
+    const bud = () => { ctx.beginPath(); ctx.moveTo(-5, -30); ctx.bezierCurveTo(-7, -40, -1, -46, 1, -48); ctx.bezierCurveTo(3, -46, 9, -40, 7, -30); ctx.closePath(); };
+    ctx.fillStyle = PAPER; bud(); ctx.fill(); hatch(ctx, bud, [-7, -48, 16, 18], 0.4, 1.3, 0.35, INK2);
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.9; bud(); ctx.stroke();
+    ctx.lineWidth = 0.5; ctx.beginPath(); for (let i = 0; i < 5; i++) { ctx.moveTo(1, -48); ctx.lineTo(-1 + i, -52 - (i % 2) * 1.5); } ctx.stroke();
+    eye(ctx, 3, -37, 3, 0.4);
+    return;
+  }
+  proteaHead(ctx, 4, -37, 1.5, R);
+  if (form === 'bloom') for (let i = 0; i < 11; i++) { const a = -Math.PI + 0.15 + (i / 10) * (Math.PI - 0.3); leafShape(ctx, 6 + Math.cos(a) * 4, -40 + Math.sin(a) * 4, a, 9 + Math.sin((i / 10) * Math.PI) * 4); }
+  eye(ctx, 7, -36.5, form === 'bloom' ? 2.4 : 2.6, 0.45);
+  if (form === 'scout') {
+    const hood = () => { ctx.beginPath(); ctx.moveTo(12, -38); ctx.bezierCurveTo(10, -54, -10, -56, -12, -40); ctx.bezierCurveTo(-13, -30, -8, -22, -4, -20); ctx.bezierCurveTo(-7, -28, -6, -38, 0, -44); ctx.bezierCurveTo(6, -46, 10, -44, 12, -38); ctx.closePath(); };
+    ctx.fillStyle = '#d6c39f'; hood(); ctx.fill(); hatch(ctx, hood, [-14, -56, 28, 36], 0.4, 1.3, 0.35, INK2);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; hood(); ctx.stroke();
+  }
+  if (form === 'knight') {
+    const cap = () => { ctx.beginPath(); ctx.moveTo(-3, -40); ctx.quadraticCurveTo(-2, -49, 6, -49); ctx.quadraticCurveTo(14, -48, 13, -40); ctx.closePath(); };
+    ctx.fillStyle = BARK; cap(); ctx.fill(); ctx.save(); cap(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.5;
+    for (let yy = -49; yy < -39; yy += 2) for (let xx = -4; xx < 14; xx += 2.4) { ctx.beginPath(); ctx.arc(xx + (yy % 4 ? 1.2 : 0), yy, 1.1, 0, Math.PI); ctx.stroke(); }
+    ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 1; cap(); ctx.stroke();
+    ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(5, -49); ctx.lineTo(6, -53); ctx.stroke();
+  }
+}
+function brambleShield(ctx: C, sx: number, sy: number, sr: number) {
+  const disc = () => { ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); };
+  ctx.fillStyle = PAPER; disc(); ctx.fill();
+  ctx.save(); disc(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 1;
+  for (let k = -3; k <= 3; k++) { ctx.beginPath(); ctx.moveTo(sx - sr, sy + k * 2.3); ctx.bezierCurveTo(sx - 3, sy + k * 2.3 - 2, sx + 3, sy + k * 2.3 + 2, sx + sr, sy + k * 2.3); ctx.stroke(); }
+  ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 1.3; disc(); ctx.stroke();
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(sx, sy, 1.7, 0, Math.PI * 2); ctx.fill();
 }
 function leafShape(ctx: C, x: number, y: number, a: number, L: number) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(a);
@@ -270,6 +324,96 @@ function leafShape(ctx: C, x: number, y: number, a: number, L: number) {
   ctx.fillStyle = PAPER; p(); ctx.fill(); hatch(ctx, p, [0, -5, L, 9], 0.7, 1.3, 0.3, INK2);
   ctx.strokeStyle = INK; ctx.lineWidth = 0.7; p(); ctx.stroke();
   ctx.restore();
+}
+function shaft(ctx: C, x0: number, y0: number, x1: number, y1: number, w = 1.6) {
+  ctx.lineCap = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = w + 1.1; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = BARK; ctx.lineWidth = w; ctx.stroke();
+}
+
+// ── close weapons ──
+/** Where the striking hand is through a swing (k from 0 to 1). */
+function mainHand(id: MainId, k: number): { x: number; y: number } {
+  if (id === 'pike') return { x: 6 + Math.min(1, k * 3) * 10, y: -28 };
+  if (id === 'hammer' || id === 'mace') { const a = -2.3 + Math.min(1, k * 1.8) * 2.8; return { x: 6 + Math.cos(a) * 12, y: -34 + Math.sin(a) * 10 }; }
+  return k < 0.25 ? { x: -2, y: -42 } : { x: 14, y: -30 };
+}
+/** The close weapon on Sprig's back while it is not being swung. */
+function carried(ctx: C, id: MainId) {
+  if (id === 'whip') {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(-4, -18, 4, 2.4, 0.3, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = BARK; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(-4, -18, 3, 1.6, 0.3, 0, Math.PI * 2); ctx.stroke();
+    return;
+  }
+  if (id === 'pike') { shaft(ctx, -14, -6, 6, -52, 1.4); thornHead(ctx, 6, -52, Math.atan2(-46, 20)); return; }
+  if (id === 'hammer') { shaft(ctx, -10, -12, 2, -40, 1.6); acornHead(ctx, 2, -40, Math.atan2(-28, 12), 0.8); return; }
+  shaft(ctx, -12, -6, 4, -56, 1.6); coneHead(ctx, 4, -56, Math.atan2(-50, 16), 0.8);
+}
+function mainInUse(ctx: C, S: Stats, hand: { x: number; y: number }, k: number, R: () => number) {
+  const id = S.main.id;
+  if (id === 'whip') { whip(ctx, hand, k, R, S.main.reach / 1.05); return; }
+  if (id === 'pike') {
+    const out = Math.min(1, k * 3) * (k < 0.75 ? 1 : 1 - (k - 0.75) * 3);
+    const tip = hand.x + 22 + out * (S.main.reach - 40);
+    shaft(ctx, hand.x - 20, hand.y + 1, tip, hand.y - 1, 1.5); thornHead(ctx, tip, hand.y - 1, 0);
+    if (out > 0.7) { ctx.strokeStyle = 'rgba(58,34,18,0.5)'; ctx.lineWidth = 0.7; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(tip - 30, hand.y - 6 + i * 5); ctx.lineTo(tip - 10, hand.y - 6 + i * 5); ctx.stroke(); } }
+    return;
+  }
+  // hammer and mace: an overhead swing that comes down in front
+  const a = -2.3 + Math.min(1, k * 1.8) * 2.8, L = id === 'mace' ? 40 : 26;
+  const hx = hand.x + Math.cos(a) * L, hy = hand.y + Math.sin(a) * L;
+  ctx.save(); ctx.strokeStyle = 'rgba(58,34,18,0.4)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+  ctx.beginPath(); ctx.arc(hand.x, hand.y, L, -2.3, a); ctx.stroke(); ctx.restore();
+  shaft(ctx, hand.x - Math.cos(a) * 6, hand.y - Math.sin(a) * 6, hx, hy, 1.8);
+  if (id === 'mace') coneHead(ctx, hx, hy, a, 1.1); else acornHead(ctx, hx, hy, a, 1.1);
+  if (k > 0.5 && k < 0.8) { ctx.strokeStyle = INK; ctx.lineWidth = 0.8; for (let i = 0; i < 6; i++) { const b = i * 1.05; ctx.beginPath(); ctx.moveTo(hx + Math.cos(b) * 8, hy + Math.sin(b) * 8); ctx.lineTo(hx + Math.cos(b) * 13, hy + Math.sin(b) * 13); ctx.stroke(); } }
+}
+function thornHead(ctx: C, x: number, y: number, a: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  const th = () => { ctx.beginPath(); ctx.moveTo(0, -2.2); ctx.quadraticCurveTo(7, -1.4, 12, 0); ctx.quadraticCurveTo(7, 1.4, 0, 2.2); ctx.closePath(); };
+  ctx.fillStyle = '#d8c7a8'; th(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.9; th(); ctx.stroke();
+  ctx.fillStyle = RED; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.quadraticCurveTo(-8, 4, -12, 5); ctx.lineTo(-9, 1.5); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function acornHead(ctx: C, x: number, y: number, a: number, k: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.scale(k, k);
+  const nut = () => { ctx.beginPath(); ctx.moveTo(-6, 0); ctx.quadraticCurveTo(-7, 9, 0, 11); ctx.quadraticCurveTo(7, 9, 6, 0); ctx.closePath(); };
+  ctx.fillStyle = PAPER; nut(); ctx.fill(); hatch(ctx, nut, [-7, 0, 14, 11], 0.9, 1.4, 0.35, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 1; nut(); ctx.stroke();
+  ctx.fillStyle = BARK; ctx.beginPath(); ctx.moveTo(-7.5, 0.5); ctx.quadraticCurveTo(-7, -6, 0, -6.5); ctx.quadraticCurveTo(7, -6, 7.5, 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function coneHead(ctx: C, x: number, y: number, a: number, k: number) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2); ctx.scale(k, k);
+  const cone = () => { ctx.beginPath(); ctx.ellipse(0, -6, 4.6, 7, 0, 0, Math.PI * 2); };
+  ctx.fillStyle = PAPER; cone(); ctx.fill(); ctx.save(); cone(); ctx.clip(); ctx.strokeStyle = INK; ctx.lineWidth = 0.4;
+  for (let d = -16; d < 10; d += 2) { ctx.beginPath(); ctx.moveTo(-6, d - 4); ctx.lineTo(6, d + 4); ctx.moveTo(-6, d + 4); ctx.lineTo(6, d - 4); ctx.stroke(); }
+  ctx.restore(); ctx.strokeStyle = INK; ctx.lineWidth = 0.9; cone(); ctx.stroke();
+  ctx.beginPath(); for (let i = 0; i < 10; i++) { const b = (i / 10) * Math.PI * 2; ctx.moveTo(Math.cos(b) * 4.6, -6 + Math.sin(b) * 7); ctx.lineTo(Math.cos(b) * 7.4, -6 + Math.sin(b) * 9.6); } ctx.stroke();
+  ctx.restore();
+}
+
+// ── ranged weapons ──
+function rangedInHand(ctx: C, id: RangedId, hand: { x: number; y: number }, k: number) {
+  if (id === 'sling') { slingCords(ctx, hand, k); return; }
+  if (id === 'slingshot') {
+    ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(hand.x, hand.y + 5); ctx.lineTo(hand.x, hand.y); ctx.lineTo(hand.x + 2, hand.y - 7); ctx.moveTo(hand.x, hand.y); ctx.lineTo(hand.x + 5, hand.y - 6); ctx.stroke();
+    ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(hand.x + 2, hand.y - 7); ctx.lineTo(hand.x - 5 + k * 8, hand.y - 4); ctx.lineTo(hand.x + 5, hand.y - 6); ctx.stroke();
+    return;
+  }
+  if (id === 'blowpipe') {
+    ctx.lineCap = 'butt'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(6, -36); ctx.lineTo(34, -37); ctx.stroke();
+    ctx.strokeStyle = '#d8c7a8'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.fillStyle = INK; for (const xx of [14, 22, 30]) ctx.fillRect(xx, -38.5, 0.9, 3);
+    return;
+  }
+  if (id === 'bow') {
+    const draw = k < 0.4 ? k / 0.4 : 1 - (k - 0.4);
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(hand.x - 1, hand.y - 18); ctx.quadraticCurveTo(hand.x + 10, hand.y, hand.x - 1, hand.y + 18); ctx.stroke();
+    ctx.strokeStyle = BARK; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(hand.x - 1, hand.y - 18); ctx.lineTo(hand.x - 1 - draw * 10, hand.y); ctx.lineTo(hand.x - 1, hand.y + 18); ctx.stroke();
+    return;
+  }
+  // boomerang: the empty throwing hand, and a curl of motion
+  ctx.strokeStyle = 'rgba(58,34,18,0.5)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(hand.x, hand.y, 9, -1.8, 0.4); ctx.stroke();
 }
 /** The sling's grass cords from the hand: whirled overhead, then the empty pouch trailing after the throw. */
 function slingCords(ctx: C, hand: { x: number; y: number }, k: number) {
@@ -281,21 +425,34 @@ function slingCords(ctx: C, hand: { x: number; y: number }, k: number) {
   ctx.fillStyle = BARK; ctx.beginPath(); ctx.ellipse(px, py, 3, 1.8, a, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 0.8; ctx.stroke();
   if (k < 0.35) { ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(px, py - 0.6, 1.5, 1.1, 0, 0, Math.PI * 2); ctx.fill(); }
 }
-/** A hard seed in flight, spinning, with a short trail. */
-function seedShot(ctx: C, x: number, y: number, vx: number, vy: number, spin: number) {
-  const sp = Math.hypot(vx, vy) || 1;
-  ctx.strokeStyle = 'rgba(58,34,18,0.45)'; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
-  for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(x - (vx / sp) * (6 + i * 5), y - (vy / sp) * (6 + i * 5) + (i - 2) * 1.5); ctx.lineTo(x - (vx / sp) * (10 + i * 5), y - (vy / sp) * (10 + i * 5) + (i - 2) * 1.5); ctx.stroke(); }
-  ctx.save(); ctx.translate(x, y); ctx.rotate(spin);
-  ctx.fillStyle = '#4a3020'; ctx.beginPath(); ctx.ellipse(0, 0, 4.2, 3, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.stroke();
-  ctx.strokeStyle = 'rgba(244,236,220,0.75)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(-2.4, -0.6); ctx.quadraticCurveTo(0, -2, 2.4, -0.6); ctx.stroke();
+/** A shot in flight: seed, berry, dart, boomerang or arrow. */
+export function shotInk(ctx: C, kind: RangedId, x: number, y: number, vx: number, vy: number, spin: number) {
+  const sp = Math.hypot(vx, vy) || 1, a = Math.atan2(vy, vx);
+  ctx.strokeStyle = 'rgba(58,34,18,0.45)'; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+  if (kind !== 'boomerang') for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(x - (vx / sp) * (6 + i * 5), y - (vy / sp) * (6 + i * 5) + (i - 2) * 1.5); ctx.lineTo(x - (vx / sp) * (10 + i * 5), y - (vy / sp) * (10 + i * 5) + (i - 2) * 1.5); ctx.stroke(); }
+  ctx.save(); ctx.translate(x, y);
+  if (kind === 'sling') {
+    ctx.rotate(spin); ctx.fillStyle = '#4a3020'; ctx.beginPath(); ctx.ellipse(0, 0, 4.2, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.strokeStyle = 'rgba(244,236,220,0.75)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(-2.4, -0.6); ctx.quadraticCurveTo(0, -2, 2.4, -0.6); ctx.stroke();
+  } else if (kind === 'slingshot') {
+    ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(-1, -1, 0.9, 0, Math.PI * 2); ctx.fill();
+  } else if (kind === 'blowpipe' || kind === 'bow') {
+    ctx.rotate(a); const L = kind === 'bow' ? 20 : 12;
+    ctx.strokeStyle = INK; ctx.lineWidth = kind === 'bow' ? 1.2 : 0.8; ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(L * 0.4, 0); ctx.stroke();
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(L * 0.4 + 5, 0); ctx.lineTo(L * 0.4, -2); ctx.lineTo(L * 0.4, 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = kind === 'bow' ? RED : PAPER; ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(-L + 5, -3); ctx.lineTo(-L + 3, 0); ctx.lineTo(-L + 5, 3); ctx.closePath(); ctx.fill(); ctx.lineWidth = 0.5; ctx.stroke();
+  } else {
+    ctx.rotate(spin * 1.4);
+    const b = () => { ctx.beginPath(); ctx.moveTo(-9, 4); ctx.quadraticCurveTo(-4, -4, 0, -5); ctx.quadraticCurveTo(4, -4, 9, 4); ctx.quadraticCurveTo(4, -1, 0, -2); ctx.quadraticCurveTo(-4, -1, -9, 4); ctx.closePath(); };
+    ctx.fillStyle = PAPER; b(); ctx.fill(); hatch(ctx, b, [-9, -5, 18, 10], 0.3, 1.1, 0.3, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 0.9; b(); ctx.stroke();
+  }
   ctx.restore();
 }
 
 /** The whip from the hand: wound back over the head, then cracking out to its full reach. */
-function whip(ctx: C, hand: { x: number; y: number }, k: number, R: () => number) {
-  const reach = P.lash.reach / 1.05;
+function whip(ctx: C, hand: { x: number; y: number }, k: number, R: () => number, reach: number) {
   const out = k < 0.25 ? 0.15 : Math.min(1, (k - 0.25) / 0.35);
   const tipX = k < 0.25 ? -22 : 10 + reach * out, tipY = k < 0.25 ? -58 : -24 + (1 - out) * -16 + Math.sin(k * 18) * 3;
   const cx = (hand.x + tipX) / 2 + 6, cy = Math.min(hand.y, tipY) - 14 * (1 - out);
@@ -312,21 +469,57 @@ function whip(ctx: C, hand: { x: number; y: number }, k: number, R: () => number
   }
 }
 
+/** A small picture of a piece of gear, for the shop (centred at 0,0, about 40 px tall). */
+export function gearIcon(ctx: C, slot: 'main' | 'ranged' | 'charm', id: string) {
+  ctx.save();
+  if (slot === 'main') {
+    if (id === 'whip') { ctx.translate(-14, 14); whip(ctx, { x: 0, y: 0 }, 0.6, rng(2), 30); }
+    else if (id === 'pike') { shaft(ctx, -18, 16, 12, -12, 1.4); thornHead(ctx, 12, -12, Math.atan2(-28, 30)); }
+    else if (id === 'hammer') { shaft(ctx, -10, 18, 4, -6, 1.8); acornHead(ctx, 4, -6, Math.atan2(-24, 14), 1); }
+    else { shaft(ctx, -10, 20, 4, -8, 1.8); coneHead(ctx, 4, -8, Math.atan2(-28, 14), 1); }
+  } else if (slot === 'ranged') {
+    if (id === 'sling') { slingCords(ctx, { x: -6, y: 0 }, 0.2); shotInk(ctx, 'sling', 12, -6, 1, 0, 0.4); }
+    else if (id === 'slingshot') { ctx.scale(1.6, 1.6); rangedInHand(ctx, 'slingshot', { x: 0, y: 6 }, 0.3); }
+    else if (id === 'blowpipe') { ctx.translate(-20, 37); rangedInHand(ctx, 'blowpipe', { x: 0, y: 0 }, 0); }
+    else if (id === 'bow') { rangedInHand(ctx, 'bow', { x: -2, y: 0 }, 0.4); shotInk(ctx, 'bow', 2, 0, 1, 0, 0); }
+    else { ctx.scale(1.6, 1.6); shotInk(ctx, 'boomerang', 0, 0, 0, 0, 0); }
+  } else {
+    if (id === 'feather') { ctx.rotate(-0.6); leafShape(ctx, -12, 0, 0, 26); }
+    else if (id === 'acorn') { acornHead(ctx, 0, -4, -Math.PI / 2, 1.4); }
+    else if (id === 'protea') { proteaHead(ctx, 0, 10, 1.6, rng(4)); }
+    else if (id === 'lantern') {
+      const g = ctx.createRadialGradient(0, 2, 1, 0, 2, 18); g.addColorStop(0, 'rgba(250,214,130,0.8)'); g.addColorStop(1, 'rgba(240,190,100,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 2, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(250,232,190,0.85)'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-6, -6); ctx.lineTo(6, -6); ctx.lineTo(8, 10); ctx.lineTo(-8, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+      inkFlame(ctx, 0, 8, 9, 0.1);
+    }
+  }
+  ctx.restore();
+}
+
 // ── HUD ────────────────────────────────────────────────────────────────────
 
-export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null) {
+export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null, lvl: { level: number; into: number; need: number; purse: number }) {
   const p = w.player;
   // hearts: little protea buds, filled while you have them
-  for (let i = 0; i < P.hp; i++) {
+  for (let i = 0; i < w.stats.hearts; i++) {
     const x = 34 + i * 34, y = 40;
     ctx.save(); ctx.globalAlpha = i < p.hp ? 1 : 0.3;
     proteaHead(ctx, x, y + 10, 1.2, rng(9 + i));
     if (i < p.hp) { ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, y + 6, 3, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
   }
-  goldLeaf(ctx, 150, 44, 0);
+  const lx = 40 + w.stats.hearts * 34;
+  goldLeaf(ctx, lx, 44, 0);
   ctx.fillStyle = INK; ctx.font = 'italic 600 24px Palatino, Georgia, serif'; ctx.textAlign = 'left';
-  ctx.fillText(`${leafCount(w)} / ${w.leaves.length}`, 168, 52);
+  ctx.fillText(`${lvl.purse}`, lx + 18, 52);
+  // level and the sap gathered toward the next one
+  const bx = lx + 90;
+  ctx.font = 'italic 600 20px Palatino, Georgia, serif'; ctx.fillText(`Level ${lvl.level}`, bx, 50);
+  const barX = bx + 82, barW = 150;
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.strokeRect(barX, 38, barW, 12);
+  ctx.fillStyle = '#6b8a3a'; ctx.fillRect(barX + 2, 40, (barW - 4) * Math.min(1, lvl.into / lvl.need), 8);
+  ctx.fillStyle = INK; ctx.font = 'italic 13px Palatino, Georgia, serif'; ctx.fillText('sap', barX + barW + 8, 49);
   ctx.textAlign = 'right'; ctx.font = 'italic 20px Palatino, Georgia, serif';
   const tm = Math.floor(w.time);
   ctx.fillText(`${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`, VIEW.w - 30, 50);

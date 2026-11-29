@@ -206,6 +206,18 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 | **Barrow Warden** (a hooded warden of the dead with a spear) | Javelins | **The Old Watch**: every tower nearby shoots twice as fast for 8 s. Towers beside a warden always shoot a little faster. |
 | **Sugarbird Spire** (a twisted protea stem under a woolly crown, sugarbirds perched) | Fast pecking birds, single target | **Flock Dive**: the flock drives everything nearby back down the road and dazes it. Giants stand firm. |
 
+## Sprig (a platformer, beside the tower game)
+
+`sprig.html` (also **Play Sprig** on the title menu) is a small side-scrolling platformer set on the same downs: Sprig, a root-walker who left the hunt, runs home to Goosebridge. Run, jump (hold for higher), crack the close weapon (**X**/**J**) and throw the ranged one (**C**/**K**); lanterns are checkpoints and the castle gate ends the stage.
+
+It has a light RPG layer, kept in this browser:
+
+- **Sap and levels.** Foes you bring down and leaves you pick up give sap. Each level offers three upgrades to choose one from (more hearts, reach, speed, jump, a mid-air glide, thick bark, quicker attacks, more shots).
+- **Growing up.** Little Sprig grows into Sprig at level 3; at level 6 he chooses a path for good, the **Scout** (quicker, glides, more shots, brings a Reed Blowpipe) or the **Bramble-Knight** (an extra heart, harder blows, barely knocked back, brings an Acorn Hammer); at level 10 he comes into **Bloom**. Each form has its own look.
+- **Gear from the wizard's shop**, bought with Gilded Leaves: a close weapon (Root Whip, Thorn Pike, Acorn Hammer, Cone-Mace Staff), a ranged one (Seed Sling, Twig Slingshot, Reed Blowpipe, Leaf Boomerang, Bramble Longbow) and a charm (Sugarbird Feather, Acorn Cap, Protea Charm, Little Lantern). Better gear opens up at higher levels.
+
+The rules live in `src/sprig/rpg.ts` (levels, upgrades, forms, gear and prices) and `src/sprig/world.ts` (movement, combat and the stage).
+
 ## Tuning
 
 Every number lives in [`src/balance.ts`](src/balance.ts): castle health and its volley, rewards, tower costs and damage, pulse durations and strengths, bind cost, the trace/pulse table, the reinforcement wave, and for each sheet its starting gold, towers and six hand-authored waves (`LEVEL_BALANCE`).
