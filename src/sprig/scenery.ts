@@ -5,6 +5,7 @@ import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './
 import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
 import { waystone } from './bosses';
 import { paintVinesFar, paintVinesMid, vineRow, homestead, casks } from './winelands';
+import { CHAPTER_THEMES, paintChapterFar, paintChapterMid, paintChapterDecor, drawToken } from './chapters-art';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
@@ -15,6 +16,7 @@ export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
   const R = rng(17);
   if (theme === 'cape') { paintCapeFar(ctx, wd, h); return; }
   if (theme === 'vines') { paintVinesFar(ctx, wd, h); return; }
+  if (CHAPTER_THEMES.has(theme)) { paintChapterFar(ctx, wd, h, theme); return; }
   if (theme === 'cave') {
     const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2a2119'); g.addColorStop(1, '#3a2e22');
     ctx.fillStyle = g; ctx.fillRect(0, 0, wd, h);
@@ -50,6 +52,7 @@ export function paintMidTheme(ctx: C, wd: number, h: number, theme: Theme) {
   const R = rng(19);
   if (theme === 'cape') { paintCapeMid(ctx, wd, h); return; }
   if (theme === 'vines') { paintVinesMid(ctx, wd, h); return; }
+  if (CHAPTER_THEMES.has(theme)) { paintChapterMid(ctx, wd, h, theme); return; }
   if (theme === 'cave') {
     // columns of rock and hanging roots
     for (let x = 60; x < wd; x += 180 + R() * 160) { ctx.fillStyle = 'rgba(70,56,42,0.8)'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 40, 0); ctx.lineTo(x + 30 + R() * 20, h); ctx.lineTo(x - 10, h); ctx.closePath(); ctx.fill(); }
@@ -86,6 +89,7 @@ export function paintDecor(ctx: C, decor: Decor[], theme: Theme) {
     else if (d.kind === 'vinerow') vineRow(ctx, d.x, d.y, d.w ?? 300, Math.round(d.x));
     else if (d.kind === 'homestead') homestead(ctx, d.x, d.y, R);
     else if (d.kind === 'casks') casks(ctx, d.x, d.y);
+    else paintChapterDecor(ctx, d, R);
   }
 }
 function cottage(ctx: C, x: number, g: number, w: number, h: number, lit: boolean, sign: string | undefined, R: () => number) {
@@ -179,7 +183,7 @@ export function drawSceneryLive(ctx: C, w: World, t: number, marks: Partial<Reco
     }
   }
   for (const g of w.gates) brambleGate(ctx, g, t);
-  for (const it of w.items) it.kind === 'chest' ? chest(ctx, it) : it.kind === 'egg' ? !it.got && egg(ctx, it, t) : !it.got && sail(ctx, it, t);
+  for (const it of w.items) it.kind === 'chest' ? chest(ctx, it) : it.kind === 'token' ? !it.got && drawToken(ctx, it, t) : it.kind === 'egg' ? !it.got && egg(ctx, it, t) : !it.got && sail(ctx, it, t);
   for (const n of w.npcs) npcInk(ctx, n, t, marks[n.id]);
   // the talk prompt, or the door's name
   const near = w.npcs.find((n) => n.id === w.talkTo);
@@ -261,7 +265,7 @@ function chest(ctx: C, it: Item) {
 
 // ── the people ──
 export function npcHeight(id: NpcId) { return id === 'wizard' ? 82 : id === 'gander' ? 50 : id === 'heron' ? 96 : id === 'child' ? 32 : id === 'hadeda' ? 64 : 56; }
-export const NPC_NAME: Record<NpcId, string> = { wizard: 'The old wizard', miller: 'The Miller', heron: 'Mistress Heron', gander: 'Gander', child: 'Little Burr', hadeda: 'Mevrou Hadeda' };
+export const NPC_NAME: Record<NpcId, string> = { wizard: 'The old wizard', miller: 'The Miller', heron: 'Mistress Heron', gander: 'Gander', child: 'Little Burr', hadeda: 'Mevrou Hadeda', nell: 'Nell' };
 function npcInk(ctx: C, n: Npc, t: number, mark?: '!' | '?') {
   ctx.fillStyle = 'rgba(58,34,18,0.3)'; ctx.beginPath(); ctx.ellipse(n.x, n.y + 2, 18, 4, 0, 0, Math.PI * 2); ctx.fill();
   const bob = Math.sin(t * 1.6 + n.x) * 1.2;
@@ -294,11 +298,19 @@ function npcInk(ctx: C, n: Npc, t: number, mark?: '!' | '?') {
     ctx.fillStyle = RED; ctx.fillRect(-6, -26, 10, 8);
     ctx.restore();
   } else {
-    // the Miller (a stout old root-walker in a flour cap and apron) and Little Burr (a young one)
-    const k = n.id === 'child' ? 0.85 : 1.5;
-    figureFill(n.id === 'child' ? '#a8906e' : '#9a8266');
+    // the Miller (a stout old root-walker in a flour cap and apron), Little Burr (a young one) and Nell (grey-haired, Sprig's sister)
+    const k = n.id === 'child' ? 0.85 : n.id === 'nell' ? 1.2 : 1.5;
+    figureFill(n.id === 'child' ? '#a8906e' : n.id === 'nell' ? '#a89a86' : '#9a8266');
     ctx.save(); ctx.translate(n.x, n.y); ctx.scale(k, k); enemyInk(ctx, 'levy', 0, 0, n.face, t * 2); ctx.restore();
     figureFill(null);
+    if (n.id === 'nell') {
+      // grey hair in a knot, an apron, and her measuring stick
+      ctx.fillStyle = '#c8c2b6'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(n.x - n.face * 4, n.y - 52, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e6dcc4'; ctx.fillRect(n.x - 8, n.y - 30, 16, 18); ctx.strokeRect(n.x - 8, n.y - 30, 16, 18);
+      ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(n.x + n.face * 16, n.y); ctx.lineTo(n.x + n.face * 14, n.y - 58); ctx.stroke();
+      ctx.strokeStyle = RED; ctx.lineWidth = 1; for (let y = 6; y < 56; y += 10) { ctx.beginPath(); ctx.moveTo(n.x + n.face * 13, n.y - y); ctx.lineTo(n.x + n.face * 17, n.y - y); ctx.stroke(); }
+    }
     if (n.id === 'miller') {
       ctx.fillStyle = '#f3ecda'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
       ctx.fillRect(n.x - 9, n.y - 34, 18, 22); ctx.strokeRect(n.x - 9, n.y - 34, 18, 22);

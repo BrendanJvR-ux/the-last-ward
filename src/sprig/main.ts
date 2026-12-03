@@ -10,6 +10,7 @@ import { NPC_NAME, setUseKeyLabel } from './scenery';
 import { ACTIONS, loadBindings, saveBindings, defaultBindings, bind, unbind, codesOf, jumpCodes, keyName, keysFor, RESERVED, type Action } from './controls';
 import { hadedaPortrait } from './cape';
 import { arrivalCard, leavingLine, type Arrival } from './arrive';
+import { CHAPTERS, chapterOf, type Chapter } from './story';
 import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
@@ -24,7 +25,7 @@ const ui = document.getElementById('ui') as HTMLDivElement;
 let save: Save = loadSave();
 let world: World = enterArea(statsOf(save), save.area, save.entry, save);
 let layers: Layers = buildLayers(world);
-type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls';
+type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls' | 'story';
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
 let backTo: 'title' | 'play' = 'title';
@@ -40,6 +41,8 @@ let leaving: { to: AreaId; entry: string; heal: boolean; t: number } | null = nu
 /** The word on the dark screen, kept until the next place has faded in. */
 let darkWord = '';
 const LEAVE = 0.6, ARRIVE = 5.5;
+/** The chapter whose pages are open, and where closing them goes. */
+let reading: Chapter | null = null, readBack: 'play' | 'levels' = 'play';
 /** Whether this visit has named the first place yet. */
 let greeted = false;
 /** Who Sprig is talking to. */
@@ -124,6 +127,9 @@ function travel(to: AreaId, entry: string) {
   snapCamera(); fade = 1; keys.clear();
   banner = null;
   if (to !== from) arrival = { card: arrivalCard(save, to, from), t: ARRIVE, life: ARRIVE };
+  // the first time a chapter's place is reached, its pages open before play goes on
+  const ch = chapterOf(to);
+  if (ch && !save.read.includes(ch.n) && screen === 'play') { reading = ch; readBack = 'play'; show('story'); }
 }
 /** Begin walking out: darken, name the leaving, then travel. */
 function depart(to: AreaId, entry: string, heal = false) {
@@ -176,7 +182,7 @@ function onEvents(w: World) {
       case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); writeSave(save);
         // the level is cleared: the road home opens, and the next level with it
         const next = LEVELS[LEVELS.indexOf(save.area) + 1];
-        banner = { text: k === 'huntmaster' ? BOSSES[k].fall : `${BOSSES[k].fall} The road home is open${next ? `, and ${AREA_NAME[next]} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
+        banner = { text: k === 'huntmaster' ? BOSSES[k].fall : k === 'keeper' ? `${BOSSES[k].fall} Fourteen houses rise at low tide.` : `${BOSSES[k].fall} The road home is open${next ? `, and Chapter ${tierOf(next)} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
@@ -196,6 +202,12 @@ function onEvents(w: World) {
       case 'exit': sfx.noise(0.2, 900, 0.05); break;
       case 'tower': sfx.noise(0.5, 350, 0.18); sfx.tone(160, 60, 0.6, 'square', 0.05); addSap(e.sap ?? 6); break;
       case 'locked': sfx.tone(220, 180, 0.2, 'triangle', 0.06); break;
+      case 'token': {
+        if (e.id && !save.tokens.includes(e.id)) save.tokens.push(e.id); writeSave(save);
+        const o = w.objective, ch = chapterOf(save.area);
+        banner = { text: o && o.got >= o.need ? `${ch?.token.many ?? 'Done'}: ${o.need} of ${o.need}. The way to ${ch ? BOSSES[LEVEL_BOSS[save.area]!].name : 'the boss'} is open.` : `${ch?.token.done ?? 'Found'} (${o?.got ?? 1} of ${o?.need ?? 1})`, t: 3 };
+        sfx.chord(o && o.got >= o.need ? [392, 523, 659, 784] : [523, 659]); break;
+      }
       case 'waystone': if (screen === 'play') { sfx.chord([392, 523]); backTo = 'play'; show('levels'); } break;
       case 'hadeda': // the hadeda's call: a loud, falling ha-ha-haaa as it takes off
         [0, 170, 360].forEach((d, i) => setTimeout(() => sfx.tone(620 - i * 60, 420 - i * 50, 0.22 + i * 0.08, 'sawtooth', 0.045), d));
@@ -247,6 +259,7 @@ function show(s: Screen) {
   else if (s === 'sprig') sprigPanel();
   else if (s === 'levels') levelsPanel();
   else if (s === 'controls') { listening = null; controlsPanel(); }
+  else if (s === 'story') storyPanel();
   ui.querySelector<HTMLElement>('[autofocus], button')?.focus();
 }
 function sapBar() {
@@ -273,8 +286,8 @@ function titlePanel() {
 function chapterPanel() {
   ui.innerHTML = `<section class="panel">
     <h1>The Gate of Goosebridge</h1>
-    <p class="lede">The castle gate stands open, and beyond it the lamps of Goosebridge. Sprig is home.</p>
-    <p class="tally">Here the first chapter ends. The downs are still yours to wander: sails to find, collars to gather, creeps to bring down. And the Waystone in Hollow Green now shows a sixth road, out past the downs to the Winelands.</p>
+    <p class="lede">The chair tipped. Sprig unfolded the sheet beneath its foot. It was his own dispatch, still sealed.</p>
+    <p class="tally">Chapter 5 ends here. Beyond the gate, grapevines have climbed the castle windows, and the Waystone in Hollow Green now opens Chapter 6, <i>Grapes for the Missing</i>. The downs are still yours to wander: sails to find, collars to gather, creeps to bring down.</p>
     ${sapBar()}
     <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves</p>
     <nav class="col">
@@ -317,7 +330,8 @@ function journalPanel() {
     return `<li class="q ${st}"><b>${st === 'done' ? '✔' : '◆'}</b> <span><i>${esc(Q.name)}</i>: ${st === 'done' ? 'done' : esc(Q.goal(save))}<small class="reward"><span class="leaf"></span> ${Q.reward.leaves} leaves · ${Q.reward.sap} sap${st === 'done' ? ' (paid)' : ''}</small></span></li>`;
   };
   // the map of places: where each lies, found or not
-  const AT: Record<AreaId, [number, number]> = { mountain: [0, 0], wood: [1, 0], green: [2, 0], downs: [3, 0], vines: [4, 0], tunnel: [2, 1], barrows: [3, 1] };
+  const AT: Record<AreaId, [number, number]> = { mountain: [0, 0], wood: [1, 0], green: [2, 0], downs: [3, 0], vines: [4, 0], tunnel: [2, 1], barrows: [3, 1],
+    vlei: [0, 2], fourteen: [1, 2], pans: [2, 2], pass: [3, 2], light: [4, 2], gorge: [0, 3], kite: [1, 3], ward: [2, 3], keep: [3, 3], lane: [4, 3] };
   const cells = (Object.keys(AT) as AreaId[]).map((a) => { const [cx, cy] = AT[a], seen = save.visited.includes(a), here = save.area === a;
     return `<div class="room ${seen ? 'seen' : ''} ${here ? 'here' : ''}" style="grid-column:${cx + 1};grid-row:${cy + 1}">${seen ? esc(AREA_NAME[a]) : '?'}${here ? '<small>you are here</small>' : ''}</div>`; }).join('');
   ui.innerHTML = `<section class="panel wide journal">
@@ -476,7 +490,8 @@ function controlsPanel(note = '') {
   if (listening) ui.querySelector<HTMLElement>('.keycap.listening')?.focus();
 }
 /** Where Sprig sets out from on each level's road. */
-const LEVEL_ENTRY: Record<AreaId, string> = { green: 'start', wood: 'east', mountain: 'east', tunnel: 'shaft', barrows: 'west', downs: 'start', vines: 'west' };
+const LEVEL_ENTRY: Record<AreaId, string> = { green: 'start', wood: 'east', mountain: 'east', tunnel: 'shaft', barrows: 'west', downs: 'start', vines: 'west',
+  vlei: 'west', fourteen: 'west', pans: 'west', pass: 'west', light: 'west', gorge: 'west', kite: 'west', ward: 'west', keep: 'west', lane: 'west' };
 /** The Waystone in Hollow Green: every level in order, what it asks of Sprig, and the road to those that are open. */
 function levelsPanel() {
   const row = (a: AreaId) => {
@@ -485,22 +500,41 @@ function levelsPanel() {
     const ready = save.level >= sg.level;
     return `<li class="lv ${done ? 'done' : open ? 'open' : 'shut'}">
       <b>${n}</b>
-      <span><i>${esc(AREA_NAME[a])}</i>${done ? ' <small class="ok">cleared</small>' : ''}<br>
-        <small>${open ? `Boss: ${esc(boss)} · for Sprig level ${sg.level}+${ready ? '' : ` (you are ${save.level})`} · ${esc(sg.gear)}` : `Clear ${esc(AREA_NAME[LEVELS[n - 2]])} to open this road.`}</small></span>
-      ${open ? `<button data-level="${a}">${done ? 'Again' : 'Set out'}</button>` : '<button disabled>Shut</button>'}
+      <span><i>${esc(chapterOf(a)?.title ?? AREA_NAME[a])}</i> <small>${esc(AREA_NAME[a])}</small>${done ? ' <small class="ok">cleared</small>' : ''}<br>
+        <small>${open ? `Boss: ${esc(boss)} · for Sprig level ${sg.level}+${ready ? '' : ` (you are ${save.level})`} · ${esc(sg.gear)}` : `Clear Chapter ${n - 1} to open this road.`}</small></span>
+      <span class="acts">${open ? `<button class="read" data-read="${a}">Read</button><button data-level="${a}">${done ? 'Again' : 'Set out'}</button>` : '<button disabled>Shut</button>'}</span>
     </li>`;
   };
+  const epilogue = levelCleared(save, 'keep') ? `<li class="lv open epi"><b>\u2766</b><span><i>Epilogue</i> <small>Lower Apricot Lane</small><br><small>Fourteen houses, risen at low tide. Nell is waiting.</small></span><span class="acts"><button data-level="lane">Visit</button></span></li>` : '';
   ui.innerHTML = `<section class="panel wide levels">
     <h1>The Waystone</h1>
-    <p class="lede">Six roads lead out of Hollow Green, one after another. Each has a boss at its end; bring it down and the road home opens, and the next road with it. The further the road, the fiercer what waits on it: grow, and visit Mistress Heron's stall, between roads.</p>
-    <ol class="lvs">${LEVELS.map(row).join('')}</ol>
+    <p class="lede"><i>The Last Ward: The Houses Below the Tide.</i> Fifteen chapters, one road each, out of Hollow Green and home again. In each, do what the chapter asks; then its boss will face you, and when it falls the road home opens, and the next chapter with it. Grow, and visit Mistress Heron's stall, between roads.</p>
+    <ol class="lvs">${LEVELS.map(row).join('')}${epilogue}</ol>
     <nav class="row"><button data-go="play" autofocus>Stay in Hollow Green</button></nav>
   </section>`;
   ui.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.level as AreaId;
     show('play'); depart(a, LEVEL_ENTRY[a], true);
   }));
+  ui.querySelectorAll<HTMLButtonElement>('[data-read]').forEach((b) => b.addEventListener('click', () => { reading = chapterOf(b.dataset.read as AreaId) ?? null; readBack = 'levels'; show('story'); }));
   wire();
+}
+/** A chapter's pages: its title, the story, what must be done, and how the boss is fought. */
+function storyPanel() {
+  const c = reading ?? CHAPTERS[0];
+  if (!save.read.includes(c.n)) { save.read.push(c.n); writeSave(save); }
+  ui.innerHTML = `<section class="panel wide story">
+    <p class="eyebrow">Chapter ${c.n} of ${CHAPTERS.length} \u00b7 ${esc(AREA_NAME[c.area])}</p>
+    <h1>${esc(c.title)}</h1>
+    <div class="pages">${c.prose.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+    <dl class="aims">
+      <dt>The chapter asks</dt><dd>${esc(c.objective)}</dd>
+      <dt>The boss</dt><dd>${esc(c.boss)}</dd>
+      ${c.gear ? `<dt>Gear, if you like</dt><dd>${esc(c.gear)}</dd>` : ''}
+    </dl>
+    <nav class="row"><button class="primary" data-close autofocus>${readBack === 'play' ? 'Begin the chapter' : 'Back to the Waystone'}</button></nav>
+  </section>`;
+  ui.querySelector<HTMLButtonElement>('[data-close]')!.addEventListener('click', () => { const back = readBack; reading = null; show(back === 'levels' ? 'levels' : 'play'); });
 }
 /** Buttons that just move between panels. */
 function wire() {
@@ -548,7 +582,8 @@ function frame(now: number) {
   camX += (target - camX) * Math.min(1, dt * 5);
   const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
   camY += (ty - camY) * Math.min(1, dt * 3);
-  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields', vines: 'fields' };
+  const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields', vines: 'fields',
+    vlei: 'fen', fourteen: 'keep', pans: 'fields', pass: 'keep', light: 'barrows', gorge: 'fields', kite: 'fields', ward: 'courtyard', keep: 'keep', lane: 'courtyard' };
   sound.update({ level: LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
   draw(now / 1000);
   requestAnimationFrame(frame);
@@ -558,7 +593,7 @@ function draw(t: number) {
   drawWorld(ctx, world, layers, camX, camY, t, marks(save), save.quests.sails === 'done');
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
-  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Level ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
+  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
   if (arrival && !leaving && screen !== 'title') drawArrival(ctx, arrival.card, arrival.t, arrival.life);
   if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); if (darkWord) drawLeaving(ctx, darkWord, fade * 1.4 - 0.2); }
   if (fade <= 0 && !leaving) darkWord = '';

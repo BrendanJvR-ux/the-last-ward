@@ -2,11 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { step, arenaWalls, BOSSES, bossLeaves, type Input, type World, type BossKind } from '../src/sprig/world';
 import { enterArea, ENTRIES } from '../src/sprig/areas';
 import { newSave, statsOf, gainSap, LEVEL_SAP, GROWTH, tierOf, type AreaId } from '../src/sprig/rpg';
+import { CHAPTERS, tokenIds } from '../src/sprig/story';
 
 const DT = 1 / 120;
 const none: Input = { left: false, right: false, jump: false, lash: false };
-const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s.pending = 0; return s; };
-const WHERE: [AreaId, BossKind][] = [['wood', 'gnarl'], ['tunnel', 'burrow'], ['barrows', 'wight'], ['mountain', 'pincushion'], ['vines', 'vine']];
+/** A save with every chapter's work done, so each boss will face Sprig. */
+const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s.pending = 0; s.tokens = CHAPTERS.flatMap((c) => tokenIds(c.area)); return s; };
+const WHERE: [AreaId, BossKind][] = [['wood', 'gnarl'], ['tunnel', 'burrow'], ['barrows', 'wight'], ['mountain', 'pincushion'], ['vines', 'vine'],
+  ['vlei', 'pelican'], ['fourteen', 'silverfish'], ['pans', 'ram'], ['pass', 'dassie'], ['light', 'moth'], ['gorge', 'spanback'], ['kite', 'kite'], ['ward', 'coat'], ['keep', 'keeper']];
 
 /** Sprig stepped into the middle of an area's arena, with only the boss for company. */
 function inArena(area: AreaId, s = save()) {
@@ -55,6 +58,19 @@ describe('a boss in every wild place', () => {
       expect(shots, kind).toBeGreaterThan(0);
       if (K.summon) expect(called, kind).toBeGreaterThan(0);
     }
+  });
+
+  it('waits, asleep, until the chapter\u2019s work is done, and says what is left', () => {
+    const s = newSave(); s.tokens = [];
+    const w = enterArea(statsOf(s), 'vlei', 'west', s); w.foes = []; w.turrets = [];
+    const a = w.boss!.arena;
+    w.player.x = (a.x0 + a.x1) / 2; w.player.y = a.floor - w.player.h; step(w, none, DT);
+    expect(w.boss!.state).toBe('asleep');
+    expect(w.floats.some((f) => /First: reed channels crossed 0 of 3/.test(f.text))).toBe(true);
+    for (const it of w.items.filter((i) => i.kind === 'token')) { w.player.x = it.x; w.player.y = it.y + it.h - w.player.h; step(w, none, DT); }
+    expect(w.objective).toMatchObject({ got: 3, need: 3 });
+    w.player.x = (a.x0 + a.x1) / 2; w.player.y = a.floor - w.player.h; w.lockT = 0; step(w, none, DT);
+    expect(w.boss!.state).not.toBe('asleep');
   });
 
   it('the Burrow Mother never leaps into the tunnel roof', () => expect(BOSSES.burrow.round).not.toContain('leap'));

@@ -17,11 +17,13 @@ export interface Mover extends Rect {
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
-export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | 'grape' | TowerShot }
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | 'grape' | BossShot | TowerShot }
+/** What the later bosses throw: fish, silver scales, salt, cogs, wax, stones, paper darts, buttons and brine. */
+export type BossShot = 'fish' | 'scale' | 'salt' | 'cog' | 'wax' | 'stone' | 'dart' | 'button' | 'brine';
 /** What the hostile towers fire: thorns, coals, stone shards, rune-chips and firebrands. */
 export type TowerShot = 'thorn' | 'coal' | 'shard' | 'rune' | 'brand';
 /** Shots that fly straight (the rest fall in an arc). */
-const STRAIGHT = new Set<FoeShot['kind']>(['thorn', 'shard', 'rune']);
+const STRAIGHT = new Set<FoeShot['kind']>(['thorn', 'shard', 'rune', 'scale', 'dart', 'wax']);
 const shotGravity = (k: FoeShot['kind']) => !k || k === 'lance' ? P.lancer.lanceG : STRAIGHT.has(k) ? 0 : 900;
 
 /** Towers from the old war, gone wild: they stand in the levels and fire on Sprig until he breaks them. */
@@ -45,7 +47,8 @@ export function makeTurret(id: number, kind: TurretKind, x: number, base: number
   return { id, kind, x: x - TURRET_SIZE.w / 2, y: base - TURRET_SIZE.h, w: TURRET_SIZE.w, h: TURRET_SIZE.h, hp: T.hp, maxHp: T.hp, cd: 1 + (id % 3) * 0.4, hurtT: 0, broken: 0 };
 }
 /** How much harder each level is than the first: foes' toughness, what they pay, and how hard they hit. */
-export const tierScale = (tier: number) => ({ hp: 1 + 0.5 * (tier - 1), boss: 1 + 0.25 * (tier - 1), pay: 1 + 0.35 * (tier - 1), hurt: tier >= 4 ? 2 : 1, rate: Math.max(0.7, 1 - 0.07 * (tier - 1)) });
+/** How much tougher each level is. Past the sixth the climb is gentler, so the long story stays playable. */
+export const tierScale = (tier: number) => ({ hp: 1 + 0.5 * (Math.min(tier, 6) - 1) + 0.22 * Math.max(0, tier - 6), boss: 1 + 0.25 * (Math.min(tier, 6) - 1) + 0.15 * Math.max(0, tier - 6), pay: 1 + 0.35 * (tier - 1), hurt: tier >= 4 ? 2 : 1, rate: Math.max(0.7, 1 - 0.07 * (tier - 1)) });
 /** Gilded Leaves a boss spills: its own share, and more the further along it waits. */
 export const bossLeaves = (kind: BossKind, tier: number) => BOSSES[kind].leaves + 3 * Math.max(0, tier - 1);
 
@@ -97,6 +100,24 @@ export const BOSSES: Record<BossKind, BossKindDef> = {
     wake: 'The Old Pincushion guards the rockfall!', fall: 'The Old Pincushion rolls away. The rockfall is yours.' },
   vine: { name: 'The Old Vine', w: 72, h: 120, hp: 48, speed: 50, round: ['stalk', 'spear', 'stalk', 'leap', 'spear', 'horn'], shot: 'grape', shots: 4, summon: 'bud', summons: 2, leaves: 12, sap: 50,
     wake: 'The Old Vine tears loose from its trellis!', fall: 'The Old Vine sinks back into the red earth. The harvest is safe.' },
+  pelican: { name: 'The Toll Pelican', w: 96, h: 104, hp: 50, speed: 70, round: ['stalk', 'spear', 'leap', 'stalk', 'horn'], shot: 'fish', shots: 3, summon: null, summons: 0, leaves: 12, sap: 55,
+    wake: 'The Toll Pelican rises from the reeds, the boom chain swinging!', fall: 'The chain slips free. The Toll Pelican flaps off over the vlei.' },
+  silverfish: { name: 'The Almanac Silverfish', w: 128, h: 50, hp: 48, speed: 95, round: ['stalk', 'spear', 'stalk', 'spear', 'horn'], shot: 'scale', shots: 4, summon: 'bud', summons: 2, leaves: 12, sap: 55,
+    wake: 'The Almanac Silverfish wriggles out of the wallpaper!', fall: 'The silverfish shakes loose the last strip of the tide chart.' },
+  ram: { name: 'The Looking-Glass Ram', w: 84, h: 80, hp: 52, speed: 120, round: ['stalk', 'leap', 'stalk', 'spear', 'horn'], shot: 'salt', shots: 3, summon: null, summons: 0, leaves: 13, sap: 60,
+    wake: 'White horns punch up through the crust!', fall: 'The ram charges the salt dam. Salt shatters, and the brine wheel turns.' },
+  dassie: { name: 'The Brass Dassie', w: 76, h: 70, hp: 54, speed: 105, round: ['stalk', 'spear', 'leap', 'stalk', 'horn'], shot: 'cog', shots: 4, summon: 'runner', summons: 1, leaves: 13, sap: 60,
+    wake: 'The Brass Dassie races in its wheel, squealing for oil!', fall: 'The wheel slows. The dassie sits down, and the pump falls quiet.' },
+  moth: { name: 'The Candle Moth', w: 110, h: 96, hp: 54, speed: 85, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'wax', shots: 4, summon: null, summons: 0, leaves: 14, sap: 65,
+    wake: 'The Candle Moth spreads its burnt wings across the beam!', fall: 'The last mirror latch springs. The beam narrows, and Nell lifts the lamp.' },
+  spanback: { name: 'The Spanback', w: 150, h: 92, hp: 58, speed: 45, round: ['stalk', 'spear', 'stalk', 'leap', 'horn'], shot: 'stone', shots: 3, summon: 'levy', summons: 1, leaves: 14, sap: 65,
+    wake: 'The unfinished bridge gathers itself and stands up!', fall: 'The keystones seat. The Spanback lies down, level at last.' },
+  kite: { name: 'The Surveyor’s Kite', w: 104, h: 112, hp: 56, speed: 100, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'dart', shots: 4, summon: null, summons: 0, leaves: 15, sap: 70,
+    wake: 'The Surveyor’s Kite snaps its tail and takes the wind!', fall: 'The last fold is lashed down. The kite settles into the Miller’s pond.' },
+  coat: { name: 'The Bailiff’s Coat', w: 58, h: 112, hp: 60, speed: 80, round: ['stalk', 'spear', 'stalk', 'leap', 'horn'], shot: 'button', shots: 5, summon: 'levy', summons: 2, leaves: 15, sap: 75,
+    wake: 'An empty blue coat steps from the tower, wiping the ink away!', fall: 'Buttoned round the tower rail, the coat hangs still. The third line runs to the sea.' },
+  keeper: { name: 'The Keeper of the Last Ward', w: 52, h: 114, hp: 72, speed: 85, round: ['stalk', 'spear', 'leap', 'stalk', 'spear', 'horn'], shot: 'brine', shots: 4, summon: 'lancer', summons: 1, leaves: 20, sap: 100,
+    wake: 'The Keeper sets her shoulder to the door and raises her measuring rod!', fall: 'The Keeper takes one step aside. Nell opens the door.' },
 };
 /** A shockwave running along the ground from his landing: jump it. */
 export interface Wave { x: number; dir: 1 | -1; t: number; floor: number; /** A Bell Spire's toll, running free of any arena. */ free?: boolean }
@@ -165,7 +186,8 @@ export interface Input { left: boolean; right: boolean; jump: boolean; lash: boo
 export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
 // ── The wider world: areas joined at their edges, people, things to find, gates to break ──
-export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape' | 'vines';
+export type Theme = 'downs' | 'green' | 'cave' | 'wood' | 'barrows' | 'cape' | 'vines'
+  | 'vlei' | 'house' | 'pans' | 'pass' | 'light' | 'gorge' | 'fields' | 'ward' | 'keep' | 'lane';
 /** Walking into this sends Sprig to another area, arriving at the named entry. */
 export interface Exit extends Rect { to: AreaId; entry: string; label?: string; /** A door is taken by pressing to interact, not by walking into it. */ door?: boolean
   /** Why it is shut (a level not yet open): Sprig is turned back with this. */
@@ -174,15 +196,16 @@ export interface Exit extends Rect { to: AreaId; entry: string; label?: string; 
   home?: boolean;
   /** The Waystone: it opens the list of levels instead of leading anywhere. */
   waystone?: boolean }
-export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child' | 'hadeda';
+export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child' | 'hadeda' | 'nell';
 export interface Npc { id: NpcId; x: number; y: number; face: 1 | -1 }
 /** A sail or an egg lying somewhere, or a chest that holds a sail. */
-export interface Item extends Rect { id: string; kind: 'sail' | 'chest' | 'egg'; got: boolean; holds?: string }
+export interface Item extends Rect { id: string; kind: 'sail' | 'chest' | 'egg' | 'token'; got: boolean; holds?: string; /** A chapter's objective piece: how it looks, and what finding it is called. */ shape?: import('./story').TokenShape; label?: string }
 /** A wall of bramble: solid until a heavy enough blow breaks it. */
 export interface Gate extends Rect { id: string; hp: number; broken: boolean; need: number }
 /** Scenery drawn into the stage (houses, the well, a stall, a signpost, trees, mounds, mushrooms). */
 export interface Decor {
-  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda' | 'waystone' | 'vinerow' | 'homestead' | 'casks';
+  kind: 'cottage' | 'well' | 'stall' | 'sign' | 'tree' | 'mound' | 'mushrooms' | 'mill' | 'shaft' | 'roots' | 'protea' | 'hadeda' | 'waystone' | 'vinerow' | 'homestead' | 'casks'
+    | 'reeds' | 'roof' | 'house14' | 'pipe' | 'lighthouse' | 'arch' | 'canola' | 'leytower' | 'wheel' | 'stove' | 'door';
   x: number; y: number; w?: number; h?: number; text?: string[]; lit?: boolean;
   /** A hadeda on the ground: which way it faces, and seconds since Sprig startled it into the air (unset while it feeds). */
   face?: 1 | -1; flown?: number;
@@ -199,6 +222,8 @@ export interface World {
   turrets: Turret[];
   /** Seconds before a shut way can say so again. */
   lockT: number;
+  /** The chapter's objective: pieces needed before the boss will face Sprig, and how many he has. */
+  objective: { need: number; got: number; what: string; one: string } | null;
   /** What Sprig can do: from his level, form, upgrades and gear. */
   stats: Stats;
   /** Which area this is, and how it looks. */
@@ -246,7 +271,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean };
 }
@@ -254,7 +279,7 @@ export interface World {
 /** A world with nothing in it yet: the areas fill it in. */
 export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: number, spawn: { x: number; y: number }): World {
   return {
-    tier: 1, hurt: 1, turrets: [], lockT: 0,
+    tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
     chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
@@ -760,6 +785,11 @@ export function step(w: World, input: Input, dt: number) {
   for (const it of w.items) {
     if (it.got || !overlap(p, it)) continue;
     if (it.kind === 'sail') { it.got = true; w.events.push({ kind: 'item', x: it.x, y: it.y, id: it.id }); w.floats.push({ x: it.x + it.w / 2, y: it.y, text: 'one of the Miller\u2019s sails!', t: 0, gold: true }); }
+    else if (it.kind === 'token') {
+      it.got = true; w.events.push({ kind: 'token', x: it.x, y: it.y, id: it.id });
+      if (w.objective) w.objective.got = Math.min(w.objective.need, w.objective.got + 1);
+      w.floats.push({ x: it.x + it.w / 2, y: it.y, text: `${it.label ?? 'found'}${w.objective ? ` (${w.objective.got} of ${w.objective.need})` : ''}`, t: 0, gold: true });
+    }
     else if (it.kind === 'egg') { it.got = true; w.events.push({ kind: 'item', x: it.x, y: it.y, id: it.id }); w.floats.push({ x: it.x + it.w / 2, y: it.y, text: 'a hadeda egg!', t: 0, gold: true }); }
     else if (interactPressed || it.holds) {
       it.got = true; w.events.push({ kind: 'chest', x: it.x, y: it.y, id: it.id });
@@ -930,7 +960,14 @@ function stepBoss(w: World, b: Boss, dt: number) {
   if (b.state === 'fallen') { b.vx = 0; b.vy = Math.min(P.fallMax, b.vy + P.gravity * dt); moveBody(w, b, dt, false); return; }
   // waits until Sprig steps into the arena; then the walls close behind him
   if (b.state === 'asleep') {
-    if (p.x > b.arena.x0 + 20 && p.x + p.w < b.arena.x1 - 20) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y, id: b.kind }); }
+    const inside = p.x > b.arena.x0 + 20 && p.x + p.w < b.arena.x1 - 20;
+    // the chapter's work comes first: the boss will not face Sprig until it is done
+    const o = w.objective;
+    if (inside && o && o.got < o.need) {
+      if (w.lockT === 0) { w.floats.push({ x: p.x + p.w / 2, y: p.y - 16, text: `First: ${o.what.toLowerCase()} ${o.got} of ${o.need}`, t: 0 }); w.lockT = 2.5; }
+      return;
+    }
+    if (inside) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y, id: b.kind }); }
     return;
   }
   const angry = b.hp <= b.maxHp / 2;

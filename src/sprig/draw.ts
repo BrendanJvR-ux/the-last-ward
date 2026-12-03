@@ -2,8 +2,9 @@
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
 import { capeSkyBirds } from './cape';
+import { chapterGround } from './chapters-art';
 import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
-import { arenaWalls, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast } from './world';
+import { arenaWalls, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -198,6 +199,7 @@ function rock(ctx: C, s: Solid, R: () => number) {
   ctx.fillStyle = '#5a4a3a'; for (let x = s.x + 10; x < s.x + s.w - 10; x += 30 + R() * 40) { ctx.beginPath(); ctx.moveTo(x - 8, bot); ctx.lineTo(x, bot + 10 + R() * 18); ctx.lineTo(x + 8, bot); ctx.closePath(); ctx.fill(); ctx.stroke(); }
 }
 function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
+  if (chapterGround(ctx, s, theme as Theme, R, VIEW.h)) return;
   const hgt = Math.min(VIEW.h - s.y + 4, s.h);
   const body = () => { ctx.beginPath(); ctx.rect(s.x, s.y, s.w, hgt); };
   ctx.fillStyle = theme === 'cave' ? '#7a6650' : theme === 'barrows' ? '#9a917e' : theme === 'wood' ? '#b8a684' : theme === 'vines' ? '#ccb092' : EARTH; body(); ctx.fill();
@@ -876,10 +878,10 @@ function spellIcon(ctx: C, id: SpellId, k: number) {
 /** Just the people of an area, for a portrait. */
 export function drawNpcOnly(ctx: C, w: World) { drawSceneryLive(ctx, w, 0, {}, false); }
 
-export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null, lvl: { level: number; into: number; need: number; purse: number; area?: string; quest?: string }) {
+export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | null, lvl: { level: number; into: number; need: number; purse: number; area?: string; quest?: string; goal?: string }) {
   const p = w.player;
   // on the night and underground themes, ink text sinks into the dark: give it a parchment halo there
-  const dark = w.theme === 'cave' || w.theme === 'barrows';
+  const dark = w.theme === 'cave' || w.theme === 'barrows' || w.theme === 'keep';
   const say = (txt: string, x: number, y: number) => {
     if (dark) { ctx.save(); ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(239,228,204,0.88)'; ctx.strokeText(txt, x, y); ctx.restore(); }
     ctx.fillText(txt, x, y);
@@ -933,6 +935,7 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
   if (lvl.area) { ctx.font = 'italic 600 18px Palatino, Georgia, serif'; say(lvl.area, VIEW.w - 30, 74); }
   if (lvl.quest) { ctx.font = 'italic 15px Palatino, Georgia, serif'; ctx.fillStyle = '#7a2a1a'; say(`\u25C6 ${lvl.quest}`, VIEW.w - 30, 96); ctx.fillStyle = INK; }
   if (w.foesTotal) { ctx.font = 'italic 14px Palatino, Georgia, serif'; say(`creeps ${w.kills} / ${w.foesTotal}`, VIEW.w - 30, lvl.quest ? 116 : 96); }
+  if (lvl.goal) { ctx.font = 'italic 600 15px Palatino, Georgia, serif'; ctx.fillStyle = '#3f5f86'; say(`\u2726 ${lvl.goal}`, VIEW.w - 30, (lvl.quest ? 116 : 96) + (w.foesTotal ? 20 : 0)); ctx.fillStyle = INK; }
   ctx.textAlign = 'left';
   ctx.textAlign = 'right'; ctx.font = 'italic 20px Palatino, Georgia, serif';
   const tm = Math.floor(w.time);
@@ -977,7 +980,12 @@ export function drawCard(ctx: C, title: string, lines: string[], foot: string) {
 export function drawArrival(ctx: C, card: { eyebrow: string; title: string; lines: string[] }, t: number, life: number) {
   if (t <= 0) return;
   const age = life - t, a = Math.min(1, age / 0.5, t / 0.8), drop = (1 - Math.min(1, age / 0.5)) * -18;
-  const cw = 700, ch = 122 + card.lines.length * 28, x = VIEW.w / 2 - cw / 2, y = 96 + drop;
+  // long lines (a chapter's objective) wrap to the card's width
+  ctx.font = 'italic 19px Palatino, Georgia, serif';
+  const lines: string[] = [];
+  for (const l of card.lines) { let cur = ''; for (const word of l.split(' ')) { const tryL = cur ? `${cur} ${word}` : word; if (ctx.measureText(tryL).width > 640 && cur) { lines.push(cur); cur = word; } else cur = tryL; } if (cur) lines.push(cur); }
+  ctx.font = 'italic 600 40px Palatino, Georgia, serif';
+  const cw = Math.min(900, Math.max(700, ctx.measureText(card.title).width + 200)), ch = 122 + lines.length * 28, x = VIEW.w / 2 - cw / 2, y = 96 + drop;
   ctx.save(); ctx.globalAlpha = a;
   ctx.fillStyle = 'rgba(239,228,204,0.94)'; ctx.fillRect(x, y, cw, ch);
   ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.strokeRect(x + 6, y + 6, cw - 12, ch - 12); ctx.lineWidth = 0.9; ctx.strokeRect(x + 12, y + 12, cw - 24, ch - 24);
@@ -987,7 +995,7 @@ export function drawArrival(ctx: C, card: { eyebrow: string; title: string; line
   const tw = ctx.measureText(card.title).width / 2 + 24;
   ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(VIEW.w / 2 - tw - 60, y + 70); ctx.lineTo(VIEW.w / 2 - tw, y + 70); ctx.moveTo(VIEW.w / 2 + tw, y + 70); ctx.lineTo(VIEW.w / 2 + tw + 60, y + 70); ctx.stroke();
   ctx.font = 'italic 19px Palatino, Georgia, serif'; ctx.fillStyle = 'rgba(58,34,18,0.88)';
-  card.lines.forEach((l, i) => ctx.fillText(l, VIEW.w / 2, y + 116 + i * 28));
+  lines.forEach((l, i) => ctx.fillText(l, VIEW.w / 2, y + 116 + i * 28));
   ctx.restore();
 }
 

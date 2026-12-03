@@ -113,6 +113,23 @@ export function talk(s: Save, who: NpcId): Talk {
       };
       return { lines: ['The chicks will hatch any day now. Come back and hear them shout!'], choices: [bye] };
     }
+    case 'nell': {
+      if (s.area === 'lane') return {
+        lines: [
+          'Fourteen houses, up at low tide. The woman at Number Six says somebody moved her washing line.',
+          'There’s a note in the big cup. Our mother’s hand: “Change at Red Karoo Junction. Bring your sister.”',
+          'She never saw a train in her life, Sprig. I’ll fetch my coat.',
+        ],
+        choices: [bye],
+      };
+      return {
+        lines: [
+          first ? 'You brought the small cup.' : 'The tide mark is on the ceiling again.',
+          first ? 'Yes. Well. That is certainly one. Sit. The onions are nearly burnt, which is how you like them.' : 'You can shoot straight. I can read a tide. This time we go together.',
+        ],
+        choices: [bye],
+      };
+    }
     case 'child': {
       const tips = [
         'The bramble in the tunnel? Nothing gets through. Only a heavy blow: a hammer, or a Bramble-Knight’s whip.',

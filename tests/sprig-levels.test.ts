@@ -10,10 +10,10 @@ const save = () => { const s = newSave(); gainSap(s, LEVEL_SAP[GROWTH.sprig]); s
 const enter = (a: AreaId, s = save()) => enterArea(statsOf(s), a, Object.keys(ENTRIES[a])[0], s);
 
 describe('the levels, one after another', () => {
-  it('run Old Wood, Mountain Road, Old Tunnel, Barrows, Downs, Winelands, each opening when the boss before falls', () => {
-    expect(LEVELS).toEqual(['wood', 'mountain', 'tunnel', 'barrows', 'downs', 'vines']);
+  it('run the fifteen chapters in order, each opening when the boss before falls', () => {
+    expect(LEVELS).toEqual(['wood', 'mountain', 'tunnel', 'barrows', 'downs', 'vines', 'vlei', 'fourteen', 'pans', 'pass', 'light', 'gorge', 'kite', 'ward', 'keep']);
     const s = save();
-    expect(LEVELS.map((a) => levelOpen(s, a))).toEqual([true, false, false, false, false, false]);
+    expect(LEVELS.map((a) => levelOpen(s, a))).toEqual(LEVELS.map((_, i) => i === 0));
     s.bosses.push('gnarl');
     expect(levelOpen(s, 'mountain')).toBe(true);
     s.bosses.push('pincushion', 'burrow');
@@ -25,6 +25,9 @@ describe('the levels, one after another', () => {
     s.bossBeaten = true;
     expect(levelOpen(s, 'vines')).toBe(true);
     expect(levelOpen(s, 'green')).toBe(true);
+    expect(levelOpen(s, 'vlei')).toBe(false);
+    s.bosses.push('vine');
+    expect(levelOpen(s, 'vlei')).toBe(true);
   });
 
   it('a way into a level not yet open turns Sprig back and says why', () => {
@@ -74,7 +77,7 @@ describe('the wild towers', () => {
   it('stand in every level, every one on solid ground (none skipped), and none in Hollow Green', () => {
     for (const a of LEVELS) {
       const w = enter(a);
-      expect(w.turrets.map((t) => t.kind), a).toEqual(TOWERS[a]!.map(([k]) => k));
+      expect(w.turrets.map((t) => t.kind), a).toEqual((TOWERS[a] ?? []).map(([k]) => k));
     }
     expect(enter('green').turrets).toHaveLength(0);
   });

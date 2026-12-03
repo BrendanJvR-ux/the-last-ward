@@ -75,7 +75,7 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .quests li { display: flex; gap: 8px; font-size: 15px; }
 .quests li.done { opacity: 0.6; }
 .quests li.none span { font-style: italic; opacity: 0.75; }
-.map { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 70px); gap: 8px; }
+.map { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(4, 58px); gap: 6px; }
 .map .room { border: 1.5px dashed rgba(58,34,18,0.4); display: flex; flex-direction: column; align-items: center; justify-content: center; font-style: italic; font-size: 14px; opacity: 0.6; }
 .map .room.seen { border-style: solid; border-color: #3a2212; background: #e4d3b6; opacity: 1; }
 .map .room.here { background: rgba(195,150,52,0.3); }
@@ -94,7 +94,20 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .quests .reward { display: block; font-size: 12.5px; font-style: italic; opacity: 0.75; margin-top: 2px; }
 
 /* the Waystone: the six roads */
-.levels .lvs { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 8px; }
+.levels .lvs { list-style: none; padding: 0 4px 0 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 8px; max-height: min(56vh, 560px); overflow-y: auto; }
+.levels .lv .acts { display: flex; gap: 6px; }
+.levels .lv button.read { min-width: 0; padding-inline: 10px; opacity: 0.85; }
+.levels .lv.epi { background: rgba(63,95,134,0.10); }
+/* a chapter's pages */
+.story { text-align: left; }
+.story .eyebrow { margin: 0; font: italic 600 14px Palatino, Georgia, serif; letter-spacing: 0.12em; text-transform: uppercase; color: #a3201f; text-align: center; }
+.story h1 { text-align: center; }
+.story .pages { max-height: min(42vh, 420px); overflow-y: auto; padding-right: 8px; }
+.story .pages p { margin: 0 0 10px; line-height: 1.5; text-indent: 1.4em; }
+.story .pages p:first-child { text-indent: 0; }
+.story .aims { margin: 12px 0 4px; padding: 10px 12px; border: 1px solid rgba(58,34,18,0.35); background: rgba(255,250,238,0.4); }
+.story .aims dt { font: italic 600 14px Palatino, Georgia, serif; color: #3f5f86; }
+.story .aims dd { margin: 2px 0 8px; }
 .levels .lv { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid rgba(58,34,18,0.35); background: rgba(255,250,238,0.35); }
 .levels .lv > b { font: italic 600 24px Palatino, Georgia, serif; text-align: center; }
 .levels .lv i { font-weight: 600; font-size: 17px; }

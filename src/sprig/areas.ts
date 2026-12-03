@@ -8,6 +8,8 @@
 // a white-gabled homestead, and the Old Vine at the end of the rows.
 import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoadHome, tierScale, type TurretKind, type World, type Solid, type FoeKind, type Foe } from './world';
 import { tierOf, levelOpen, LEVELS, AREA_NAME, type Stats, type Save, type AreaId } from './rpg';
+import { ARENA, type Decor, type BossKind, type Theme } from './world';
+import { chapterOf, tokenIds } from './story';
 
 const ground = (x0: number, x1: number, top: number): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 920 - top });
 const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y, w, h: 14 });
@@ -27,6 +29,14 @@ export const TOWERS: Partial<Record<AreaId, [TurretKind, number][]>> = {
   tunnel: [['bell', 700], ['gargoyle', 1300], ['bramble', 1800]],
   barrows: [['menhir', 640], ['beacon', 1060], ['bell', 1580], ['gargoyle', 1880]],
   vines: [['ember', 1000], ['bell', 1640], ['gargoyle', 2240], ['beacon', 2620]],
+  vlei: [['bell', 880], ['gargoyle', 2200]],
+  pans: [['menhir', 600], ['gargoyle', 2100]],
+  pass: [['ember', 300], ['bell', 2300]],
+  light: [['beacon', 500], ['gargoyle', 1900]],
+  gorge: [['bramble', 300], ['menhir', 1750]],
+  kite: [['bramble', 800], ['ember', 1620], ['bell', 2300]],
+  ward: [['bramble', 900], ['gargoyle', 1800], ['bell', 2420]],
+  keep: [['gargoyle', 760], ['beacon', 1560], ['menhir', 2200]],
   downs: [['bramble', 1500], ['ember', 3300], ['gargoyle', 5200], ['menhir', 7600], ['beacon', 9800], ['bell', 11880], ['gargoyle', 12700]],
 };
 
@@ -39,6 +49,115 @@ export const ENTRIES: Record<AreaId, Record<string, { x: number; y: number; face
   mountain: { east: { x: 3300, y: 620, face: -1 } },
   barrows: { west: { x: 90, y: 620, face: 1 } },
   vines: { west: { x: 90, y: 620, face: 1 } },
+  vlei: { west: { x: 90, y: 620, face: 1 } },
+  fourteen: { west: { x: 90, y: 620, face: 1 } },
+  pans: { west: { x: 90, y: 620, face: 1 } },
+  pass: { west: { x: 90, y: 620, face: 1 } },
+  light: { west: { x: 90, y: 620, face: 1 } },
+  gorge: { west: { x: 90, y: 620, face: 1 } },
+  kite: { west: { x: 90, y: 620, face: 1 } },
+  ward: { west: { x: 90, y: 620, face: 1 } },
+  keep: { west: { x: 90, y: 620, face: 1 } },
+  lane: { west: { x: 90, y: 620, face: 1 } },
+};
+
+/** Where each chapter's objective pieces lie (x along the level; they sit on the ground there). */
+export const TOKEN_X: Partial<Record<AreaId, number[]>> = {
+  wood: [300, 900, 2600], mountain: [3000, 2000, 1050], tunnel: [700, 1300, 1800], barrows: [300, 1200, 1800],
+  downs: [ARENA.x0 - 900, ARENA.x0 - 300], vines: [1250, 1960, 2560],
+  vlei: [1300, 1750, 2150], fourteen: [700, 1700, 2250], pans: [1000, 1500, 2050], pass: [800, 1300, 2100], light: [950, 1450, 1900],
+  gorge: [850, 1300, 2170], kite: [1150, 1500, 2300], ward: [700, 1500, 2300], keep: [600, 1500, 2300],
+};
+
+/** A later chapter's level: ground and ledges, its people and creeps, a boss arena at the far end, and the road home west. */
+interface Spec {
+  theme: Theme; width: number; ground: [number, number, number][]; ledges: [number, number, number][];
+  foes: [FoeKind, number, number, number, number][]; boss?: [BossKind, number, number, number]; leaves: [number, number][];
+  decor: Decor[]; lanterns: [number, number][]; npcs?: { id: 'nell'; x: number; face: 1 | -1 }[];
+}
+const CH = (x0: number, x1: number, top: number): [number, number, number] => [x0, x1, top];
+const G = 620;
+const SPECS: Partial<Record<AreaId, Spec>> = {
+  vlei: {
+    theme: 'vlei', width: 3400,
+    ground: [CH(-200, 520, G), CH(640, 1000, 580), CH(1120, 1460, 600), CH(1580, 1900, 560), CH(2020, 2340, 600), CH(2460, 3600, G)],
+    ledges: [[530, 520, 90], [1010, 500, 100], [1470, 480, 100], [1910, 470, 100], [2350, 500, 100]],
+    foes: [['hound', 820, 660, 990, 580], ['lancer', 1300, 1130, 1450, 600], ['runner', 1720, 1590, 1890, 560], ['levy', 2150, 2030, 2330, 600], ['pincushion', 2520, 2470, 2590, G]],
+    boss: ['pelican', 2620, 3320, 3000], leaves: [[575, 480], [1060, 460], [1520, 440], [1960, 430], [2400, 460], [800, 540]],
+    decor: [[300, 1.4], [1060, 1.2], [1510, 1], [1960, 1.3], [2400, 1.1], [3360, 1.2]].map(([x, h]) => ({ kind: 'reeds' as const, x, y: 700, h })),
+    lanterns: [[1640, 560]],
+  },
+  fourteen: {
+    theme: 'house', width: 3400,
+    ground: [CH(-200, 900, G), CH(900, 1400, 580), CH(1400, 2000, G), CH(2000, 2400, 560), CH(2400, 3600, G)],
+    ledges: [[500, 480, 120], [1150, 440, 120], [1700, 470, 140], [2200, 420, 120]],
+    foes: [['levy', 620, 420, 880, G], ['hound', 1200, 910, 1390, 580], ['runner', 1700, 1410, 1990, G], ['bulb', 2200, 2010, 2390, 560], ['levy', 2480, 2410, 2590, G]],
+    boss: ['silverfish', 2620, 3320, 3000], leaves: [[560, 440], [1210, 400], [1770, 430], [2260, 380], [1000, 540]],
+    decor: [{ kind: 'stove', x: 140, y: G }], lanterns: [[1450, G]], npcs: [{ id: 'nell', x: 260, face: 1 }],
+  },
+  pans: {
+    theme: 'pans', width: 3500,
+    ground: [CH(-200, 760, G), CH(860, 1240, G), CH(1340, 1700, 600), CH(1800, 2200, G), CH(2300, 3700, G)],
+    ledges: [[1000, 480, 120], [1950, 470, 120], [770, 560, 80], [1250, 560, 80], [1710, 550, 80], [2210, 560, 80]],
+    foes: [['hound', 500, 300, 740, G], ['runner', 1000, 870, 1230, G], ['hound', 1500, 1350, 1690, 600], ['lancer', 2000, 1810, 2190, G], ['pincushion', 2450, 2320, 2580, G]],
+    boss: ['ram', 2620, 3360, 3000], leaves: [[1060, 440], [2010, 430], [800, 520], [1280, 520], [1750, 510]],
+    decor: [{ kind: 'wheel', x: 3420, y: G, h: 1.3 }], lanterns: [[1850, G]],
+  },
+  pass: {
+    theme: 'pass', width: 3400,
+    ground: [CH(-200, 600, G), CH(600, 1000, 560), CH(1100, 1500, 500), CH(1600, 1900, 560), CH(2000, 3600, G)],
+    ledges: [[1020, 520, 60], [1520, 470, 70], [1910, 500, 80], [780, 420, 120], [1250, 360, 140]],
+    foes: [['levy', 400, 200, 590, G], ['runner', 800, 610, 990, 560], ['lancer', 1300, 1110, 1490, 500], ['hound', 1750, 1610, 1890, 560], ['bulb', 2250, 2050, 2580, G]],
+    boss: ['dassie', 2620, 3320, 3000], leaves: [[840, 380], [1320, 320], [1550, 430], [1950, 460], [1040, 480]],
+    decor: [250, 1050, 1950, 2900].map((x) => ({ kind: 'pipe' as const, x, y: x === 1050 ? 500 : x === 1950 ? G : x === 250 ? G : G, h: 1 })), lanterns: [[1650, 560]],
+  },
+  light: {
+    theme: 'light', width: 3500,
+    ground: [CH(-200, 650, G), CH(780, 1150, 590), CH(1280, 1600, 560), CH(1730, 2050, 600), CH(2180, 3700, G)],
+    ledges: [[690, 530, 70], [1180, 500, 80], [1640, 480, 70], [2080, 520, 80], [1400, 400, 120]],
+    foes: [['hound', 400, 200, 640, G], ['lancer', 1000, 790, 1140, 590], ['runner', 1400, 1290, 1590, 560], ['levy', 1900, 1740, 2040, 600], ['pincushion', 2350, 2200, 2580, G]],
+    boss: ['moth', 2620, 3320, 3000], leaves: [[720, 490], [1215, 460], [1670, 440], [2115, 480], [1460, 360]],
+    decor: [{ kind: 'lighthouse', x: 3400, y: G }], lanterns: [[1330, 560]],
+  },
+  gorge: {
+    theme: 'gorge', width: 3400,
+    ground: [CH(-200, 560, G), CH(700, 1000, G), CH(1140, 1440, G), CH(1580, 1880, G), CH(2020, 2320, G), CH(2460, 3600, G)],
+    ledges: [[595, 560, 70], [1035, 540, 70], [1475, 530, 70], [1915, 540, 70], [2355, 550, 70], [1250, 420, 120]],
+    foes: [['levy', 400, 200, 550, G], ['hound', 850, 710, 990, G], ['lancer', 1300, 1150, 1430, G], ['runner', 1700, 1590, 1870, G], ['levy', 2150, 2030, 2310, G], ['bulb', 2520, 2470, 2590, G]],
+    boss: ['spanback', 2620, 3320, 3000], leaves: [[630, 520], [1070, 500], [1510, 490], [1950, 500], [2390, 510], [1310, 380]],
+    decor: [{ kind: 'arch', x: 740, y: G, w: 220 }, { kind: 'arch', x: 1620, y: G, w: 220 }, { kind: 'arch', x: 3100, y: G, w: 260 }], lanterns: [[1600, G]],
+  },
+  kite: {
+    theme: 'fields', width: 3400,
+    ground: [CH(-200, 900, G), CH(900, 1300, 590), CH(1300, 1700, 560), CH(1700, 2000, 600), CH(2100, 3600, G)],
+    ledges: [[2010, 540, 80], [1100, 450, 140], [1500, 420, 130]],
+    foes: [['hound', 500, 300, 880, G], ['hound', 700, 300, 880, G], ['runner', 1200, 910, 1290, 590], ['lancer', 1550, 1310, 1690, 560], ['levy', 1850, 1710, 1990, 600], ['pincushion', 2400, 2200, 2580, G]],
+    boss: ['kite', 2620, 3320, 3000], leaves: [[1170, 410], [1560, 380], [2050, 500], [600, 560], [1400, 520]],
+    decor: [[100, 200], [420, 260], [960, 180], [1340, 220], [1760, 160], [2180, 300], [2700, 260], [3100, 240]].map(([x, w]) => ({ kind: 'canola' as const, x, y: x > 900 && x < 1300 ? 590 : x >= 1300 && x < 1700 ? 560 : x >= 1700 && x < 2000 ? 600 : G, w })),
+    lanterns: [[1350, 560]],
+  },
+  ward: {
+    theme: 'ward', width: 3400,
+    ground: [CH(-200, 1000, G), CH(1000, 1400, 590), CH(1400, 2200, G), CH(2200, 2500, 580), CH(2500, 3600, G)],
+    ledges: [[600, 470, 120], [1700, 460, 140]],
+    foes: [['levy', 400, 200, 990, G], ['levy', 760, 200, 990, G], ['lancer', 1200, 1010, 1390, 590], ['hound', 1600, 1410, 2190, G], ['runner', 1950, 1410, 2190, G], ['bulb', 2350, 2210, 2490, 580], ['levy', 2540, 2510, 2590, G]],
+    boss: ['coat', 2620, 3320, 3000], leaves: [[660, 430], [1770, 420], [1150, 550], [2300, 540]],
+    decor: [{ kind: 'leytower', x: 760, y: G }, { kind: 'leytower', x: 1560, y: G }, { kind: 'leytower', x: 2380, y: 580 }, { kind: 'leytower', x: 3360, y: G }], lanterns: [[1450, G]],
+  },
+  keep: {
+    theme: 'keep', width: 3500,
+    ground: [CH(-200, 800, G), CH(900, 1300, G), CH(1400, 1800, 580), CH(1900, 3700, G)],
+    ledges: [[820, 540, 60], [1320, 520, 60], [1820, 520, 60], [1000, 420, 140], [1550, 400, 140]],
+    foes: [['lancer', 500, 300, 790, G], ['hound', 1000, 910, 1290, G], ['levy', 1150, 910, 1290, G], ['runner', 1600, 1410, 1790, 580], ['bulb', 2100, 1920, 2580, G], ['lancer', 2400, 1920, 2580, G]],
+    boss: ['keeper', 2620, 3320, 3000], leaves: [[1060, 380], [1610, 360], [850, 500], [1350, 480], [1850, 480]],
+    decor: [{ kind: 'wheel', x: 640, y: G }, { kind: 'wheel', x: 1560, y: 580 }, { kind: 'wheel', x: 2360, y: G }, { kind: 'door', x: 3340, y: G }], lanterns: [[1950, G]],
+  },
+  lane: {
+    theme: 'lane', width: 3200,
+    ground: [CH(-200, 3400, G)], ledges: [], foes: [], leaves: [],
+    decor: Array.from({ length: 14 }, (_, i) => ({ kind: 'house14' as const, x: 160 + i * 210, y: G, w: 180, text: [String(i + 1)], lit: i === 13 })),
+    lanterns: [], npcs: [{ id: 'nell', x: 2960, face: -1 }],
+  },
 };
 
 function build(area: AreaId, stats: Stats): World {
@@ -212,6 +331,20 @@ function build(area: AreaId, stats: Stats): World {
       w.checkpoints.push({ x: 1900, y: G, lit: false });
       return w;
     }
+
+    default: {
+      const S = SPECS[area]!, w = blankWorld(stats, area, S.theme, S.width, { x: 90, y: G - stats.body.h });
+      w.solids.push(...S.ground.map(([x0, x1, top]) => ground(x0, x1, top)), ...S.ledges.map(([x, y, wd]) => ledge(x, y, wd)));
+      w.exits.push({ x: -200, y: 300, w: 30, h: 330, to: 'green', entry: 'east', label: 'the road home to Hollow Green' });
+      w.foes.push(...S.foes.map(([k, x, a, b, g]) => foe(k, x, a, b, g)));
+      if (S.boss) { const [kind, x0, x1, at] = S.boss; w.boss = newBoss(kind, { x0, x1, floor: G }, at); }
+      w.foesTotal = w.foes.length;
+      w.leaves.push(...S.leaves.map(([x, y]) => ({ x, y, got: false, t: x })));
+      w.decor.push(...S.decor, { kind: 'sign', x: 260, y: G, text: ['\u2190 Hollow Green'] });
+      w.checkpoints.push(...S.lanterns.map(([x, y]) => ({ x, y, lit: false })));
+      for (const n of S.npcs ?? []) w.npcs.push({ id: n.id, x: n.x, y: G, face: n.face });
+      return w;
+    }
   }
 }
 
@@ -240,5 +373,17 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   if (area === 'downs' && save.bossBeaten) w.boss = null;
   if (w.boss && save.bosses.includes(w.boss.kind)) { openRoadHome(w, w.boss.arena); w.boss = null; }
   w.wantCollars = save.quests.collars === 'active';
+  // the chapter's work: its pieces, where they lie, and how many are already done
+  const ch = chapterOf(area);
+  if (ch) {
+    const ids = tokenIds(area), xs = TOKEN_X[area] ?? [];
+    ids.forEach((id, i) => {
+      let x = xs[i] ?? 400 + i * 600, g = groundAt(w, x);
+      for (let k = 0; g === null && k < 20; k++) { x += 40; g = groundAt(w, x); }
+      if (g === null) return;
+      w.items.push({ id, kind: 'token', x: x - 16, y: g - 56, w: 32, h: 44, got: save.tokens.includes(id), shape: ch.token.shape, label: ch.token.done });
+    });
+    w.objective = { need: ch.token.need, got: ids.filter((id) => save.tokens.includes(id)).length, what: ch.token.many, one: ch.token.one };
+  }
   return w;
 }

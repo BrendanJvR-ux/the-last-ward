@@ -6,9 +6,9 @@ describe('arriving and leaving', () => {
   it('a level names itself, says what it is like, and who waits at its end', () => {
     const s = newSave(); s.level = 2;
     const c = arrivalCard(s, 'mountain', 'green');
-    expect(c.eyebrow).toBe('Level 2 of 6');
-    expect(c.title).toBe('The Mountain Road');
-    expect(c.lines[0]).toBe(AREA_BLURB.mountain);
+    expect(c.eyebrow).toBe('Chapter 2 of 15 \u00b7 The Mountain Road');
+    expect(c.title).toBe('The Mountain Wears a Tablecloth');
+    expect(c.lines[0]).toMatch(/Climb three wind shelves/);
     expect(c.lines[1]).toMatch(/The Old Pincushion.*level 3\+ \(you are 2\)/);
     s.level = 4; expect(arrivalCard(s, 'mountain', 'green').lines[1]).not.toMatch(/you are/);
   });
@@ -24,11 +24,12 @@ describe('arriving and leaving', () => {
     expect(lost).toMatchObject({ eyebrow: 'Back from The Old Wood', title: 'Hollow Green' });
     expect(lost.lines[0]).toMatch(/Old Gnarl still waits/);
     s.bosses.push('gnarl');
-    expect(arrivalCard(s, 'green', 'wood').lines[1]).toBe('The Waystone now opens Level 2: The Mountain Road.');
+    expect(arrivalCard(s, 'green', 'wood').lines[1]).toBe('The Waystone now opens Chapter 2: The Mountain Wears a Tablecloth.');
     s.bosses.push('pincushion', 'burrow', 'wight'); s.bossBeaten = true;
-    expect(arrivalCard(s, 'green', 'downs').lines[1]).toBe('The Waystone now opens Level 6: The Winelands.');
-    s.bosses.push('vine');
-    expect(arrivalCard(s, 'green', 'downs').lines[1]).toMatch(/Every road is cleared/);
+    expect(arrivalCard(s, 'green', 'downs').lines[1]).toBe('The Waystone now opens Chapter 6: Grapes for the Missing.');
+    s.bosses.push('vine', 'pelican', 'silverfish', 'ram', 'dassie', 'moth', 'spanback', 'kite', 'coat', 'keeper');
+    expect(arrivalCard(s, 'green', 'keep').lines[1]).toMatch(/Lower Apricot Lane waits/);
+    expect(arrivalCard(s, 'lane', 'green')).toMatchObject({ eyebrow: 'Epilogue', title: 'Lower Apricot Lane' });
     expect(arrivalCard(newSave(), 'green', 'green').eyebrow).toBe('Home');
   });
 

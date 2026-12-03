@@ -219,7 +219,29 @@ The **Rare creature casebook** in the menu keeps a page for each: a silhouette u
 - **The Old Tunnel**, down the well (press **E** at the well): dark, with a chest, a sleeping levy and a bramble wall that only a heavy blow breaks (a hammer, or a Bramble-Knight).
 - **The Barrows**, past that bramble: the barrow downs at night, and the last sail.
 
-**Six levels, one after another.** Hollow Green is home; the other places are levels, played in order: **1 The Old Wood → 2 The Mountain Road → 3 The Old Tunnel → 4 The Barrows → 5 The Downs → 6 The Winelands**. Each ends in a boss; bring it down and a glowing **road home** to Hollow Green opens in its arena, and the next level with it. Ways into a level that is not yet open turn Sprig back ("Not yet: clear … first"). The **Waystone** by the signpost on the green (press **E**) lists every level, its boss, the Sprig level and gear it suggests, and sets out on any open road. Walking out of a place darkens the screen with a word on where Sprig is going ("Setting out from Hollow Green…", "Leaving The Old Tunnel for home…"); coming in, a card names the place: its level, a line on what it is like, and its boss with the Sprig level it suits (or that it is cleared). Back in Hollow Green, the card says which road he came from and what the Waystone opens next, or which boss still waits.
+**The Last Ward: The Houses Below the Tide.** Sprig's story runs in fifteen chapters, one level each, with Hollow Green as home between them. The first time Sprig reaches a chapter's place its pages open: the chapter told in full, what it asks of him, how its boss is fought, and any gear it offers (the Waystone's **Read** button opens them again). Each chapter asks for three things to be found or set right (two barriers on the Downs): numbered doors, wind shelves, litters, witness bells, channels, reed channels, rooms, salt cairns, valves, lens cranks, keystones, harbour routes, leylines and harbour wheels. They glow where they lie, the HUD counts them, and the boss stays asleep (*First: …*) until they are done. Bring the boss down and the road home to Hollow Green opens, and the next chapter with it; every chapter's place also has a way home along its west edge.
+
+| Chapter | Place | Boss |
+| --- | --- | --- |
+| 1 A Knock in the Flour | The Old Wood | Old Gnarl |
+| 2 The Mountain Wears a Tablecloth | The Mountain Road | The Old Pincushion |
+| 3 What the Well Remembered | The Old Tunnel | The Burrow Mother |
+| 4 A Witness Under Oath | The Barrows | The Barrow-Wight |
+| 5 The Man Who Shut the Gate | The Downs | The Hunt-Master |
+| 6 Grapes for the Missing | The Winelands | The Old Vine |
+| 7 The Ferry Takes Buttons | Mirror Vlei: drowned rooftops in the reeds | The Toll Pelican (fish) |
+| 8 Number Fourteen, Lower Apricot Lane | Number Fourteen: a dry house under the vlei, with Nell at the stove | The Almanac Silverfish (scales) |
+| 9 An Inch of Salt | The Salt Pans, the sky underfoot | The Looking-Glass Ram (salt) |
+| 10 The Pass That Breathed | Bellows Pass's pumping station | The Brass Dassie (cogs) |
+| 11 A Man in the Speaking Tube | Cape Candlestick, below the lighthouse | The Candle Moth (wax) |
+| 12 The Unfinished Bridge | The Red Gorge | The Spanback (stones) |
+| 13 What the Weight Weighed | The Yellow Fields | The Surveyor's Kite (paper darts) |
+| 14 The Last Dry Street | Goosebridge's last dry street and its leyline towers | The Bailiff's Coat (buttons) |
+| 15 The Woman at the Door | The Last Ward, the chamber below the keep | The Keeper of the Last Ward (brine) |
+
+When the Keeper steps aside, the Waystone opens the **Epilogue**: Lower Apricot Lane, fourteen houses risen at low tide, and Nell waiting at the end of it. Past the sixth chapter foes toughen more gently, and Sprig can now grow to level 20.
+
+**Chapters, one after another.** Hollow Green is home; the other places are levels, played in order: **1 The Old Wood → 2 The Mountain Road → 3 The Old Tunnel → 4 The Barrows → 5 The Downs → 6 The Winelands**. Each ends in a boss; bring it down and a glowing **road home** to Hollow Green opens in its arena, and the next level with it. Ways into a level that is not yet open turn Sprig back ("Not yet: clear … first"). The **Waystone** by the signpost on the green (press **E**) lists every level, its boss, the Sprig level and gear it suggests, and sets out on any open road. Walking out of a place darkens the screen with a word on where Sprig is going ("Setting out from Hollow Green…", "Leaving The Old Tunnel for home…"); coming in, a card names the place: its level, a line on what it is like, and its boss with the Sprig level it suits (or that it is cleared). Back in Hollow Green, the card says which road he came from and what the Waystone opens next, or which boss still waits.
 
 | Level | Suggested | Foes' toughness | Hurts for |
 | --- | --- | --- | --- |

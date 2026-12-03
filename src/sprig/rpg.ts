@@ -42,11 +42,17 @@ export interface Save {
   bosses: BossKind[];
   /** People already met, so they greet him differently the second time. */
   met: string[];
+  /** The chapters' objective pieces found (by id), and the chapters whose pages have been read. */
+  tokens: string[];
+  read: number[];
 }
 
 /** The places of the world, side-on, joined at their edges and doors. */
-export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows' | 'mountain' | 'vines';
-export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows', mountain: 'The Mountain Road', vines: 'The Winelands' };
+export type AreaId = 'green' | 'downs' | 'tunnel' | 'wood' | 'barrows' | 'mountain' | 'vines'
+  | 'vlei' | 'fourteen' | 'pans' | 'pass' | 'light' | 'gorge' | 'kite' | 'ward' | 'keep' | 'lane';
+export const AREA_NAME: Record<AreaId, string> = { green: 'Hollow Green', downs: 'The Downs', tunnel: 'The Old Tunnel', wood: 'The Old Wood', barrows: 'The Barrows', mountain: 'The Mountain Road', vines: 'The Winelands',
+  vlei: 'Mirror Vlei', fourteen: 'Number Fourteen', pans: 'The Salt Pans', pass: 'Bellows Pass', light: 'Cape Candlestick', gorge: 'The Red Gorge',
+  kite: 'The Yellow Fields', ward: 'The Last Dry Street', keep: 'The Last Ward', lane: 'Lower Apricot Lane' };
 export type QuestId = 'sails' | 'hunt' | 'collars' | 'eggs';
 export type QuestState = 'none' | 'active' | 'done';
 /** What each quest pays when it is handed in: Gilded Leaves and sap. */
@@ -58,9 +64,10 @@ export const QUESTS: Record<QuestId, { name: string; giver: string; where?: stri
   hunt: { name: 'The Hunt on the Downs', giver: 'the old wizard', reward: { leaves: 40, sap: 50 }, goal: (s) => s.bossBeaten ? 'The Hunt-Master has fallen: tell the wizard' : 'Bring down the Hunt-Master at the castle gate' },
 };
 /** The levels, in order. Each opens once the boss of the one before has fallen; Hollow Green is home between them. */
-export const LEVELS: AreaId[] = ['wood', 'mountain', 'tunnel', 'barrows', 'downs', 'vines'];
+export const LEVELS: AreaId[] = ['wood', 'mountain', 'tunnel', 'barrows', 'downs', 'vines', 'vlei', 'fourteen', 'pans', 'pass', 'light', 'gorge', 'kite', 'ward', 'keep'];
 /** Which boss ends each level. */
-export const LEVEL_BOSS: Partial<Record<AreaId, BossKind>> = { wood: 'gnarl', mountain: 'pincushion', tunnel: 'burrow', barrows: 'wight', downs: 'huntmaster', vines: 'vine' };
+export const LEVEL_BOSS: Partial<Record<AreaId, BossKind>> = { wood: 'gnarl', mountain: 'pincushion', tunnel: 'burrow', barrows: 'wight', downs: 'huntmaster', vines: 'vine',
+  vlei: 'pelican', fourteen: 'silverfish', pans: 'ram', pass: 'dassie', light: 'moth', gorge: 'spanback', kite: 'kite', ward: 'coat', keep: 'keeper' };
 /** What each level asks of Sprig: the level he should be, and the gear that will serve him. */
 export const LEVEL_SUGGEST: Partial<Record<AreaId, { level: number; gear: string }>> = {
   wood: { level: 1, gear: 'the Root Whip will do' },
@@ -69,8 +76,17 @@ export const LEVEL_SUGGEST: Partial<Record<AreaId, { level: number; gear: string
   barrows: { level: 7, gear: 'a spell (Gale or Thornbloom), Bark Mail or better' },
   downs: { level: 9, gear: 'Heartwood Plate, and the Cone-Mace or the Longbow' },
   vines: { level: 11, gear: 'the best blade at the stall, Heartwood Plate, and a spell' },
+  vlei: { level: 12, gear: 'a good ranged weapon for the pelican’s catches' },
+  fourteen: { level: 12, gear: 'a sling or better, to shake the chart from its scales' },
+  pans: { level: 13, gear: 'Bark Mail or better, and quick feet' },
+  pass: { level: 14, gear: 'the whip to catch the winding key, and Heartwood Plate' },
+  light: { level: 15, gear: 'the Longbow or the slingshot, for the mirror latches' },
+  gorge: { level: 15, gear: 'a heavy blade, and a spell for the arches' },
+  kite: { level: 16, gear: 'the Leaf Glide, if Gander taught it, and a long reach' },
+  ward: { level: 17, gear: 'every upgrade you have: the coat calls up the levy' },
+  keep: { level: 18, gear: 'your very best, and a full purse of hearts' },
 };
-/** Which level an area is: 1 to 6, or 0 for Hollow Green. */
+/** Which level (chapter) an area is: 1 to 15, or 0 for Hollow Green and the epilogue. */
 export const tierOf = (a: AreaId) => LEVELS.indexOf(a) + 1;
 export const levelCleared = (s: Save, a: AreaId) => { const b = LEVEL_BOSS[a]; return !!b && (b === 'huntmaster' ? s.bossBeaten : s.bosses.includes(b)); };
 /** Hollow Green and the first level are always open; each later one once the one before is cleared. */
@@ -80,7 +96,8 @@ export function levelOpen(s: Save, a: AreaId): boolean {
 }
 
 /** The bosses: the Hunt-Master on the downs, and one more guarding each of the other wild places. */
-export type BossKind = 'huntmaster' | 'gnarl' | 'burrow' | 'wight' | 'pincushion' | 'vine';
+export type BossKind = 'huntmaster' | 'gnarl' | 'burrow' | 'wight' | 'pincushion' | 'vine'
+  | 'pelican' | 'silverfish' | 'ram' | 'dassie' | 'moth' | 'spanback' | 'kite' | 'coat' | 'keeper';
 export const SAILS = 4, COLLARS = 5, EGGS = 3;
 
 /** Hand in a quest: it is done, and its leaves and sap are paid. Returns how many levels the sap brought. */
@@ -99,14 +116,14 @@ export function newSave(): Save {
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
     area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none', eggs: 'none' },
-    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [],
+    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [],
   };
 }
 
 // ── Levels ───────────────────────────────────────────────────────────────────
 
 /** Total sap needed to reach each level (index = level). */
-export const LEVEL_SAP = [0, 0, 20, 50, 95, 145, 205, 270, 350, 435, 525, 630, 740, 860];
+export const LEVEL_SAP = [0, 0, 20, 50, 95, 145, 205, 270, 350, 435, 525, 630, 740, 860, 990, 1130, 1280, 1440, 1610, 1790, 1980];
 export const MAX_LEVEL = LEVEL_SAP.length - 1;
 /** Sap for each foe brought down, and for each leaf picked up. */
 export const SAP = { levy: 4, hound: 3, runner: 3, pincushion: 8, bulb: 10, lancer: 5, bud: 1, leaf: 1, huntmaster: 40 };

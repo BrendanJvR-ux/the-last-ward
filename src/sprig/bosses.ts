@@ -4,19 +4,20 @@
 import { INK, INK2, PAPER, GOLD, rng, limbs, eye, hatch, whorl, groundWash, enemyInk, figureFill, towerInk, inkFlame, type Seg } from '../ink';
 import { P as PHYS, TURRETS, type Boss, type FoeShot, type Turret, type Exit } from './world';
 import { vineLeaf, grapeBunch } from './winelands';
+import { drawBoss2, bossShot2 } from './bosses2';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BARK = '#cbb99a';
 
 /** Fallen: it tips over and fades. Struck: it flickers. Then the body is drawn at its feet, facing its way. */
-function pose(ctx: C, b: Boss, s = 1) {
+export function pose(ctx: C, b: Boss, s = 1) {
   const x = b.x + b.w / 2, y = b.y + b.h;
   if (b.state === 'fallen') { ctx.globalAlpha = Math.max(0.2, 1 - b.t / 3); ctx.translate(x, y); ctx.rotate(-b.dir * Math.min(1.3, b.t * 2)); ctx.translate(-x, -y); }
   if (b.hurtT > 0) ctx.globalAlpha *= 0.6;
   ctx.translate(x, y); ctx.scale(b.dir * s, s);
 }
 /** Winded: gold stars circling over its head. */
-function stars(ctx: C, b: Boss, t: number) {
+export function stars(ctx: C, b: Boss, t: number) {
   if (b.state !== 'winded') return;
   const x = b.x + b.w / 2;
   ctx.fillStyle = GOLD; ctx.strokeStyle = INK; ctx.lineWidth = 0.6;
@@ -26,7 +27,7 @@ function stars(ctx: C, b: Boss, t: number) {
   }
 }
 /** Rings rolling out from a call (the horn's, the oak's groan, the wight's wail). */
-function callRings(ctx: C, x: number, y: number, t: number, col = 'rgba(58,34,18,0.55)') {
+export function callRings(ctx: C, x: number, y: number, t: number, col = 'rgba(58,34,18,0.55)') {
   ctx.strokeStyle = col; ctx.lineWidth = 1.6;
   for (let i = 0; i < 3; i++) { const r = 14 + ((t * 40 + i * 14) % 42); ctx.globalAlpha = Math.max(0, 1 - r / 56); ctx.beginPath(); ctx.arc(x, y, r, -1.1, 0.4); ctx.stroke(); }
   ctx.globalAlpha = 1;
@@ -268,10 +269,12 @@ export function drawBoss(ctx: C, b: Boss, t: number) {
   else if (b.kind === 'wight') drawWight(ctx, b, t);
   else if (b.kind === 'pincushion') drawOldPincushion(ctx, b, t);
   else if (b.kind === 'vine') drawOldVine(ctx, b, t);
+  else drawBoss2(ctx, b, t);
 }
 
 /** What the bosses throw, in flight. */
 export function bossShot(ctx: C, l: FoeShot, t: number) {
+  if (bossShot2(ctx, l, t)) return;
   const a = Math.atan2(l.vy, l.vx);
   if (l.kind === 'acorn') acorn(ctx, l.x, l.y, l.t * 9, 1.3);
   else if (l.kind === 'grape') { ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(Math.sin(l.t * 10) * 0.5); grapeBunch(ctx, 0, -12, 1.3, rng(7)); ctx.restore(); }
