@@ -123,7 +123,8 @@ export function newSave(): Save {
 // ── Levels ───────────────────────────────────────────────────────────────────
 
 /** Total sap needed to reach each level (index = level). */
-export const LEVEL_SAP = [0, 0, 20, 50, 95, 145, 205, 270, 350, 435, 525, 630, 740, 860, 990, 1130, 1280, 1440, 1610, 1790, 1980];
+/** Past the tenth the steps grow longer, so Sprig is still growing in the last chapters. */
+export const LEVEL_SAP = [0, 0, 20, 50, 95, 145, 205, 270, 350, 435, 525, 760, 1000, 1300, 1650, 2050, 2500, 3000, 3550, 4150, 4800];
 export const MAX_LEVEL = LEVEL_SAP.length - 1;
 /** Sap for each foe brought down, and for each leaf picked up. */
 export const SAP = { levy: 4, hound: 3, runner: 3, pincushion: 8, bulb: 10, lancer: 5, bud: 1, leaf: 1, huntmaster: 40 };

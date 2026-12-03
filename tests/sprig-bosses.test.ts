@@ -56,7 +56,7 @@ describe('a boss in every wild place', () => {
       for (const s of K.round) expect(seen.has(s), `${kind} ${s}`).toBe(true);
       expect(seen.has('winded'), kind).toBe(true);
       expect(shots, kind).toBeGreaterThan(0);
-      if (K.summon) expect(called, kind).toBeGreaterThan(0);
+      if (K.summon && K.summons) expect(called, kind).toBeGreaterThan(0);
     }
   });
 
@@ -71,6 +71,34 @@ describe('a boss in every wild place', () => {
     expect(w.objective).toMatchObject({ got: 3, need: 3 });
     w.player.x = (a.x0 + a.x1) / 2; w.player.y = a.floor - w.player.h; w.lockT = 0; step(w, none, DT);
     expect(w.boss!.state).not.toBe('asleep');
+  });
+
+  it('the Keeper calls up a lancer only once she is angry', () => {
+    const w = inArena('keep'), b = w.boss!;
+    b.hp = Math.floor(b.maxHp / 2);
+    let called = 0;
+    for (let t = 0; t < 16; t += DT) { step(w, none, DT); w.player.hp = 99; called = Math.max(called, w.foes.filter((f) => f.kind === 'lancer').length); }
+    expect(called).toBeGreaterThan(0);
+  });
+
+  it('a boss that wins comes back at this level\u2019s strength, not the first level\u2019s', () => {
+    const w = inArena('keep'), full = w.boss!.maxHp;
+    expect(full).toBeGreaterThan(BOSSES.keeper.hp);
+    w.player.y = w.height + 100; step(w, none, DT);
+    expect(w.deaths).toBe(1);
+    expect(w.boss!.maxHp).toBe(full); expect(w.boss!.hp).toBe(full);
+  });
+
+  it('flat shots skim at knee height, so a jump clears them', () => {
+    for (const area of ['fourteen', 'light', 'kite'] as AreaId[]) {
+      const w = inArena(area), a = w.boss!.arena;
+      let seen = 0;
+      for (let t = 0; t < 12; t += DT) {
+        step(w, none, DT); w.player.hp = 99;
+        if (w.boss!.state === 'spear') for (const l of w.foeShots.filter((l) => l.kind === BOSSES[w.boss!.kind].shot && l.t < 0.05)) { seen++; expect(l.vy, area).toBe(0); expect(l.y, area).toBe(a.floor - 26); }
+      }
+      expect(seen, area).toBeGreaterThan(0);
+    }
   });
 
   it('the Burrow Mother never leaps into the tunnel roof', () => expect(BOSSES.burrow.round).not.toContain('leap'));

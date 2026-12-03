@@ -48,7 +48,7 @@ export function makeTurret(id: number, kind: TurretKind, x: number, base: number
 }
 /** How much harder each level is than the first: foes' toughness, what they pay, and how hard they hit. */
 /** How much tougher each level is. Past the sixth the climb is gentler, so the long story stays playable. */
-export const tierScale = (tier: number) => ({ hp: 1 + 0.5 * (Math.min(tier, 6) - 1) + 0.22 * Math.max(0, tier - 6), boss: 1 + 0.25 * (Math.min(tier, 6) - 1) + 0.15 * Math.max(0, tier - 6), pay: 1 + 0.35 * (tier - 1), hurt: tier >= 4 ? 2 : 1, rate: Math.max(0.7, 1 - 0.07 * (tier - 1)) });
+export const tierScale = (tier: number) => ({ hp: 1 + 0.5 * (Math.min(tier, 6) - 1) + 0.22 * Math.max(0, tier - 6), boss: 1 + 0.25 * (Math.min(tier, 6) - 1) + 0.15 * Math.max(0, tier - 6), pay: 1 + 0.35 * (Math.min(tier, 6) - 1) + 0.12 * Math.max(0, tier - 6), hurt: tier >= 4 ? 2 : 1, rate: Math.max(0.7, 1 - 0.07 * (tier - 1)) });
 /** Gilded Leaves a boss spills: its own share, and more the further along it waits. */
 export const bossLeaves = (kind: BossKind, tier: number) => BOSSES[kind].leaves + 3 * Math.max(0, tier - 1);
 
@@ -96,7 +96,7 @@ export const BOSSES: Record<BossKind, BossKindDef> = {
     wake: 'The Burrow Mother stirs in the dark!', fall: 'The Burrow Mother withers. The way to the barrows is clear.' },
   wight: { name: 'The Barrow-Wight', w: 40, h: 104, hp: 42, speed: 88, round: ['stalk', 'spear', 'leap', 'stalk', 'horn'], shot: 'wisp', shots: 3, summon: 'levy', summons: 1, leaves: 10, sap: 40,
     wake: 'The Barrow-Wight rises from its mound!', fall: 'The Barrow-Wight fades into the mist.' },
-  pincushion: { name: 'The Old Pincushion', w: 76, h: 98, hp: 38, speed: 70, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'quill', shots: 3, summon: null, summons: 0, leaves: 8, sap: 35,
+  pincushion: { name: 'The Old Pincushion', w: 76, h: 98, hp: 30, speed: 70, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'quill', shots: 3, summon: null, summons: 0, leaves: 8, sap: 35,
     wake: 'The Old Pincushion guards the rockfall!', fall: 'The Old Pincushion rolls away. The rockfall is yours.' },
   vine: { name: 'The Old Vine', w: 72, h: 120, hp: 48, speed: 50, round: ['stalk', 'spear', 'stalk', 'leap', 'spear', 'horn'], shot: 'grape', shots: 4, summon: 'bud', summons: 2, leaves: 12, sap: 50,
     wake: 'The Old Vine tears loose from its trellis!', fall: 'The Old Vine sinks back into the red earth. The harvest is safe.' },
@@ -112,11 +112,11 @@ export const BOSSES: Record<BossKind, BossKindDef> = {
     wake: 'The Candle Moth spreads its burnt wings across the beam!', fall: 'The last mirror latch springs. The beam narrows, and Nell lifts the lamp.' },
   spanback: { name: 'The Spanback', w: 150, h: 92, hp: 58, speed: 45, round: ['stalk', 'spear', 'stalk', 'leap', 'horn'], shot: 'stone', shots: 3, summon: 'levy', summons: 1, leaves: 14, sap: 65,
     wake: 'The unfinished bridge gathers itself and stands up!', fall: 'The keystones seat. The Spanback lies down, level at last.' },
-  kite: { name: 'The Surveyor’s Kite', w: 104, h: 112, hp: 56, speed: 100, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'dart', shots: 4, summon: null, summons: 0, leaves: 15, sap: 70,
+  kite: { name: 'The Surveyor’s Kite', w: 104, h: 112, hp: 56, speed: 100, round: ['stalk', 'spear', 'leap', 'spear', 'horn'], shot: 'dart', shots: 2, summon: null, summons: 0, leaves: 15, sap: 70,
     wake: 'The Surveyor’s Kite snaps its tail and takes the wind!', fall: 'The last fold is lashed down. The kite settles into the Miller’s pond.' },
   coat: { name: 'The Bailiff’s Coat', w: 58, h: 112, hp: 60, speed: 80, round: ['stalk', 'spear', 'stalk', 'leap', 'horn'], shot: 'button', shots: 5, summon: 'levy', summons: 2, leaves: 15, sap: 75,
     wake: 'An empty blue coat steps from the tower, wiping the ink away!', fall: 'Buttoned round the tower rail, the coat hangs still. The third line runs to the sea.' },
-  keeper: { name: 'The Keeper of the Last Ward', w: 52, h: 114, hp: 72, speed: 85, round: ['stalk', 'spear', 'leap', 'stalk', 'spear', 'horn'], shot: 'brine', shots: 4, summon: 'lancer', summons: 1, leaves: 20, sap: 100,
+  keeper: { name: 'The Keeper of the Last Ward', w: 52, h: 114, hp: 56, speed: 85, round: ['stalk', 'spear', 'leap', 'stalk', 'spear', 'horn'], shot: 'brine', shots: 3, summon: 'lancer', summons: 0, leaves: 20, sap: 100,
     wake: 'The Keeper sets her shoulder to the door and raises her measuring rod!', fall: 'The Keeper takes one step aside. Nell opens the door.' },
 };
 /** A shockwave running along the ground from his landing: jump it. */
@@ -332,6 +332,8 @@ export const P = {
     hp: 46, speed: 80, stalk: 1.3, spears: 2, spearGap: 0.55, spearV: 520, spearLift: 320,
     crouch: 0.5, leapT: 0.85, leapH: 260, waveV: 430, waveLife: 0.9, waveH: 20,
     horn: 1.8, dogs: 1, winded: 1.2, weakMul: 2, hurtT: 0.18,
+    /** How fast a boss's flat shots run. */
+    flatV: 430,
     /** Below half health he is quicker and calls more dogs. */
     angry: { speed: 1.15, spears: 3, dogs: 2 },
     leaves: 10,
@@ -850,7 +852,8 @@ function die(w: World) {
   if (w.boss && w.boss.state !== 'asleep' && w.boss.state !== 'fallen') {
     const b = w.boss, a = b.arena, K = BOSSES[b.kind];
     w.foes = w.foes.filter((f) => !(f.kind === K.summon && !f.native && f.x > a.x0 - 40 && f.x < a.x1 + 40));
-    w.boss = newBoss(b.kind, a, b.homeX); w.foeShots = []; w.waves = [];
+    // whole again at this level's strength, not the first level's
+    w.boss = newBoss(b.kind, a, b.homeX); w.boss.hp = w.boss.maxHp = b.maxHp; w.foeShots = []; w.waves = [];
   }
   w.player = newPlayer(w.spawn, w.stats);
   w.player.face = face;
@@ -987,15 +990,20 @@ function stepBoss(w: World, b: Boss, dt: number) {
     case 'spear': {
       b.vx = 0;
       const n = b.kind === 'huntmaster' ? (angry ? H.angry.spears : H.spears) : K.shots + (angry ? 1 : 0);
-      if (b.thrown < n && b.t > 0.35 + b.thrown * H.spearGap) {
+      const wind = STRAIGHT.has(K.shot) ? 0.5 : 0.35;
+      if (b.thrown < n && b.t > wind + b.thrown * H.spearGap) {
         // thrown in a high arc to land where Sprig is (a boar-spear, an acorn, a seed, a wisp, a quill)
         const fly = Math.max(0.55, Math.min(1.1, Math.abs(dx) / H.spearV));
         const from = Math.min(16, b.h * 0.3), spread = b.kind === 'huntmaster' ? 0 : (b.thrown - (n - 1) / 2) * 40;
-        w.foeShots.push({ kind: K.shot, x: b.x + b.w / 2 + b.dir * 20, y: b.y + from, vx: (dx + spread) / fly, vy: (p.y + p.h / 2 - (b.y + from)) / fly - 0.5 * 900 * fly, t: 0 });
+        const x0 = b.x + b.w / 2 + b.dir * 20, y0 = b.y + from;
+        if (STRAIGHT.has(K.shot)) {
+          // a flat shot (a scale, a dart, a drip of wax) skims along at knee height from its front edge: a timed jump clears it, even up close
+          w.foeShots.push({ kind: K.shot, x: b.dir > 0 ? b.x + b.w : b.x, y: b.arena.floor - 26, vx: b.dir * H.flatV, vy: 0, t: 0 });
+        } else w.foeShots.push({ kind: K.shot, x: x0, y: y0, vx: (dx + spread) / fly, vy: (p.y + p.h / 2 - y0) / fly - 0.5 * shotGravity(K.shot) * fly, t: 0 });
         b.thrown++;
         w.events.push({ kind: 'throw', x: b.x, y: b.y });
       }
-      if (b.t > 0.35 + n * H.spearGap + 0.3) next();
+      if (b.t > wind + n * H.spearGap + 0.3) next();
       break;
     }
     case 'leap':
@@ -1026,8 +1034,8 @@ function stepBoss(w: World, b: Boss, dt: number) {
           w.foes.push(dog);
         }
         // the Old Pincushion calls nothing up: it bristles, and a ring of quills flies out both ways
-        if (!K.summon) for (let i = 0; i < 6 + (angry ? 2 : 0); i++) {
-          const a = -Math.PI / 2 + ((i + 0.5) / (6 + (angry ? 2 : 0)) - 0.5) * 2.6;
+        if (!K.summon) for (let i = 0, ring = 5 + (angry ? 2 : 0); i < ring; i++) {
+          const a = -Math.PI / 2 + ((i + 0.5) / ring - 0.5) * 2.6;
           w.foeShots.push({ kind: K.shot, x: b.x + b.w / 2, y: b.y + 10, vx: Math.cos(a) * 420, vy: Math.sin(a) * 520, t: 0 });
         }
         b.thrown = 1;
