@@ -84,7 +84,7 @@ describe('a boss in every wild place', () => {
   it('a boss that wins comes back at this level\u2019s strength, not the first level\u2019s', () => {
     const w = inArena('keep'), full = w.boss!.maxHp;
     expect(full).toBeGreaterThan(BOSSES.keeper.hp);
-    w.player.y = w.height + 100; step(w, none, DT);
+    w.player.hp = 1; w.player.y = w.height + 100; step(w, none, DT);
     expect(w.deaths).toBe(1);
     expect(w.boss!.maxHp).toBe(full); expect(w.boss!.hp).toBe(full);
   });

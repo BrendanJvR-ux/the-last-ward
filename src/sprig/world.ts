@@ -174,6 +174,8 @@ export interface Player extends Rect {
   /** The spell: seconds until it can be cast again, and since the last cast (for the pose). */
   spellCd: number;
   spellT: number;
+  /** The last firm ground he stood on, a step in from its edge: where a fall into a pit puts him back. */
+  safe?: { x: number; y: number };
 }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 /** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
@@ -267,6 +269,8 @@ export interface World {
   goal: Rect;
   player: Player;
   spawn: { x: number; y: number };
+  /** Where Sprig came into the level: lanterns light only further along from here. */
+  from: number;
   state: 'play' | 'clear';
   time: number;
   deaths: number;
@@ -283,7 +287,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
     chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
-    player: newPlayer(spawn, stats), spawn: { ...spawn }, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
+    player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
 
@@ -752,7 +756,19 @@ export function step(w: World, input: Input, dt: number) {
       if (p.hp <= 0) die(w);
     }
   }
-  if (p.y > w.height + 40) die(w);
+  // firm ground underfoot (not a raft or a ladder) is where a fall puts him back
+  if (p.onGround && !p.riding && !p.climbing) {
+    const s = w.solids.find((q) => Math.abs(q.y - (p.y + p.h)) < 2 && p.x + p.w > q.x && p.x < q.x + q.w);
+    if (s) p.safe = { x: s.w > p.w + 48 ? Math.min(Math.max(p.x, s.x + 24), s.x + s.w - p.w - 24) : s.x + (s.w - p.w) / 2, y: s.y - p.h };
+  }
+  // a fall into a pit costs hearts like a hit and puts him back where he fell from; only the last heart sends him to the lantern
+  if (p.y > w.height + 40) {
+    if (!p.safe || p.hp <= w.hurt) die(w);
+    else {
+      p.hp -= w.hurt; p.x = p.safe.x; p.y = p.safe.y; p.vx = 0; p.vy = 0; p.onGround = false; p.invuln = S.invuln;
+      w.events.push({ kind: 'hurt', x: p.x, y: p.y });
+    }
+  }
 
   // spoils: drops fall and settle, drift to Sprig when he is near, and are picked up; the chain runs down
   const SP = P.spoils;
@@ -821,8 +837,8 @@ export function step(w: World, input: Input, dt: number) {
     if (!l.got && overlap(p, { x: l.x - 12, y: l.y - 12, w: 24, h: 24 })) { l.got = true; w.events.push({ kind: 'leaf', x: l.x, y: l.y }); }
   }
   for (const c of w.checkpoints) {
-    // a lantern lights as Sprig passes it, and only ever moves his waking place forward
-    if (!c.lit && p.x + p.w / 2 >= c.x && p.x + p.w / 2 < c.x + 160 && p.y + p.h <= c.y + 4 && c.x > w.spawn.x) {
+    // a lantern lights as Sprig passes it, and only ever moves his waking place further from where he came in (levels entered from the east run west)
+    if (!c.lit && p.x + p.w / 2 >= c.x && p.x + p.w / 2 < c.x + 160 && p.y + p.h <= c.y + 4 && Math.abs(c.x - w.from) > Math.abs(w.spawn.x - w.from)) {
       c.lit = true; w.spawn = { x: c.x - 10, y: c.y - p.h - 2 };
       p.hp = S.hearts;
       w.events.push({ kind: 'lantern', x: c.x, y: c.y });

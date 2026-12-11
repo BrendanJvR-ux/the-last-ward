@@ -105,11 +105,23 @@ describe('Sprig: fighting', () => {
     expect(p.hp).toBe(P.hp - 1); // no second hit while flashing
   });
 
-  it('a fall into a pit sends you back to the last lit lantern', () => {
+  it('a fall into a pit costs a heart and puts you back on the ground you fell from', () => {
+    const w = quiet();
+    w.player.x = 2010; w.player.y = 540 - w.player.h; run(w, 0.2); // past the first lantern, standing on firm ground
+    const safe = w.player.safe!;
+    w.player.x = 2700; w.player.y = 300; w.player.vy = 0; // over the long gap, raft elsewhere
+    w.movers = [];
+    run(w, 2);
+    expect(w.deaths).toBe(0);
+    expect(w.player.hp).toBe(P.hp - w.hurt);
+    expect(w.player.x).toBe(safe.x);
+  });
+
+  it('a fall on the last heart sends you back to the last lit lantern', () => {
     const w = quiet();
     w.player.x = 2010; w.player.y = 540 - w.player.h; run(w, 0.2); // past the first lantern
     expect(w.checkpoints[0].lit).toBe(true);
-    w.player.x = 2700; w.player.y = 300; w.player.vy = 0; // over the long gap, raft elsewhere
+    w.player.x = 2700; w.player.y = 300; w.player.vy = 0; w.player.hp = 1;
     w.movers = [];
     run(w, 2);
     expect(w.deaths).toBe(1);
