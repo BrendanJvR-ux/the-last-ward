@@ -8,18 +8,20 @@ import type { World } from './world';
 type C = CanvasRenderingContext2D;
 
 /** Comfort settings, kept apart from the save. */
-export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1 }
+/** life: how much drifts in the background (motes, fog, swaying grass): full, less, or none. */
+export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; life: 0 | 0.5 | 1 }
 const PREFS_KEY = 'sprig.prefs';
 export function loadPrefs(): Prefs {
-  const d: Prefs = { shake: 1, flash: true, camera: 1 };
+  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1 };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     if ([0, 0.5, 1].includes(raw.shake)) d.shake = raw.shake;
     if (typeof raw.flash === 'boolean') d.flash = raw.flash;
     if ([0.5, 1].includes(raw.camera)) d.camera = raw.camera;
+    if ([0, 0.5, 1].includes(raw.life)) d.life = raw.life;
   } catch { /* defaults */ }
   // someone who asked their system for less motion starts gentle
-  try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-reduced-motion: reduce)').matches) { d.shake = 0; d.camera = 0.5; } } catch { /* fine */ }
+  try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-reduced-motion: reduce)').matches) { d.shake = 0; d.camera = 0.5; d.life = 0.5; } } catch { /* fine */ }
   return d;
 }
 export function savePrefs(p: Prefs) { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* fine */ } }

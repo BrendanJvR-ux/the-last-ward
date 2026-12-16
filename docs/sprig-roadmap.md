@@ -66,7 +66,7 @@ A plan for growing Sprig from a finished storybook platformer into a shareable, 
 
 All seven root abilities now work, and each is taught by a one-time prompt where it is first useful. Phase 2's level work should still give each one a hand-built space in the chapter where it is learned, beyond the generic placement.
 
-### Phase 2: first impressions (in progress)
+### Phase 2: first impressions (done)
 
 | Item | Status |
 |---|---|
@@ -75,8 +75,8 @@ All seven root abilities now work, and each is taught by a one-time prompt where
 | Escape skips it once it has been seen; "Replay the prologue" in the journal, which returns to the journal | Done |
 | The chase, crumbling planks and gifts are general simulation pieces (`w.chase`, `w.crumbles`, `w.gift`), ready for The Great Chase in Phase 4 | Done |
 | Contextual prompts for each ability where it is first needed | Done in Phase 1 |
-| Up to seven parallax layers and ambient life (pollen, birds, chimney smoke, fog), within a budget, and never over gameplay | Next |
-| Adaptive music states: explore, danger, chase, boss, low health | Next |
+| Seven layers (far, fog banks, mid, near silhouettes, stage, motes, foreground fringe) with ambient life for every theme (`ambient.ts`): pollen, fireflies, falling leaves, dust, spray, salt glints, embers, small flocks. Budget: 28 motes, 4 fog banks, one painted strip; the fringe stays below every walkable surface in view. "Background life" (Full / Less / Off) in Controls, starting at Less under reduced motion | Done |
+| Adaptive music (`audio.ts` intensity, `mood.ts`): explore, danger (a creep near, held 2.5 s), chase, boss and last heart, each with its own tempo, drum, bass line and muffling, switching on the beat. The tower game's music is unchanged | Done |
 
 ### Phase 3: signature encounter
 

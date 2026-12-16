@@ -5,7 +5,13 @@
 import type { LevelId } from './balance';
 
 export type Phase = 'menu' | 'prep' | 'combat' | 'victory' | 'defeat';
-export interface Mood { level: LevelId; phase: Phase; paused: boolean }
+/**
+ * How tense the moment is, for a game that knows (Sprig does; the tower game leaves it out): exploring, a creep
+ * near, being chased, a boss fight, or down to the last heart. Each changes the tempo, the drum, a bass line and how
+ * muffled the tune is, switching on the beat.
+ */
+export type Intensity = 'explore' | 'danger' | 'chase' | 'boss' | 'low';
+export interface Mood { level: LevelId; phase: Phase; paused: boolean; intensity?: Intensity }
 
 interface LevelSound {
   /** Root of the tune in Hz, and the scale it walks (semitones above the root). */
@@ -39,6 +45,8 @@ export class Ambience {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private music!: GainNode;
+  /** A low-pass over the tune alone: closes when Sprig is down to his last heart. */
+  private tint!: BiquadFilterNode;
   private amb!: GainNode;
   private echo!: DelayNode;
   private noise!: AudioBuffer;
@@ -65,7 +73,8 @@ export class Ambience {
       this.master = c.createGain(); this.master.gain.value = 0; this.master.connect(c.destination);
       // a gentle low-pass over everything keeps it soft, like a page of old paper
       const soft = c.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 5200; soft.connect(this.master);
-      this.music = c.createGain(); this.music.gain.value = 0.9; this.music.connect(soft);
+      this.tint = c.createBiquadFilter(); this.tint.type = 'lowpass'; this.tint.frequency.value = 6000; this.tint.connect(soft);
+      this.music = c.createGain(); this.music.gain.value = 0.9; this.music.connect(this.tint);
       this.amb = c.createGain(); this.amb.gain.value = 1; this.amb.connect(soft);
       // a long, quiet echo for the plucked notes
       this.echo = c.createDelay(2); this.echo.delayTime.value = 0.42;
@@ -94,7 +103,7 @@ export class Ambience {
 
   /** Called every frame with what is happening; acts only when something changes. */
   update(m: Mood) {
-    const changed = m.level !== this.mood.level || m.phase !== this.mood.phase || m.paused !== this.mood.paused;
+    const changed = m.level !== this.mood.level || m.phase !== this.mood.phase || m.paused !== this.mood.paused || m.intensity !== this.mood.intensity;
     this.mood = m;
     if (changed) this.fade();
   }
@@ -110,6 +119,8 @@ export class Ambience {
     this.master.gain.setTargetAtTime(target, t, on ? 0.8 : 0.25);
     // while paused the tune drops away and only the place itself is heard
     this.music.gain.setTargetAtTime(this.mood.paused ? 0.25 : this.mood.phase === 'defeat' ? 0.5 : 0.9, t, 0.6);
+    const I = this.mood.intensity;
+    this.tint.frequency.setTargetAtTime(I === 'low' ? 700 : I === 'chase' || I === 'boss' ? 6000 : I === 'danger' ? 4200 : 3400, t, 0.8);
     if (on && this.layerFor !== this.mood.level) this.startLayer();
     if (!on && c.state === 'running' && this.layerFor) {
       // let the fade finish, then rest the audio thread
@@ -167,8 +178,9 @@ export class Ambience {
     const c = this.ctx; if (!c || c.state !== 'running' || !this.enabled) return;
     const L = LEVELS[this.mood.level];
     const now = c.currentTime;
-    const combat = this.mood.phase === 'combat' && !this.mood.paused;
-    const beatLen = combat ? 0.42 : 0.62;
+    const I = this.mood.paused ? undefined : this.mood.intensity;
+    const combat = (this.mood.phase === 'combat' || I === 'danger' || I === 'boss' || I === 'chase') && !this.mood.paused;
+    const beatLen = I === 'chase' ? 0.3 : I === 'boss' ? 0.38 : I === 'danger' ? 0.48 : I === 'low' ? 0.7 : combat ? 0.42 : 0.62;
     if (this.nextBeat < now) this.nextBeat = now + 0.05;
     while (this.nextBeat < now + 0.3) {
       this.playBeat(L, this.nextBeat, combat);
@@ -182,7 +194,28 @@ export class Ambience {
   }
 
   private playBeat(L: LevelSound, t: number, combat: boolean) {
-    const p = this.mood.phase;
+    const p = this.mood.phase, I = this.mood.paused ? undefined : this.mood.intensity;
+    if (I === 'chase') {
+      // running: a driving drum on the off-beat and a bass line walking root and fifth
+      if (this.beat % 2 === 0) this.thump(t, 0.1);
+      this.pluck(t, semi(L.root / 2, this.beat % 4 === 3 ? 7 : this.beat % 8 < 4 ? 0 : 5), 0.05, 0.5);
+      if (Math.random() < 0.35) this.pluck(t, semi(L.root * 2, L.scale[Math.floor(Math.random() * L.scale.length)]), 0.035, 0.7);
+      return;
+    }
+    if (I === 'boss') {
+      // a fight: a heavy drum on one and three, a low drone note each bar, a darker turn in the tune
+      if (this.beat % 4 === 0) this.thump(t, 0.16);
+      if (this.beat % 4 === 2) this.thump(t, 0.09);
+      if (this.beat % 8 === 0) this.pluck(t, semi(L.root / 2, this.beat % 16 === 0 ? 0 : 8), 0.06, 2.4);
+      if (Math.random() < 0.3) this.pluck(t, semi(L.root * 2, [0, 1, 3, 7, 8, 12][Math.floor(Math.random() * 6)]), 0.04, 1.1);
+      return;
+    }
+    if (I === 'low') {
+      // the last heart: a slow heartbeat, lub-dub, and the tune muffled and sparse
+      if (this.beat % 2 === 0) { this.thump(t, 0.1); this.thump(t + 0.18, 0.06); }
+      if (Math.random() < 0.1) this.pluck(t, semi(L.root * 2, L.scale[Math.floor(Math.random() * L.scale.length)]), 0.03, 2.4);
+      return;
+    }
     // a soft, low heartbeat on the drum while a wave is on
     if (combat && this.beat % 4 === 0) this.thump(t, 0.12);
     if (combat && this.beat % 4 === 2) this.thump(t, 0.06);

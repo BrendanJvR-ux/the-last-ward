@@ -6,7 +6,8 @@ import { chapterGround } from './chapters-art';
 import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
 import { bloomPad, anchorKnot, vineLine, sproutInk, socketInk, bridgeInk, soilInk, barkShell } from './roots-art';
 import { plankInk, giftInk, houndInk } from './chase-art';
-import type { Look } from './juice';
+import type { Look, Prefs } from './juice';
+import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
@@ -26,6 +27,8 @@ const RED = '#a3201f', BARK = '#cbb99a', EARTH = '#d9c6a2';
 /** The far sky and hills, the middle distance, and the stage itself, each a long strip scrolled at its own rate. */
 export interface Layers {
   far: HTMLCanvasElement; mid: HTMLCanvasElement; stage: HTMLCanvasElement; farK: number; midK: number;
+  /** A row of soft silhouettes just behind the stage, scrolled at NEAR_K. */
+  near: HTMLCanvasElement;
   /** Where smoke rises from chimneys (in each strip's own coordinates), and where the windmill's sails turn. */
   smokeFar: { x: number; y: number }[]; smokeMid: { x: number; y: number }[]; mills: { x: number; y: number }[];
   /** Open country (the downs and the green): clouds, birds and seed fluff drift over it. */
@@ -37,11 +40,13 @@ export function buildLayers(w: World): Layers {
   const far = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * farK) + 40, VIEW.h);
   const mid = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * midK) + 40, VIEW.h);
   const stage = strip(w.width, VIEW.h);
+  const near = strip(Math.ceil(VIEW.w + (w.width - VIEW.w) * NEAR_K) + 40, VIEW.h);
+  paintNear(near.getContext('2d')!, near.width, VIEW.h, w.theme);
   const open = w.theme === 'downs' || w.theme === 'green';
   const smokeFar = open ? paintFar(far.getContext('2d')!, far.width) : (paintFarTheme(far.getContext('2d')!, far.width, VIEW.h, w.theme), []);
   const { smoke: smokeMid, mills } = open ? paintMid(mid.getContext('2d')!, mid.width) : (paintMidTheme(mid.getContext('2d')!, mid.width, VIEW.h, w.theme), { smoke: [], mills: [] });
   paintStage(stage.getContext('2d')!, w);
-  return { far, mid, stage, farK, midK, smokeFar, smokeMid, mills, open };
+  return { far, mid, stage, near, farK, midK, smokeFar, smokeMid, mills, open };
 }
 function strip(wd: number, h: number) { const c = document.createElement('canvas'); c.width = wd; c.height = h; return c; }
 
@@ -249,15 +254,19 @@ function sign(ctx: C, x: number, y: number, text: string) {
 // ── Moving things ──────────────────────────────────────────────────────────
 
 /** What the feel layer adds to a frame: how Sprig is posed, and the particles drawn over the world. */
-export interface Fx { look: Look; draw(ctx: C): void }
+export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void }
 
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
+  const life = fx?.prefs.life ?? 1;
   if (L.open) ambientFar(ctx, L, camX, camY, t);
+  drawHaze(ctx, w.theme, camX, camY, t, SEE.w, life);
   if (w.theme === 'cape' || w.theme === 'vines') capeSkyBirds(ctx, SEE.w, camX, t);
   ctx.drawImage(L.mid, -camX * L.midK, -camY * 0.6);
   if (L.open) ambientMid(ctx, L, camX, camY, t);
+  else if (lifeOf(w.theme).birds && !w.night) drawFlocks(ctx, camX, t, SEE.w);
+  ctx.drawImage(L.near, -camX * NEAR_K, -camY * 0.85);
   ctx.translate(-camX, -camY);
   ctx.drawImage(L.stage, 0, 0);
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
@@ -298,6 +307,8 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.translate(camX, camY);
   if (L.open) ambientNear(ctx, camX, t);
   lightOver(ctx, w.theme, w.player.x + w.player.w / 2 - camX, w.player.y + w.player.h / 2 - camY, SEE.w, SEE.h);
+  drawMotes(ctx, w.theme, camX, camY, t, SEE.w, SEE.h, life, w.night);
+  drawFringe(ctx, w, camX, camY, t, SEE.w, SEE.h, life);
   ctx.restore();
 }
 

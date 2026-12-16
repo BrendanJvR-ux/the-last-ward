@@ -13,6 +13,8 @@ import { Juice, loadPrefs, savePrefs, type Prefs } from './juice';
 import { arrivalCard, leavingLine, type Arrival } from './arrive';
 import { CHAPTERS, chapterOf, type Chapter } from './story';
 import { Prologue, prologueWorld, dawn } from './prologue';
+import { MoodTracker } from './mood';
+const mood = new MoodTracker();
 import { nightOver, captionInk } from './chase-art';
 import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
@@ -549,7 +551,8 @@ function comfortRows(P: Prefs) {
   const row = (k: string, name: string, val: string) => `<div class="bind"><span>${name}</span><button class="keycap" data-pref="${k}" aria-label="${name}: ${val}. Click to change.">${val}</button></div>`;
   return row('shake', 'Screen shake', P.shake === 1 ? 'Full' : P.shake === 0.5 ? 'Gentle' : 'Off')
     + row('flash', 'Flashes', P.flash ? 'On' : 'Off')
-    + row('camera', 'Camera movement', P.camera === 1 ? 'Full' : 'Calm');
+    + row('camera', 'Camera movement', P.camera === 1 ? 'Full' : 'Calm')
+    + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off');
 }
 function controlsPanel(note = '') {
   const slot = (a: Action, i: 0 | 1) => {
@@ -575,6 +578,7 @@ function controlsPanel(note = '') {
     if (k === 'shake') P.shake = P.shake === 1 ? 0.5 : P.shake === 0.5 ? 0 : 1;
     if (k === 'flash') P.flash = !P.flash;
     if (k === 'camera') P.camera = P.camera === 1 ? 0.5 : 1;
+    if (k === 'life') P.life = P.life === 1 ? 0.5 : P.life === 0.5 ? 0 : 1;
     savePrefs(P); controlsPanel();
     ui.querySelector<HTMLButtonElement>(`[data-pref="${k}"]`)?.focus();
   }));
@@ -700,7 +704,8 @@ function frame(now: number) {
   camY += (ty - camY) * Math.min(1, dt * (drop ? 5 : 3));
   const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields', vines: 'fields',
     vlei: 'fen', fourteen: 'keep', pans: 'fields', pass: 'keep', light: 'barrows', gorge: 'fields', kite: 'fields', ward: 'courtyard', keep: 'keep', lane: 'courtyard' };
-  sound.update({ level: LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
+  const intensity = screen === 'play' ? mood.update(world, dt) : undefined;
+  sound.update({ intensity, level: pro ? 'barrows' : LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
   draw(now / 1000);
   requestAnimationFrame(frame);
 }

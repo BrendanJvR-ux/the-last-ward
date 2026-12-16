@@ -302,6 +302,8 @@ export interface World {
   /** Protea pads that bounce, and anchors for the vine. */
   blooms: Bloom[];
   anchors: Anchor[];
+  /** Night (the prologue): fireflies, no birds. */
+  night?: boolean;
   sprouts: Sprout[];
   crumbles: Crumble[];
   chase: Chase | null;

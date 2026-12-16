@@ -57,7 +57,7 @@ export function prologueWorld(stats: Stats): World {
   const floorAt = (x: number) => w.solids.filter((q) => q.kind === 'ground' && x >= q.x && x < q.x + q.w).reduce((m, q) => Math.min(m, q.y), 9999);
   w.decor.push(...[60, 420, 900, 1330, 1560, 1880, 2700, 3150, 3780, 4420, 4620, 4880, 5100]
     .map((x, i) => ({ kind: 'tree' as const, x, y: floorAt(x), h: 1.3 + (i % 3) * 0.3 })));
-  w.player.face = 1;
+  w.player.face = 1; w.night = true;
   return w;
 }
 
