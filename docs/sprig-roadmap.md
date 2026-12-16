@@ -41,7 +41,7 @@ A plan for growing Sprig from a finished storybook platformer into a shareable, 
 
 ## 3. Phases
 
-### Phase 1: core gameplay (in progress)
+### Phase 1: core gameplay (done)
 
 | Item | Status |
 |---|---|
@@ -66,13 +66,17 @@ A plan for growing Sprig from a finished storybook platformer into a shareable, 
 
 All seven root abilities now work, and each is taught by a one-time prompt where it is first useful. Phase 2's level work should still give each one a hand-built space in the chapter where it is learned, beyond the generic placement.
 
-### Phase 2: first impressions
+### Phase 2: first impressions (in progress)
 
-- A playable 60-second prologue: waking in the wood, a pursuer, collapsing ground, learning a root ability, a near miss, then tumbling into Hollow Green.
-- The prologue can be skipped once seen, can be replayed from the journal, and never touches existing saves.
-- Contextual prompts for each ability where it is first needed.
-- Up to seven parallax layers and ambient life (pollen, birds, chimney smoke, fog), within a budget, and never over gameplay.
-- Adaptive music states: explore, danger, chase, boss, low health.
+| Item | Status |
+|---|---|
+| The prologue (`prologue.ts`, `chase-art.ts`): night in the Old Wood. Sprig wakes in a hollow; the hunt's horn; the great hound runs him down; a log to vault and two root-bridges whose planks fall once trodden on; a root-walker's seed teaches the seed platform; a ravine too wide to jump without it; the hound's leap falls short over the ravine; dawn and the lamps of Hollow Green, then down the bank into the first arrival. About 20 s for a perfect run, around a minute for a first-timer | Done |
+| It plays on Begin for a brand-new save only, on a throwaway save (all writes go through `persist()`, which does nothing while it runs); nothing in it can kill Sprig (a bite or fall puts him back a little way, no hearts lost) | Done |
+| Escape skips it once it has been seen; "Replay the prologue" in the journal, which returns to the journal | Done |
+| The chase, crumbling planks and gifts are general simulation pieces (`w.chase`, `w.crumbles`, `w.gift`), ready for The Great Chase in Phase 4 | Done |
+| Contextual prompts for each ability where it is first needed | Done in Phase 1 |
+| Up to seven parallax layers and ambient life (pollen, birds, chimney smoke, fog), within a budget, and never over gameplay | Next |
+| Adaptive music states: explore, danger, chase, boss, low health | Next |
 
 ### Phase 3: signature encounter
 

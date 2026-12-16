@@ -201,6 +201,15 @@ export interface Socket { x: number; y: number; dir: 1 | -1; len: number; cd: nu
 export interface Bridge { x: number; y: number; dir: 1 | -1; len: number; t: number; gone: number; socket: number }
 /** Soft soil Sprig can burrow through, between x0 and x1 on ground whose top is y. */
 export interface Soil { x0: number; x1: number; y: number }
+/** A plank that holds a moment once trodden on, then falls: t is -1 until trodden on, dy and vy its fall. */
+export interface Crumble { x: number; y: number; w: number; t: number; dy: number; vy: number }
+/**
+ * Something hunting Sprig from behind, at x (its front). on: running yet. edge: a gap it cannot cross; reaching it, it
+ * leaps and falls short (leapT counts the leap), and then it is gone.
+ */
+export interface Chase { x: number; speed: number; on: boolean; edge?: number; leapT: number; gone: boolean; caught: number; /** Where its leap from the edge comes down (short of the far side). */ fall?: number; leapX?: number }
+/** A gift lying in the way: picked up, it lends Sprig a root ability for this place. */
+export interface Gift { x: number; y: number; got: boolean; gives: 'seeds' | 'vine' | 'bark' | 'burrow' | 'bridge' }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 /** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
 export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number; vx: number; vy: number; t: number; onGround: boolean; w: number; h: number }
@@ -294,6 +303,9 @@ export interface World {
   blooms: Bloom[];
   anchors: Anchor[];
   sprouts: Sprout[];
+  crumbles: Crumble[];
+  chase: Chase | null;
+  gift: Gift | null;
   sockets: Socket[];
   bridges: Bridge[];
   soils: Soil[];
@@ -306,7 +318,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean };
 }
@@ -317,7 +329,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
-    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
+    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
@@ -350,6 +362,14 @@ export const P = {
   burrow: { speed: 230, pop: 640 },
   /** Bark: how long down must be held to raise it, how slow he goes inside, how long it lasts, and the wait after. */
   bark: { hold: 0.14, slow: 0.35, max: 3.2, cd: 1.4 },
+  /**
+   * A chase: something hunting Sprig from behind. It runs at base speed, faster the further ahead he gets (pull, up to boost,
+   * beyond lead), so it is always close but only catches him if he stops; bite is how near counts as caught, and reset
+   * how far behind it is put after.
+   */
+  chase: { base: 235, lead: 270, pull: 1.6, boost: 420, bite: 34, reset: 480, leap: 0.95 },
+  /** Crumbling planks: how long one holds once trodden on, and how fast it falls. */
+  crumble: { hold: 0.42, g: 1900 },
   hp: 3,
   invuln: 1.1,
   knock: { x: 280, y: 420 },
@@ -842,6 +862,13 @@ export function step(w: World, input: Input, dt: number) {
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
     }
   }
+  crumbleStep(w, p, dt);
+  chaseStep(w, p, dt);
+  const g = w.gift;
+  if (g && !g.got && overlap(p, { x: g.x - 14, y: g.y - 30, w: 28, h: 30 })) {
+    g.got = true; w.stats = { ...w.stats, [g.gives]: true };
+    w.events.push({ kind: 'gift', x: g.x, y: g.y - 14, id: g.gives });
+  }
 
   // spoils: drops fall and settle, drift to Sprig when he is near, and are picked up; the chain runs down
   const SP = P.spoils;
@@ -1233,10 +1260,62 @@ function bloomBounce(w: World, p: Player, prevFeet: number, held: boolean) {
   }
 }
 
-/** Seed platforms and the standing parts of living bridges, as ledges. */
+/** Planks: once trodden on, each holds a moment, then falls away. */
+function crumbleStep(w: World, p: Player, dt: number) {
+  if (!w.crumbles.length) return;
+  const C = P.crumble, feet = p.y + p.h;
+  for (const c of w.crumbles) {
+    if (c.t < 0) {
+      if (p.onGround && Math.abs(feet - c.y) < 2 && p.x + p.w > c.x && p.x < c.x + c.w) { c.t = 0; w.events.push({ kind: 'crumble', x: c.x + c.w / 2, y: c.y }); }
+      continue;
+    }
+    c.t += dt;
+    if (c.t > C.hold) { c.vy += C.g * dt; c.dy += c.vy * dt; }
+  }
+  w.crumbles = w.crumbles.filter((c) => c.dy < 900);
+}
+
+/** The hunter behind: always close, faster the further ahead he gets; it catches him only if he dawdles. */
+function chaseStep(w: World, p: Player, dt: number) {
+  const c = w.chase, H = P.chase;
+  if (!c || !c.on || c.gone) return;
+  if (c.leapT > 0) {
+    // the leap at a gap it cannot cross: out over it, jaws snapping at the top, and down just short of the far side
+    const before = c.leapT;
+    c.leapT += dt;
+    const k = Math.min(1, c.leapT / H.leap), x0 = c.leapX ?? c.x, x1 = c.fall ?? x0 + 200;
+    c.x = x0 + (x1 - x0) * Math.sin(k * Math.PI / 2);
+    if (before < H.leap * 0.6 && c.leapT >= H.leap * 0.6) w.events.push({ kind: 'snap', x: c.x + 40, y: p.y + p.h / 2 });
+    if (c.leapT > H.leap + 0.5) { c.gone = true; w.events.push({ kind: 'lost', x: c.x, y: 620 }); }
+    return;
+  }
+  const gap = p.x - c.x;
+  c.speed = H.base + Math.min(H.boost, Math.max(0, (gap - H.lead) * H.pull));
+  c.x += c.speed * dt;
+  if (c.edge !== undefined && c.x >= c.edge) {
+    // it will not run off its edge; once he is safely across, it throws itself after him and falls short
+    c.x = c.edge;
+    if (p.x < c.edge + 60 || !p.onGround) { if (gap < H.bite && !p.burrow) caught(w, p, c); return; }
+    c.leapT = 0.0001; c.leapX = c.x;
+    w.events.push({ kind: 'leap', x: c.x, y: p.y + p.h / 2 });
+    return;
+  }
+  if (gap < H.bite && !p.burrow) caught(w, p, c);
+}
+/** Caught: shaken loose back at the last firm ground, the hunter thrown back a way. */
+function caught(w: World, p: Player, c: Chase) {
+  c.caught++;
+  if (p.safe) { p.x = p.safe.x; p.y = p.safe.y; }
+  p.vx = 0; p.vy = 0; p.onGround = false; p.invuln = Math.max(p.invuln, 0.8);
+  c.x = p.x - P.chase.reset;
+  w.events.push({ kind: 'caught', x: p.x, y: p.y });
+}
+
+/** Seed platforms, the standing parts of living bridges and planks that have not yet fallen, as ledges. */
 export function rootLedges(w: World): Rect[] {
-  if (!w.sprouts.length && !w.bridges.length) return [];
+  if (!w.sprouts.length && !w.bridges.length && !w.crumbles.length) return [];
   const out: Rect[] = w.sprouts.map((s) => ({ x: s.x, y: s.y, w: s.w, h: 10 }));
+  for (const c of w.crumbles) if (c.t <= P.crumble.hold) out.push({ x: c.x, y: c.y, w: c.w, h: 12 });
   for (const b of w.bridges) { const [x0, x1] = bridgeSpan(b); if (x1 > x0) out.push({ x: x0, y: b.y, w: x1 - x0, h: 10 }); }
   return out;
 }

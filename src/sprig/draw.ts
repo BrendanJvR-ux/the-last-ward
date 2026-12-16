@@ -5,6 +5,7 @@ import { capeSkyBirds } from './cape';
 import { chapterGround } from './chapters-art';
 import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
 import { bloomPad, anchorKnot, vineLine, sproutInk, socketInk, bridgeInk, soilInk, barkShell } from './roots-art';
+import { plankInk, giftInk, houndInk } from './chase-art';
 import type { Look } from './juice';
 import { arenaWalls, vineTarget, bridgeSpan, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
@@ -269,6 +270,9 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const k of w.sockets) socketInk(ctx, k, t, w.stats.bridge && k.cd === 0, me.onGround && Math.abs(k.x - mx) < PHYS.bridge.near && Math.abs(k.y - me.y - me.h) < 4);
   for (const b of w.bridges) bridgeInk(ctx, b, bridgeSpan(b), t);
   for (const sp of w.sprouts) sproutInk(ctx, sp, t, PHYS.seed.life, PHYS.seed.wilt);
+  for (const k of w.crumbles) plankInk(ctx, k, t);
+  if (w.gift) giftInk(ctx, w.gift, t);
+  if (w.chase) houndInk(ctx, w, w.chase, t);
   if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
@@ -999,6 +1003,11 @@ export function drawHud(ctx: C, w: World, banner: { text: string; t: number } | 
     ctx.strokeRect(bx, by, bw, 12);
     ctx.fillStyle = weak ? '#c39634' : '#a3201f'; ctx.fillRect(bx + 2, by + 2, (bw - 4) * (b.hp / b.maxHp), 8);
   }
+  drawBanner(ctx, banner);
+}
+
+/** The prompt ribbon high on the screen, fading out over its last second. */
+export function drawBanner(ctx: C, banner: { text: string; t: number } | null) {
   if (banner && banner.t > 0) {
     ctx.save(); ctx.globalAlpha = Math.min(1, banner.t);
     ctx.textAlign = 'center'; ctx.font = 'italic 600 30px Palatino, Georgia, serif';

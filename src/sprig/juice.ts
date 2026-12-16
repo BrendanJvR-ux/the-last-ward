@@ -85,6 +85,9 @@ export class Juice {
   }
 
   shake(amount: number) { this.trauma = Math.min(1, this.trauma + amount); }
+  /** Put him to sleep where he stands (the prologue opens on him asleep). */
+  doze() { this.idle = 30; }
+
   /** Hold the world still a moment, so a blow lands. Short enough never to eat an input. */
   hitStop(secs: number) { this.stop = Math.max(this.stop, Math.min(0.09, secs)); }
   private squash(amount: number) { this.sq.s = amount; this.sq.v = 0; }
@@ -118,6 +121,10 @@ export class Juice {
         case 'bark': this.squash(-0.1); this.puff(p.x + p.w / 2, p.y + p.h, 5, 20, 30); break;
         case 'unbark': for (let i = 0; i < 5; i++) this.add('leaf', p.x + p.w / 2, p.y + 20, (this.rnd() - 0.5) * 140, -80, 0.9, 3.5, '#9c8466'); break;
         case 'token': case 'chest': case 'clear': this.cheer = 1.1; break;
+        case 'crumble': this.puff(e.x, e.y + 8, 4, 24, 30); for (let i = 0; i < 3; i++) this.add('ink', e.x + (this.rnd() - 0.5) * 40, e.y + 10, (this.rnd() - 0.5) * 40, 40, 0.8, 2); break;
+        case 'caught': this.shake(0.45); this.hitStop(0.08); this.hurtGlow = 1; for (let i = 0; i < 8; i++) this.add('leaf', e.x + 10, e.y + 20, (this.rnd() - 0.5) * 260, -100 - this.rnd() * 160, 1.2, 4, '#6f7d43'); break;
+        case 'snap': this.shake(0.5); this.hitStop(0.09); break;
+        case 'gift': this.cheer = 1.2; for (let i = 0; i < 16; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 30, e.y, (this.rnd() - 0.5) * 160, -this.rnd() * 200, 1, 3 + this.rnd() * 3); break;
         case 'bossFell': this.cheer = 1.6; this.shake(0.5); for (let i = 0; i < 24; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 120, e.y - this.rnd() * 80, (this.rnd() - 0.5) * 200, -this.rnd() * 200, 1.2, 5 + this.rnd() * 4); break;
         case 'leaf': for (let i = 0; i < 5; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 120, -this.rnd() * 120, 0.5, 3); break;
         case 'lantern': this.cheer = 0.9; for (let i = 0; i < 8; i++) this.add('spark', e.x, e.y - 50, (this.rnd() - 0.5) * 60, -this.rnd() * 80, 1, 3); break;

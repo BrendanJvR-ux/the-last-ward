@@ -12,7 +12,9 @@ import { hadedaPortrait } from './cape';
 import { Juice, loadPrefs, savePrefs, type Prefs } from './juice';
 import { arrivalCard, leavingLine, type Arrival } from './arrive';
 import { CHAPTERS, chapterOf, type Chapter } from './story';
-import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
+import { Prologue, prologueWorld, dawn } from './prologue';
+import { nightOver, captionInk } from './chase-art';
+import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
@@ -48,6 +50,41 @@ const LEAVE = 0.6, ARRIVE = 5.5;
 let reading: Chapter | null = null, readBack: 'play' | 'levels' = 'play';
 /** Whether this visit has named the first place yet. */
 let greeted = false;
+
+// ── the prologue: played with a throwaway save, so the player's own is never touched ──
+const PROLOGUE_KEY = 'sprig.prologue';
+const prologueSeen = () => { try { return localStorage.getItem(PROLOGUE_KEY) === 'seen'; } catch { return false; } };
+let pro: null | { run: Prologue; first: boolean; out: number; back: { save: Save; world: World; layers: Layers; screen: Screen } } = null;
+/** Saves the player's progress, except while the prologue runs on its throwaway save. */
+function persist() { if (!pro) writeSave(save); }
+const freshSave = () => save.visited.length <= 1 && !save.met.length && !save.bosses.length && save.level <= 1;
+function startPrologue(first: boolean) {
+  pro = {
+    run: new Prologue({ move: `${keysFor(binds, 'left')} / ${keysFor(binds, 'right')}`, jump: keysFor(binds, 'jump'), root: keysFor(binds, 'root') }),
+    first, out: 0, back: { save, world, layers, screen: first ? 'title' : backTo },
+  };
+  save = newSave();
+  world = prologueWorld(statsOf(save)); layers = buildLayers(world); snapCamera();
+  juice.doze(); banner = null; arrival = null; fade = 1; keys.clear();
+  show('play');
+}
+/** The end of the prologue (or skipping it): back to the player's own save; the first time, on into Hollow Green. */
+function endPrologue() {
+  if (!pro) return;
+  const { back, first } = pro;
+  pro = null;
+  try { localStorage.setItem(PROLOGUE_KEY, 'seen'); } catch { /* private mode */ }
+  save = back.save; banner = null; fade = 1; keys.clear();
+  if (first) {
+    save.area = 'green'; save.entry = 'start';
+    world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera();
+    greeted = true; arrival = { card: arrivalCard(save, 'green', 'green'), t: ARRIVE, life: ARRIVE };
+    show('play');
+  } else {
+    world = back.world; layers = back.layers; snapCamera();
+    show('journal');
+  }
+}
 /** Who Sprig is talking to. */
 let talking: NpcId | null = null;
 /** Which shelf of the stall is open. */
@@ -95,6 +132,8 @@ window.addEventListener('keydown', (e) => {
   if (screen !== 'play' && screen !== 'paused') return; // the panels take their own keys (Tab, Enter)
   if (screen === 'play' && is('journal', e.code)) { e.preventDefault(); backTo = 'play'; show('journal'); return; }
   keys.add(e.code);
+  if (pro && !pro.run.awake && screen === 'play') pro.run.wake();
+  if (pro && (is('pause', e.code) || e.code === 'Escape') && (!pro.first || prologueSeen())) { endPrologue(); return; }
   if (is('pause', e.code) || e.code === 'Escape') { show(screen === 'play' ? 'paused' : 'play'); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -124,7 +163,7 @@ function travel(to: AreaId, entry: string) {
   const hp = world.player.hp, from = save.area;
   save.area = to; save.entry = entry;
   if (!save.visited.includes(to)) save.visited.push(to);
-  writeSave(save);
+  persist();
   world = enterArea(statsOf(save), to, entry, save, hp);
   layers = buildLayers(world);
   snapCamera(); fade = 1; keys.clear();
@@ -141,7 +180,7 @@ function depart(to: AreaId, entry: string, heal = false) {
 }
 function snapCamera() {
   const p = world.player;
-  camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
+  camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro ? 0.58 : 0.4) + p.face * (pro ? 28 : 70)));
   camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
 }
 
@@ -185,6 +224,12 @@ function onEvents(w: World) {
       case 'unburrow': sfx.noise(0.16, 800, 0.08); sfx.tone(160, 420, 0.18, 'sine', 0.06); break;
       case 'bark': sfx.tone(140, 110, 0.14, 'square', 0.04); sfx.noise(0.08, 1200, 0.06); break;
       case 'unbark': sfx.noise(0.12, 1800, 0.04); break;
+      case 'crumble': sfx.noise(0.25, 600, 0.06); sfx.tone(120, 70, 0.3, 'triangle', 0.04); break;
+      case 'caught': sfx.noise(0.18, 1400, 0.12); sfx.tone(220, 90, 0.25, 'sawtooth', 0.05); break;
+      case 'snap': sfx.noise(0.07, 3400, 0.14); sfx.tone(300, 120, 0.12, 'square', 0.05); break;
+      case 'leap': sfx.noise(0.2, 900, 0.06); break;
+      case 'lost': sfx.tone(520, 160, 0.9, 'triangle', 0.05); break;
+      case 'gift': sfx.chord([523, 659, 784]); break;
       case 'land': sfx.noise(0.06, 400, 0.08); break;
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
@@ -193,7 +238,7 @@ function onEvents(w: World) {
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); writeSave(save);
+      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); persist();
         // the level is cleared: the road home opens, and the next level with it
         const next = LEVELS[LEVELS.indexOf(save.area) + 1];
         banner = { text: k === 'huntmaster' ? BOSSES[k].fall : k === 'keeper' ? `${BOSSES[k].fall} Fourteen houses rise at low tide.` : `${BOSSES[k].fall} The road home is open${next ? `, and Chapter ${tierOf(next)} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
@@ -209,15 +254,15 @@ function onEvents(w: World) {
       case 'item':
         if (e.id?.startsWith('egg')) { if (!save.eggs.includes(e.id)) save.eggs.push(e.id); banner = { text: `A hadeda egg! (${save.eggs.length} of 3)`, t: 2.6 }; }
         else { if (e.id && !save.sails.includes(e.id)) save.sails.push(e.id); banner = { text: `One of the Miller\u2019s sails! (${save.sails.length} of 4)`, t: 2.6 }; }
-        writeSave(save); sfx.chord([523, 659, 784]); break;
-      case 'chest': if (e.id && !save.chests.includes(e.id)) save.chests.push(e.id); writeSave(save); sfx.tone(300, 600, 0.3, 'triangle', 0.07); break;
-      case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); writeSave(save); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
-      case 'collar': save.collars++; writeSave(save); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
+        persist(); sfx.chord([523, 659, 784]); break;
+      case 'chest': if (e.id && !save.chests.includes(e.id)) save.chests.push(e.id); persist(); sfx.tone(300, 600, 0.3, 'triangle', 0.07); break;
+      case 'gate': if (e.id && !save.gates.includes(e.id)) save.gates.push(e.id); persist(); banner = { text: 'The bramble breaks!', t: 2.2 }; sfx.noise(0.5, 700, 0.18); break;
+      case 'collar': save.collars++; persist(); sfx.tone(800, 1000, 0.12, 'triangle', 0.06); break;
       case 'exit': sfx.noise(0.2, 900, 0.05); break;
       case 'tower': sfx.noise(0.5, 350, 0.18); sfx.tone(160, 60, 0.6, 'square', 0.05); addSap(e.sap ?? 6); break;
       case 'locked': sfx.tone(220, 180, 0.2, 'triangle', 0.06); break;
       case 'token': {
-        if (e.id && !save.tokens.includes(e.id)) save.tokens.push(e.id); writeSave(save);
+        if (e.id && !save.tokens.includes(e.id)) save.tokens.push(e.id); persist();
         const o = w.objective, ch = chapterOf(save.area);
         banner = { text: o && o.got >= o.need ? `${ch?.token.many ?? 'Done'}: ${o.need} of ${o.need}. The way to ${ch ? BOSSES[LEVEL_BOSS[save.area]!].name : 'the boss'} is open.` : `${ch?.token.done ?? 'Found'} (${o?.got ?? 1} of ${o?.need ?? 1})`, t: 3 };
         sfx.chord(o && o.got >= o.need ? [392, 523, 659, 784] : [523, 659]); break;
@@ -237,7 +282,7 @@ function onEvents(w: World) {
       case 'die': banner = { text: 'Back to the last lantern', t: 2 }; sfx.tone(300, 110, 0.6, 'triangle', 0.08); break;
       case 'clear':
         save.runs++;
-        writeSave(save); sfx.chord([523, 659, 784, 1046]);
+        persist(); sfx.chord([523, 659, 784, 1046]);
         show(save.pending > 0 ? 'levelup' : 'chapter');
         break;
     }
@@ -247,7 +292,7 @@ function onEvents(w: World) {
 function hornCall() { sfx.tone(146, 164, 0.9, 'sawtooth', 0.05); setTimeout(() => sfx.tone(164, 110, 0.9, 'sawtooth', 0.05), 600); }
 function addSap(n: number) {
   const gained = gainSap(save, n);
-  writeSave(save);
+  persist();
   if (gained > 0 && screen === 'play') { sfx.chord([392, 523, 659]); show('levelup'); }
 }
 /** After choices: Sprig's new stats take effect at once, keeping his place, and a new form shows itself. */
@@ -316,7 +361,7 @@ function talkPanel() {
   const who = talking!;
   const t = talk(save, who);
   if (!save.met.includes(who)) save.met.push(who);
-  writeSave(save);
+  persist();
   const render = (lines: string[], choices: typeof t.choices) => {
     ui.innerHTML = `<section class="panel wide talk">
       <div class="split"><canvas class="portrait npc" width="160" height="170" data-npc="${who}"></canvas>
@@ -326,7 +371,7 @@ function talkPanel() {
     ui.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((btn) => btn.addEventListener('click', () => {
       const c = choices[Number(btn.dataset.choice)];
       const said = c.act?.(save);
-      writeSave(save); applyStats();
+      persist(); applyStats();
       if (c.shop) { backTo = 'play'; show('shop'); return; }
       if (said) { sfx.chord([523, 659]); render([said], [{ label: 'Goodbye' }]); return; }
       show(save.pending > 0 ? 'levelup' : 'play');
@@ -355,9 +400,10 @@ function journalPanel() {
         <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of ${LEVELS.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
-    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button></nav>
+    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button></nav>
   </section>`;
   wire();
+  ui.querySelector('[data-prologue]')?.addEventListener('click', () => startPrologue(false));
 }
 /** A person's portrait for the talk panel, drawn with the same ink as the world. */
 function npcPortrait(who: NpcId) {
@@ -390,7 +436,7 @@ function levelPanel() {
       </div>
     </section>`;
     ui.querySelectorAll<HTMLButtonElement>('[data-path]').forEach((b) => b.addEventListener('click', () => {
-      choosePath(save, b.dataset.path as 'scout' | 'knight'); writeSave(save); applyStats(); sfx.chord([523, 659, 784]); levelPanel();
+      choosePath(save, b.dataset.path as 'scout' | 'knight'); persist(); applyStats(); sfx.chord([523, 659, 784]); levelPanel();
     }));
     portraits();
     return;
@@ -403,11 +449,11 @@ function levelPanel() {
     <div class="picks">${offer.map((id, i) => `<button data-pick="${id}"><kbd>${i + 1}</kbd><b>${esc(UPGRADES[id].name)}</b><span>${esc(UPGRADES[id].text)}</span><small>${picksOf(save, id)} of ${UPGRADES[id].max} taken</small></button>`).join('')}</div>
   </section>`;
   ui.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => b.addEventListener('click', () => {
-    chooseUpgrade(save, b.dataset.pick as UpgradeId); writeSave(save); applyStats(); sfx.tone(880, 1320, 0.2, 'sine', 0.07);
+    chooseUpgrade(save, b.dataset.pick as UpgradeId); persist(); applyStats(); sfx.tone(880, 1320, 0.2, 'sine', 0.07);
     if (save.pending > 0) levelPanel();
     else show(world.state === 'clear' ? 'chapter' : 'play');
   }));
-  if (!offer.length) { save.pending = 0; writeSave(save); show(world.state === 'clear' ? 'chapter' : 'play'); }
+  if (!offer.length) { save.pending = 0; persist(); show(world.state === 'clear' ? 'chapter' : 'play'); }
 }
 function shopPanel() {
   const row = (slot: Slot, id: string) => {
@@ -435,11 +481,11 @@ function shopPanel() {
   ui.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => { shopTab = b.dataset.tab as typeof shopTab; sfx.tone(600, 700, 0.06, 'triangle', 0.04); shopPanel(); }));
   ui.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => b.addEventListener('click', () => {
     const [slot, id] = b.dataset.buy!.split(':') as [Slot, string];
-    if (buy(save, slot, id)) { writeSave(save); applyStats(); sfx.chord([660, 880]); shopPanel(); }
+    if (buy(save, slot, id)) { persist(); applyStats(); sfx.chord([660, 880]); shopPanel(); }
   }));
   ui.querySelectorAll<HTMLButtonElement>('[data-equip]').forEach((b) => b.addEventListener('click', () => {
     const [slot, id] = b.dataset.equip!.split(':') as [Slot, string];
-    equip(save, slot, id); writeSave(save); applyStats(); sfx.tone(700, 900, 0.1, 'triangle', 0.05); shopPanel();
+    equip(save, slot, id); persist(); applyStats(); sfx.tone(700, 900, 0.1, 'triangle', 0.05); shopPanel();
   }));
   ui.querySelectorAll<HTMLCanvasElement>('[data-icon]').forEach((c) => {
     const [slot, id] = c.dataset.icon!.split(':') as [Slot, string];
@@ -476,7 +522,7 @@ function sprigPanel() {
   </section>`;
   ui.querySelector<HTMLButtonElement>('[data-reset]')!.addEventListener('click', (ev) => {
     const b = ev.currentTarget as HTMLButtonElement;
-    if (b.dataset.sure) { save = newSave(); writeSave(save); world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); show('title'); return; }
+    if (b.dataset.sure) { save = newSave(); persist(); world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); show('title'); return; }
     b.dataset.sure = '1'; b.textContent = 'Press again to forget every level, leaf and piece of gear';
   });
   wire(); portraits();
@@ -569,7 +615,7 @@ function levelsPanel() {
 /** A chapter's pages: its title, the story, what must be done, and how the boss is fought. */
 function storyPanel() {
   const c = reading ?? CHAPTERS[0];
-  if (!save.read.includes(c.n)) { save.read.push(c.n); writeSave(save); }
+  if (!save.read.includes(c.n)) { save.read.push(c.n); persist(); }
   ui.innerHTML = `<section class="panel wide story">
     <p class="eyebrow">Chapter ${c.n} of ${CHAPTERS.length} \u00b7 ${esc(AREA_NAME[c.area])}</p>
     <h1>${esc(c.title)}</h1>
@@ -587,7 +633,8 @@ function storyPanel() {
 function wire() {
   ui.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => b.addEventListener('click', () => {
     const go = b.dataset.go as Screen | 'play';
-    if (go === 'play') startRun();
+    if (go === 'play' && screen === 'title' && freshSave() && !prologueSeen()) startPrologue(true);
+    else if (go === 'play') startRun();
     else { if (go === 'title') backTo = 'title'; show(go); }
   }));
 }
@@ -607,6 +654,7 @@ function portraits() {
 
 // ── loop: fixed steps for steady physics ──
 const DT = 1 / 120;
+const ASLEEP: Input = { left: false, right: false, jump: false, lash: false };
 let acc = 0, last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -615,10 +663,19 @@ function frame(now: number) {
     if (leaving.t <= 0) { const l = leaving; leaving = null; travel(l.to, l.entry); if (l.heal) world.player.hp = world.stats.hearts; }
   } else if (screen === 'play' && juice.stop > 0) {
     juice.stop -= dt; acc = 0; // a hit lands: the world holds still for a few hundredths of a second
+  } else if (screen === 'play' && pro && pro.out > 0) {
+    // the prologue ends: down the bank into the dark, then Hollow Green
+    acc = 0; pro.out -= dt; fade = Math.min(1, 1 - pro.out / 1.2);
+    if (pro.out <= 0) endPrologue();
   } else if (screen === 'play') {
     acc += dt;
+    if (pro && !pro.run.awake && padHeld.size) pro.run.wake();
     while (acc >= DT) {
-      step(world, input(), DT); onEvents(world); acc -= DT;
+      step(world, pro && !pro.run.awake ? ASLEEP : input(), DT); onEvents(world); acc -= DT;
+      if (pro) {
+        pro.run.events(world);
+        if (world.exitTo) { world.exitTo = null; pro.out = 1.2; break; }
+      }
       if (world.exitTo) { const x = world.exitTo; world.exitTo = null; depart(x.to, x.entry); break; }
       if (screen !== 'play') break;
     }
@@ -627,12 +684,16 @@ function frame(now: number) {
   if (banner && screen === 'play') banner.t -= dt;
   if (arrival && screen === 'play' && !leaving) { arrival.t -= dt; if (banner && banner.t > 0) arrival.t = Math.min(arrival.t, 0.6); if (arrival.t <= 0) arrival = null; }
   juice.update(dt, world, screen === 'play');
-  if (screen === 'play' && !leaving) teach(world);
+  if (pro && screen === 'play') {
+    pro.run.update(world, dt);
+    if (pro.run.prompt) { banner = { text: pro.run.prompt, t: 4.5 }; pro.run.prompt = null; }
+  } else if (screen === 'play' && !leaving) teach(world);
   const p = world.player;
   // the camera leads where he is going: a little ahead of his facing, further ahead the faster he runs, and down when he drops
   const cm = juice.prefs.camera;
   lookX += ((p.face * 55 + Math.max(-90, Math.min(90, p.vx * 0.3))) * cm - lookX) * Math.min(1, dt * 2.5);
-  const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + lookX + (1 - cm) * p.face * 30));
+  // in the prologue he is kept further right, so what hunts him is in sight behind
+  const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro ? 0.58 : 0.4) + lookX * (pro ? 0.4 : 1) + (1 - cm) * p.face * 30));
   camX += (target - camX) * Math.min(1, dt * 5);
   const drop = p.vy > 450 && !p.onGround ? Math.min(110, (p.vy - 450) * 0.3) * cm : 0;
   const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6 + drop));
@@ -652,6 +713,18 @@ function draw(t: number) {
     g.addColorStop(0, 'rgba(163,32,31,0)'); g.addColorStop(1, `rgba(163,32,31,${0.32 * juice.hurtGlow})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   }
+  if (pro) {
+    // the prologue: the night over the wood, the telling, and no counters
+    const p = world.player;
+    nightOver(ctx, VIEW.w, VIEW.h, dawn(world), (p.x + p.w / 2 - camX) * (VIEW.w / SEE.w), (p.y + p.h / 2 - camY) * (VIEW.h / SEE.h));
+    if (pro.run.caption) captionInk(ctx, pro.run.caption, VIEW.w, VIEW.h);
+    drawBanner(ctx, banner);
+    if (!pro.run.awake) proHint(`Press any key to wake Sprig${!pro.first || prologueSeen() ? ' · Escape skips' : ''}`);
+    else if (!pro.first || prologueSeen()) proHint('Escape skips');
+    if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
+    if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);
+    return;
+  }
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
@@ -659,6 +732,10 @@ function draw(t: number) {
   if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); if (darkWord) drawLeaving(ctx, darkWord, fade * 1.4 - 0.2); }
   if (fade <= 0 && !leaving) darkWord = '';
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);
+}
+function proHint(text: string) {
+  ctx.save(); ctx.font = 'italic 18px Palatino, Georgia, serif'; ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(243,231,207,0.75)';
+  ctx.fillText(text, VIEW.w - 24, 36); ctx.restore();
 }
 function resize() {
   const k = Math.min(window.innerWidth / VIEW.w, (window.innerHeight - 4) / VIEW.h);
@@ -679,12 +756,14 @@ Object.assign(window, {
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {
       step(world, { left: false, right: false, jump: false, lash: false, ...inp }, DT); onEvents(world);
+      if (pro) { pro.run.wake(); pro.run.events(world); pro.run.update(world, DT); }
       const p = world.player;
-      camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
+      camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro ? 0.58 : 0.4) + p.face * (pro ? 28 : 70)));
       camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
       if (banner) banner.t -= DT;
       if (arrival) { arrival.t -= DT; if (arrival.t <= 0) arrival = null; }
       fade = Math.max(0, fade - DT * 1.8);
+      if (world.exitTo && pro) { world.exitTo = null; endPrologue(); break; }
       if (world.exitTo) { const x = world.exitTo; world.exitTo = null; travel(x.to, x.entry); }
     }
     draw(performance.now() / 1000);
