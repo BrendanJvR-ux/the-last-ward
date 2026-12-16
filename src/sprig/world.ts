@@ -73,7 +73,21 @@ export interface Boss {
   arena: Arena;
   /** The walls closed behind Sprig. */
   closed: boolean;
+  /** Which of its phases the fight is in (1 to begin), and seconds left of the roar between phases (it cannot be hurt then). */
+  phase?: number; phaseT?: number;
+  /** Seconds to its next root spike, and to the next thing falling from the canopy. */
+  spikeT?: number; rainT?: number;
 }
+/**
+ * The set-piece bosses change as they weaken: at each threshold (a share of their hearts) they roar, and from then on
+ * root spikes burst up under Sprig (cracks show first) and things fall from above. Each array is per phase after the first.
+ */
+export const BOSS_PHASES: Partial<Record<BossKind, { at: number[]; spike: (number | 0)[]; rain: (number | 0)[]; rainShot: NonNullable<FoeShot['kind']>; roar: string[] }>> = {
+  gnarl: { at: [2 / 3, 1 / 3], spike: [3.4, 4.6], rain: [0, 2.0], rainShot: 'acorn', roar: ['Old Gnarl tears his roots free!', 'The canopy comes down!'] },
+};
+/** A root spike: cracks for a moment (tele), then bursts up (up) where Sprig stood. */
+export interface Spike { x: number; floor: number; t: number }
+export const SPIKE = { tele: 0.8, up: 0.45, half: 22, tall: 70, roar: 1.4 };
 /** The floor between a boss's bramble walls; wallH is how tall they grow (260 unless ledges would let Sprig climb out). */
 export interface Arena { x0: number; x1: number; floor: number; wallH?: number }
 /** What sets each boss apart: its body, its round of attacks, what it throws, and what it calls up.
@@ -302,6 +316,8 @@ export interface World {
   /** Protea pads that bounce, and anchors for the vine. */
   blooms: Bloom[];
   anchors: Anchor[];
+  /** Root spikes from a boss in a later phase. */
+  spikes: Spike[];
   /** Night (the prologue): fireflies, no birds. */
   night?: boolean;
   sprouts: Sprout[];
@@ -320,7 +336,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean };
 }
@@ -330,7 +346,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
   return {
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
-    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
+    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], spikes: [], seeds: [], drops: [], floats: [], casts: [],
     chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
@@ -824,6 +840,8 @@ export function step(w: World, input: Input, dt: number) {
   if (w.boss) stepBoss(w, w.boss, dt);
   stepTurrets(w, dt);
   for (const wv of w.waves) { wv.t += dt; wv.x += wv.dir * P.hunt.waveV * dt; }
+  for (const k of w.spikes) k.t += dt;
+  w.spikes = w.spikes.filter((k) => k.t < SPIKE.tele + SPIKE.up + 0.3);
   w.waves = w.waves.filter((wv) => wv.t < P.hunt.waveLife && (wv.free || (!!w.boss && wv.x > w.boss.arena.x0 && wv.x < w.boss.arena.x1)));
   // lances and spears in flight
   for (const l of w.foeShots) {
@@ -841,14 +859,15 @@ export function step(w: World, input: Input, dt: number) {
     let lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
     const thorn = S.thornProof || barked ? undefined : w.thorns.find((t) => overlap(p, t));
     const wave = barked ? undefined : w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
+    const spiked = barked ? undefined : w.spikes.find((k) => k.t > SPIKE.tele && k.t < SPIKE.tele + SPIKE.up && Math.abs(p.x + p.w / 2 - k.x) < SPIKE.half && p.y + p.h > k.floor - SPIKE.tall);
     if (lance) lance.t = 99;
     if (lance && barked) { w.events.push({ kind: 'block', x: lance.x, y: lance.y }); lance = undefined; }
-    if (thorn || lance || wave) {
-      const from = wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
+    if (thorn || lance || wave || spiked) {
+      const from = spiked ? spiked.x : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
       p.hp -= w.hurt; p.invuln = S.invuln;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
-      if (p.hp <= 0) die(w);
+      if (p.hp <= 0) die(w, wave ? 'wave' : lance ? (lance.kind ?? 'lance') : spiked ? 'spike' : 'thorn');
     }
   }
   // firm ground underfoot (not a raft or a ladder) is where a fall puts him back
@@ -858,7 +877,7 @@ export function step(w: World, input: Input, dt: number) {
   }
   // a fall into a pit costs hearts like a hit and puts him back where he fell from; only the last heart sends him to the lantern
   if (p.y > w.height + 40) {
-    if (!p.safe || p.hp <= w.hurt) die(w);
+    if (!p.safe || p.hp <= w.hurt) die(w, 'pit');
     else {
       p.hp -= w.hurt; p.x = p.safe.x; p.y = p.safe.y; p.vx = 0; p.vy = 0; p.onGround = false; p.invuln = S.invuln;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
@@ -962,9 +981,12 @@ export function lashBox(p: Player, S: Stats): Rect {
 }
 const RANGED_GRAVITY = (k: RangedId) => ({ sling: 1250, slingshot: 700, blowpipe: 0, boomerang: 0, bow: 500 })[k];
 
-function die(w: World) {
+/** What brought Sprig down, for the defeat vignettes: a fall, thorns, a shockwave, a root spike or what was thrown, or the boss whose fight it was. */
+function die(w: World, cause = 'thorn') {
   w.deaths++;
-  w.events.push({ kind: 'die', x: w.player.x, y: w.player.y });
+  const b0 = w.boss, fight = b0 && b0.closed && b0.state !== 'fallen' && b0.state !== 'asleep';
+  w.events.push({ kind: 'die', x: w.player.x, y: w.player.y, id: fight && cause !== 'pit' ? `boss:${b0.kind}` : cause });
+  w.spikes = [];
   const face = w.player.face;
   // a lost fight starts over: the walls open, the boss is whole again, what it called up and threw is gone
   if (w.boss && w.boss.state !== 'asleep' && w.boss.state !== 'fallen') {
@@ -1056,11 +1078,12 @@ export function arenaWalls(b: Boss): Rect[] {
 
 function hitBoss(w: World, b: Boss, dmg: number) {
   const H = P.hunt, K = BOSSES[b.kind];
+  if ((b.phaseT ?? 0) > 0) { w.events.push({ kind: 'block', x: b.x + b.w / 2, y: b.y + 20 }); return; }
   const weak = b.state === 'horn' || b.state === 'winded';
   b.hp -= dmg * (weak ? H.weakMul : 1); b.hurtT = H.hurtT;
   w.events.push({ kind: 'bossHit', x: b.x + b.w / 2, y: b.y });
   if (b.hp <= 0) {
-    b.hp = 0; b.state = 'fallen'; b.t = 0; b.vx = 0;
+    b.hp = 0; b.state = 'fallen'; b.t = 0; b.vx = 0; w.spikes = [];
     // what it called up runs off, and the Gilded Leaves it hoarded spill out
     for (const f of w.foes) if (f.deadT === 0 && !f.native && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === K.summon) f.deadT = 0.0001;
     w.foeShots = w.foeShots.filter((l) => !l.kind || l.kind === 'lance'); w.waves = [];
@@ -1071,6 +1094,43 @@ function hitBoss(w: World, b: Boss, dmg: number) {
     w.events.push({ kind: 'bossFell', x: b.x + b.w / 2, y: b.y, sap, id: b.kind });
     w.floats.push({ x: b.x + b.w / 2, y: b.y - 10, text: `+${sap} sap`, t: 0, gold: true });
   }
+}
+
+/** The set-piece phases: the roar between them (true while it holds the boss still), then spikes and rain. */
+function phaseStep(w: World, b: Boss, dt: number): boolean {
+  const PH = BOSS_PHASES[b.kind];
+  if (!PH) return false;
+  const phase = b.phase ?? 1, p = w.player;
+  if (phase - 1 < PH.at.length && b.hp <= b.maxHp * PH.at[phase - 1]) {
+    // a big blow can carry it past more than one threshold: it goes straight to the deepest
+    let next = phase + 1;
+    while (next - 1 < PH.at.length && b.hp <= b.maxHp * PH.at[next - 1]) next++;
+    b.phase = next; b.phaseT = SPIKE.roar; b.spikeT = 1.2; b.rainT = 1.5; b.vx = 0;
+    w.foeShots = w.foeShots.filter((l) => !l.kind || l.kind === 'lance');
+    w.events.push({ kind: 'phase', x: b.x + b.w / 2, y: b.y, n: next, id: PH.roar[next - 2] });
+  }
+  if ((b.phaseT ?? 0) > 0) {
+    b.phaseT = Math.max(0, b.phaseT! - dt); b.vx = 0;
+    b.vy = Math.min(P.fallMax, b.vy + P.gravity * dt); moveBody(w, b, dt, false);
+    return true;
+  }
+  const i = (b.phase ?? 1) - 2;
+  if (i < 0) return false;
+  const a = b.arena;
+  if (PH.spike[i]) {
+    b.spikeT = (b.spikeT ?? 0) - dt;
+    if (b.spikeT <= 0) { b.spikeT = PH.spike[i]; w.spikes.push({ x: Math.max(a.x0 + 20, Math.min(a.x1 - 20, p.x + p.w / 2)), floor: a.floor, t: 0 }); w.events.push({ kind: 'spike', x: p.x, y: a.floor }); }
+  }
+  if (PH.rain[i]) {
+    b.rainT = (b.rainT ?? 0) - dt;
+    if (b.rainT <= 0) {
+      b.rainT = PH.rain[i];
+      // falls straight down from the canopy, a little off where Sprig is (never right on him: he gets to see it come)
+      const off = (Math.sin(w.time * 7.3) > 0 ? 1 : -1) * (60 + Math.abs(Math.sin(w.time * 3.1)) * 160);
+      w.foeShots.push({ kind: PH.rainShot, x: Math.max(a.x0 + 20, Math.min(a.x1 - 20, p.x + p.w / 2 + off)), y: a.floor - 520, vx: 0, vy: 0, t: 0 });
+    }
+  }
+  return false;
 }
 
 function setBoss(b: Boss, s: BossState) { b.state = s; b.t = 0; b.thrown = 0; }
@@ -1091,6 +1151,7 @@ function stepBoss(w: World, b: Boss, dt: number) {
     if (inside) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y, id: b.kind }); }
     return;
   }
+  if (phaseStep(w, b, dt)) return;
   const angry = b.hp <= b.maxHp / 2;
   const speed = K.speed * (angry ? H.angry.speed : 1);
   const dx = p.x + p.w / 2 - (b.x + b.w / 2);

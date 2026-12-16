@@ -132,7 +132,7 @@ describe('a boss in every wild place', () => {
   it('falling in the fight sets the boss back, whole and asleep, and clears what it called up', () => {
     const w = inArena('wood'); const home = w.boss!.homeX;
     run(w, 12);
-    w.boss!.hp = 5; w.player.hp = 1; w.player.invuln = 0;
+    w.boss!.hp = 5; w.boss!.phase = 3; w.player.hp = 1; w.player.invuln = 0;
     // a hurt that ends him
     w.foeShots.push({ kind: 'acorn', x: w.player.x + w.player.w / 2, y: w.player.y + w.player.h / 2, vx: 0, vy: 0, t: 0 });
     step(w, none, DT);

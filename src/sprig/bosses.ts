@@ -71,6 +71,12 @@ function drawGnarl(ctx: C, b: Boss, t: number) {
     segs.push({ x1: fx + sw * 0.5, y1: -18 - crouch * 0.4, x2: fx * 0.7 + sw - 8, y2: -crouch, w: 4 });
   }
   limbs(ctx, segs, R, true);
+  // torn free in his second phase: loose roots thrash at his feet
+  const ph = b.phase ?? 1, roaring = (b.phaseT ?? 0) > 0;
+  if (ph >= 2) {
+    ctx.strokeStyle = '#5a4030'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 5; i++) { const rx = -30 + i * 15, wig = Math.sin(t * 5 + i * 1.7) * 8; ctx.beginPath(); ctx.moveTo(rx * 0.5, -30); ctx.quadraticCurveTo(rx + wig, -14, rx * 1.4 + wig * 1.5, 2); ctx.stroke(); }
+  }
   // the trunk: broad, ridged bark, a hollow for a mouth
   const trunk = () => { ctx.beginPath(); ctx.moveTo(-24, -36); ctx.bezierCurveTo(-30, -70, -26, -100, -20, -122); ctx.lineTo(20, -124); ctx.bezierCurveTo(26, -100, 30, -70, 24, -36); ctx.quadraticCurveTo(0, -28, -24, -36); ctx.closePath(); };
   ctx.fillStyle = '#8d7458'; trunk(); ctx.fill();
@@ -86,7 +92,7 @@ function drawGnarl(ctx: C, b: Boss, t: number) {
   const shut = st === 'winded';
   for (const ex of [-6, 12]) {
     ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(ex, -96, 6, shut ? 1.6 : 5, 0, 0, Math.PI * 2); ctx.fill();
-    if (!shut) { ctx.fillStyle = '#e0b040'; ctx.beginPath(); ctx.arc(ex + 1.4, -96, 1.8, 0, Math.PI * 2); ctx.fill(); }
+    if (!shut) { ctx.fillStyle = ph >= 2 ? '#e05a30' : '#e0b040'; ctx.beginPath(); ctx.arc(ex + 1.4, -96, 1.8, 0, Math.PI * 2); ctx.fill(); }
   }
   ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(-14, -106); ctx.lineTo(-2, -102); ctx.moveTo(18, -106); ctx.lineTo(8, -102); ctx.stroke();
   const gape = st === 'horn' ? 8 + Math.sin(t * 20) * 1.5 : st === 'spear' ? 5 : 2.5;
@@ -103,16 +109,37 @@ function drawGnarl(ctx: C, b: Boss, t: number) {
   limbs(ctx, [...arm(-1, upL), ...arm(1, upR)], R, true);
   if (st === 'spear' && throwing < 0.5) acorn(ctx, 40 - 10, -76 - 62, 0.3, 1.2);
   // the crown: a ragged canopy of oak leaves with acorns, shaking when it groans
-  const shake = st === 'horn' ? Math.sin(t * 30) * 2 : 0;
+  const shake = st === 'horn' || roaring ? Math.sin(t * 30) * (roaring ? 4 : 2) : 0;
   ctx.save(); ctx.translate(shake, 0);
   ctx.fillStyle = 'rgba(70,80,40,0.28)'; ctx.beginPath(); ctx.ellipse(0, -140, 44, 24, 0, 0, Math.PI * 2); ctx.fill();
   limbs(ctx, [{ x1: -6, y1: -122, x2: -26, y2: -146, w: 4 }, { x1: 6, y1: -122, x2: 24, y2: -150, w: 4 }, { x1: 0, y1: -124, x2: 2, y2: -160, w: 3.4 }], R, false);
-  for (let i = 0; i < 22; i++) { const a = Math.PI + (i / 21) * Math.PI, r = 30 + R() * 18; oakLeaf(ctx, Math.cos(a) * r * 1.2, -136 + Math.sin(a) * r * 0.7, a + (R() - 0.5) * 0.8, 15 + R() * 6); }
+  // the canopy comes down in his last phase: only a few leaves hang on
+  for (let i = 0; i < 22; i++) { const a = Math.PI + (i / 21) * Math.PI, r = 30 + R() * 18, rot = a + (R() - 0.5) * 0.8, sz = 15 + R() * 6; if (ph < 3 || i % 3 === 0) oakLeaf(ctx, Math.cos(a) * r * 1.2, -136 + Math.sin(a) * r * 0.7, rot, sz); }
   for (const [ax, ay] of [[-22, -128], [18, -132], [30, -122]]) acorn(ctx, ax, ay, 0.2, 0.9);
   ctx.restore();
-  if (st === 'horn') callRings(ctx, 16, -80, t);
+  if (st === 'horn' || roaring) callRings(ctx, 16, -80, t);
   ctx.restore();
   stars(ctx, b, t);
+}
+
+/** A root spike: cracks in the floor first, then a thorned root bursting up. */
+export function drawSpike(ctx: C, x: number, floor: number, k: number, tele: number, up: number) {
+  ctx.save();
+  if (k < tele) {
+    const a = 0.3 + 0.6 * (k / tele);
+    ctx.strokeStyle = `rgba(58,34,18,${a})`; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) { ctx.moveTo(x, floor); ctx.lineTo(x + i * 9 + Math.sin(i * 3) * 3, floor - 3 - Math.abs(i) * 1.5); }
+    ctx.stroke();
+    ctx.fillStyle = `rgba(120,90,60,${a * 0.6})`; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(x - 10 + i * 7, floor - 2 - ((k * 30 + i * 5) % 8), 1.4, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    const r = Math.min(1, (k - tele) / 0.08) * (k > tele + up ? Math.max(0, 1 - (k - tele - up) / 0.3) : 1), hgt = 70 * r;
+    ctx.fillStyle = '#6e5238'; ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+    for (const [dx, sc] of [[-12, 0.7], [0, 1], [11, 0.8]]) {
+      ctx.beginPath(); ctx.moveTo(x + dx - 7 * sc, floor); ctx.quadraticCurveTo(x + dx - 2, floor - hgt * sc * 0.6, x + dx + 2, floor - hgt * sc); ctx.quadraticCurveTo(x + dx + 3, floor - hgt * sc * 0.5, x + dx + 7 * sc, floor); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 // ── The Burrow Mother, a great old bulb ───────────────────────────────────

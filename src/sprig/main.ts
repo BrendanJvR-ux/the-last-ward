@@ -14,6 +14,9 @@ import { arrivalCard, leavingLine, type Arrival } from './arrive';
 import { CHAPTERS, chapterOf, type Chapter } from './story';
 import { Prologue, prologueWorld, dawn } from './prologue';
 import { MoodTracker } from './mood';
+import { ENDINGS, endingFor, collectEnding, loadEndings, drawVignette, doodle, VIGNETTE, type Ending } from './endings';
+/** The defeat card on screen, if any: Sprig is already back at the lantern beneath it. */
+let vignette: { e: Ending; t: number; fresh: boolean } | null = null;
 const mood = new MoodTracker();
 import { nightOver, captionInk } from './chase-art';
 import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
@@ -114,6 +117,8 @@ const input = (): Input => {
 };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
+  // any key clears a defeat card (the key still does its work)
+  if (vignette && vignette.t > 0.15) vignette = null;
   // the Controls panel, waiting for a key: Escape cancels, Backspace or Delete clears the slot, anything else is taken
   if (screen === 'controls' && listening) {
     e.preventDefault();
@@ -281,7 +286,9 @@ function onEvents(w: World) {
       case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;
       case 'leaf': sfx.tone(1320, 1760, 0.12, 'sine', 0.07); setTimeout(() => sfx.tone(1760, 2200, 0.16, 'sine', 0.06), 70); save.leaves++; addSap(Math.max(1, Math.round(SAP.leaf * mul))); break;
       case 'lantern': banner = { text: 'A lantern lit: you will wake here', t: 2.6 }; sfx.tone(660, 655, 1.4, 'sine', 0.07); sfx.tone(990, 985, 1.2, 'sine', 0.04); break;
-      case 'die': banner = { text: 'Back to the last lantern', t: 2 }; sfx.tone(300, 110, 0.6, 'triangle', 0.08); break;
+      case 'die': { const en = endingFor(e.id ?? 'thorn'); vignette = { e: en, t: 0, fresh: collectEnding(en.id) }; sfx.tone(300, 110, 0.6, 'triangle', 0.08); break; }
+      case 'phase': banner = { text: e.id ?? 'It changes!', t: 2.8 }; sfx.tone(110, 55, 1.2, 'sawtooth', 0.08); sfx.noise(0.8, 260, 0.16); break;
+      case 'spike': sfx.noise(0.5, 180, 0.06); break;
       case 'clear':
         save.runs++;
         persist(); sfx.chord([523, 659, 784, 1046]);
@@ -402,10 +409,25 @@ function journalPanel() {
         <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of ${LEVELS.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
-    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button></nav>
+    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
   </section>`;
   wire();
   ui.querySelector('[data-prologue]')?.addEventListener('click', () => startPrologue(false));
+  ui.querySelector('[data-endings]')?.addEventListener('click', endingsPanel);
+}
+/** The Many Unfortunate Endings of Sprig: every one found, drawn; the rest a question mark. */
+function endingsPanel() {
+  const have = new Set(loadEndings());
+  ui.innerHTML = `<section class="panel wide journal">
+    <h1>The Many Unfortunate Endings of Sprig</h1>
+    <p class="taken">${have.size} of ${ENDINGS.length} found. Each is earned the hard way.</p>
+    <div class="endings">${ENDINGS.map((e) => have.has(e.id)
+      ? `<figure class="ending"><canvas data-doodle="${e.doodle}" width="96" height="80"></canvas><figcaption><b>${esc(e.title)}</b><small>${esc(e.line)}</small></figcaption></figure>`
+      : `<figure class="ending locked"><div class="q">?</div><figcaption><b>Not yet</b><small>${e.id.startsWith('boss') ? 'Something in a boss fight.' : 'Somewhere out there.'}</small></figcaption></figure>`).join('')}</div>
+    <nav class="row"><button data-back autofocus>Back to the journal</button></nav>
+  </section>`;
+  ui.querySelectorAll<HTMLCanvasElement>('canvas[data-doodle]').forEach((c) => doodle(c.getContext('2d')!, c.dataset.doodle as Ending['doodle'], 48, 46, 0.4));
+  ui.querySelector('[data-back]')!.addEventListener('click', journalPanel);
 }
 /** A person's portrait for the talk panel, drawn with the same ink as the world. */
 function npcPortrait(who: NpcId) {
@@ -686,6 +708,7 @@ function frame(now: number) {
   } else acc = 0;
   if (!leaving) fade = Math.max(0, fade - dt * 1.8);
   if (banner && screen === 'play') banner.t -= dt;
+  if (vignette && screen === 'play') vignette.t += dt;
   if (arrival && screen === 'play' && !leaving) { arrival.t -= dt; if (banner && banner.t > 0) arrival.t = Math.min(arrival.t, 0.6); if (arrival.t <= 0) arrival = null; }
   juice.update(dt, world, screen === 'play');
   if (pro && screen === 'play') {
@@ -734,6 +757,7 @@ function draw(t: number) {
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
   if (arrival && !leaving && screen !== 'title') drawArrival(ctx, arrival.card, arrival.t, arrival.life);
+  if (vignette) { drawVignette(ctx, vignette.e, vignette.t, vignette.fresh, VIEW.w); if (vignette.t > (vignette.fresh ? VIGNETTE.fresh : VIGNETTE.show)) vignette = null; }
   if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); if (darkWord) drawLeaving(ctx, darkWord, fade * 1.4 - 0.2); }
   if (fade <= 0 && !leaving) darkWord = '';
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);

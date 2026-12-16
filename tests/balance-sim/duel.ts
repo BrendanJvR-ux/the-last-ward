@@ -62,6 +62,9 @@ export function duel(area: AreaId, level: number, skill: 'sharp' | 'fair' | 'cas
         const flat = w.foeShots.find((l) => Math.abs(l.vy) < 160 && Math.abs(l.x - (p.x + p.w / 2)) < 170 && Math.sign(p.x - l.x) === Math.sign(l.vx) && Math.abs(l.y - (p.y + p.h / 2)) < 40);
         const windup = b.state === 'spear' && FLAT.has(BOSSES[b.kind].shot) && Math.abs(b.x + b.w / 2 - pc) < 200 && rand() < 0.5;
         if ((flat && rand() < 0.7 || windup) && p.onGround) { plan = mk({ jump: true }); continue_ = true; }
+        // cracks underfoot (a root spike coming): step off them, most of the time
+        const crack = w.spikes.find((k) => k.t < 0.8 && Math.abs(k.x - pc) < 34);
+        if (!continue_ && crack && rand() < 0.75) { plan = mk({ [l2(crack.x <= pc)]: true }); continue_ = true; }
         if (!continue_) plan = wave ? mk({ jump: true }) : shot && rand() < 0.6 ? mk({ [l2(shot.x < p.x + p.w / 2)]: true, jump: rand() < 0.3 }) : close ? mk({}) : mk({ [toward]: true });
         if (!continue_ && close && (p.face > 0) !== (dx > 0)) plan = mk({ [toward]: true });
       } else if (rand() < err) plan = opts[Math.floor(rand() * opts.length)];
@@ -72,7 +75,7 @@ export function duel(area: AreaId, level: number, skill: 'sharp' | 'fair' | 'cas
       }
     }
     const hp = w.player.hp, d = w.deaths;
-    const near = w.waves.some((v) => Math.abs(v.x - (w.player.x + w.player.w / 2)) < 40) ? 'wave' : (w.foeShots.slice().sort((a, b) => Math.hypot(a.x - w.player.x, a.y - w.player.y) - Math.hypot(b.x - w.player.x, b.y - w.player.y))[0]?.kind ?? 'other');
+    const near = w.spikes.some((k) => k.t > 0.8 && Math.abs(k.x - (w.player.x + w.player.w / 2)) < 30) ? 'spike' : w.waves.some((v) => Math.abs(v.x - (w.player.x + w.player.w / 2)) < 40) ? 'wave' : (w.foeShots.slice().sort((a, b) => Math.hypot(a.x - w.player.x, a.y - w.player.y) - Math.hypot(b.x - w.player.x, b.y - w.player.y))[0]?.kind ?? 'other');
     const f = Math.floor(t / DT) % 8 < 4;
     step(w, { ...plan, lash: plan.lash && f, sling: plan.sling && f, cast: plan.cast && f }, DT); w.events.length = 0;
     if (w.player.hp < hp || w.deaths > d) { hits++; if (process.env.WHY) console.log('t', t.toFixed(2), 'p', Math.round(w.player.x), Math.round(w.player.y), 'hp', hp, '->', w.player.hp, 'deaths', w.deaths, 'shots', w.foeShots.map((l) => `${l.kind}@${Math.round(l.x)},${Math.round(l.y)}`).join(' '), 'waves', w.waves.map((v) => Math.round(v.x)).join(','), 'boss', w.boss!.state, Math.round(w.boss!.x)); SRC[near ?? 'lance'] = (SRC[near ?? 'lance'] ?? 0) + 1; }

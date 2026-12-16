@@ -127,3 +127,12 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .controls .keycap.listening { background: #c39634; color: #2a170c; font-style: italic; font-weight: 400; }
 .controls .note { margin: 0 0 6px; color: #7a2a1a; font-style: italic; }
 @media (max-width: 760px) { .controls .binds { grid-template-columns: 1fr; } .controls .bind { grid-template-columns: 1fr 86px 86px; } }
+/* The Many Unfortunate Endings of Sprig */
+.endings { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; margin: 8px 0 14px; }
+.ending { margin: 0; display: flex; gap: 8px; align-items: center; border: 1px solid rgba(58,34,18,0.35); padding: 6px; background: rgba(255,250,236,0.6); transform: rotate(-0.4deg); }
+.ending:nth-child(2n) { transform: rotate(0.5deg); }
+.ending canvas, .ending .q { width: 72px; height: 60px; flex: none; }
+.ending .q { display: grid; place-items: center; font: bold 28px Georgia, serif; color: rgba(58,34,18,0.35); border: 1px dashed rgba(58,34,18,0.3); }
+.ending figcaption { display: flex; flex-direction: column; font-size: 14px; }
+.ending figcaption small { font-style: italic; opacity: 0.8; }
+.ending.locked { opacity: 0.6; }

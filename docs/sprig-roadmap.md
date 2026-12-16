@@ -78,11 +78,19 @@ All seven root abilities now work, and each is taught by a one-time prompt where
 | Seven layers (far, fog banks, mid, near silhouettes, stage, motes, foreground fringe) with ambient life for every theme (`ambient.ts`): pollen, fireflies, falling leaves, dust, spray, salt glints, embers, small flocks. Budget: 28 motes, 4 fog banks, one painted strip; the fringe stays below every walkable surface in view. "Background life" (Full / Less / Off) in Controls, starting at Less under reduced motion | Done |
 | Adaptive music (`audio.ts` intensity, `mood.ts`): explore, danger (a creep near, held 2.5 s), chase, boss and last heart, each with its own tempo, drum, bass line and muffling, switching on the beat. The tower game's music is unchanged | Done |
 
-### Phase 3: signature encounter
+### Phase 3: signature encounter (done)
 
-- Rebuild one boss as a true multi-phase set piece. Old Gnarl is the candidate: the first boss, and he can carry a forest on his back.
-- Comic, collectible defeat vignettes and "The Many Unfortunate Endings of Sprig" journal page.
-- Retries under one second. Defeat vignettes can be skipped.
+- **Done.** Old Gnarl fights in three phases (`BOSS_PHASES` in world.ts):
+  - He roars at two thirds and at one third of his hearts, and can't be hurt while he roars.
+  - Phase two: he tears his roots free, and root spikes burst up where Sprig stands, after 0.8 s of cracks.
+  - Phase three: the canopy comes down, and acorns fall a little off from Sprig.
+  - His look changes with each phase (thrashing roots, red eyes, a bare crown).
+  - The balance bot now steps off cracks the way a player would. Gnarl: 8 wins out of 8.
+- **Done.** "The Many Unfortunate Endings of Sprig" (`endings.ts`):
+  - 16 comic endings, one for each way down, plus per-boss endings.
+  - Each shows as a small card over the play and goes away at any key.
+  - They are collected in the journal and kept in this browser.
+- **Done.** Retries are immediate: on the step after dying, Sprig is back at the lantern and can move (tested). The card never blocks.
 
 ### Phase 4: shareable play
 

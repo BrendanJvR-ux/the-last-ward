@@ -3,12 +3,12 @@ import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch,
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
 import { capeSkyBirds } from './cape';
 import { chapterGround } from './chapters-art';
-import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
+import { drawBoss, bossShot, drawTurret, roadHome, drawSpike } from './bosses';
 import { bloomPad, anchorKnot, vineLine, sproutInk, socketInk, bridgeInk, soilInk, barkShell } from './roots-art';
 import { plankInk, giftInk, houndInk } from './chase-art';
 import type { Look, Prefs } from './juice';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
-import { arenaWalls, vineTarget, bridgeSpan, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
+import { arenaWalls, vineTarget, bridgeSpan, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -290,6 +290,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const f of w.foes) drawFoe(ctx, f);
   if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); if (w.boss.kind === 'huntmaster') drawHuntMaster(ctx, w.boss, t); else drawBoss(ctx, w.boss, t); }
   for (const wv of w.waves) shockwave(ctx, wv);
+  for (const k of w.spikes) drawSpike(ctx, k.x, k.floor, k.t, SPIKE.tele, SPIKE.up);
   for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : !l.kind || l.kind === 'lance' ? lanceInFlight(ctx, l.x, l.y, l.vx, l.vy) : bossShot(ctx, l, t);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   for (const d of w.drops) dropInk(ctx, d, t);
