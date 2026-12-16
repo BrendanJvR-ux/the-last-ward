@@ -45,6 +45,10 @@ export interface Save {
   /** The chapters' objective pieces found (by id), and the chapters whose pages have been read. */
   tokens: string[];
   read: number[];
+  /** How far the thorn has got into Sprig, 0 to 100 (see corruption.ts). */
+  corruption: number;
+  /** Secrets found, and hadedas startled (by place). */
+  secrets: string[];
 }
 
 /** The places of the world, side-on, joined at their edges and doors. */
@@ -116,7 +120,7 @@ export function newSave(): Save {
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
     area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none', eggs: 'none' },
-    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [],
+    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [], corruption: 0, secrets: [],
   };
 }
 
@@ -259,6 +263,8 @@ export function equip(s: Save, slot: Slot, id: string) {
 export interface Stats {
   form: Form;
   hearts: number;
+  /** The thorn in him, 0 to 100. */
+  blight: number;
   runMax: number;
   jumpV: number;
   doubleJump: boolean;
@@ -297,7 +303,9 @@ export function statsOf(s: Save): Stats {
   const scoutShot = form === 'scout' || form === 'bloom' ? 1 : 0;
   return {
     form,
-    hearts: 3 + n('heart') + formHearts + (s.equip.charm === 'protea' ? 1 : 0) + a.hearts,
+    // the thorn: past half it strikes harder; past three quarters it costs a heart
+    hearts: Math.max(2, 3 + n('heart') + formHearts + (s.equip.charm === 'protea' ? 1 : 0) + a.hearts - ((s.corruption ?? 0) >= 75 ? 1 : 0)),
+    blight: s.corruption ?? 0,
     runMax: 290 * formSpeed * (1 + 0.08 * n('swift')) * a.speed * (s.equip.charm === 'quill' ? 1.12 : 1),
     jumpV: 780 * formJump * (1 + 0.07 * n('spring')) * (s.equip.charm === 'feather' ? 1.1 : 1),
     doubleJump: n('double') > 0 || form === 'scout' || form === 'bloom',
@@ -307,7 +315,7 @@ export function statsOf(s: Save): Stats {
     knockMul: (n('bark') ? 0.6 : form === 'knight' ? 0.75 : 1) * a.knock,
     thornProof: s.equip.charm === 'acorn',
     sapMul: s.equip.charm === 'lantern' ? 1.25 : 1,
-    main: { ...m, reach: m.reach * reach, cd: m.cd * quick, damage: m.damage + knightHit },
+    main: { ...m, reach: m.reach * reach, cd: m.cd * quick, damage: m.damage + knightHit + ((s.corruption ?? 0) >= 50 ? 1 : 0) },
     ranged: { ...r, cd: r.cd * quick },
     shots: 1 + n('seeds') + scoutShot,
     body: form === 'little' ? { w: 20, h: 38 } : form === 'bloom' ? { w: 22, h: 52 } : { w: 22, h: 46 },

@@ -291,6 +291,9 @@ function drawOldPincushion(ctx: C, b: Boss, t: number) {
 
 /** Draw any boss but the Hunt-Master (draw.ts draws him). */
 export function drawBoss(ctx: C, b: Boss, t: number) {
+  // a set-piece boss roaring into its next phase: rings of sound, and a red glow from then on
+  if (b.kind !== 'gnarl' && (b.phase ?? 1) >= 2) { ctx.save(); ctx.fillStyle = 'rgba(200,60,40,0.12)'; ctx.beginPath(); ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w * 0.9, b.h * 0.7, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+  if (b.kind !== 'gnarl' && (b.phaseT ?? 0) > 0) callRings(ctx, b.x + b.w / 2, b.y + b.h * 0.3, t);
   if (b.kind === 'gnarl') drawGnarl(ctx, b, t);
   else if (b.kind === 'burrow') drawBurrow(ctx, b, t);
   else if (b.kind === 'wight') drawWight(ctx, b, t);

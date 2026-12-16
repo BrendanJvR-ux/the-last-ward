@@ -10,6 +10,7 @@ import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoad
 import { tierOf, levelOpen, LEVELS, AREA_NAME, type Stats, type Save, type AreaId } from './rpg';
 import { ARENA, type Decor, type BossKind, type Theme } from './world';
 import { chapterOf, tokenIds } from './story';
+import { placeSecrets } from './secrets';
 
 const ground = (x0: number, x1: number, top: number): Solid => ({ kind: 'ground', x: x0, y: top, w: x1 - x0, h: 920 - top });
 const ledge = (x: number, y: number, w: number): Solid => ({ kind: 'ledge', x, y, w, h: 14 });
@@ -431,6 +432,7 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   w.player.face = at.face;
   if (hp !== undefined) w.player.hp = Math.max(1, Math.min(stats.hearts, hp));
   w.spawn = { x: at.x, y: at.y - stats.body.h }; w.from = at.x;
+  placeSecrets(w, area, save.secrets ?? []);
   for (const it of w.items) if (save.sails.includes(it.id) || save.eggs.includes(it.id) || save.chests.includes(it.id)) it.got = true;
   for (const g of w.gates) if (save.gates.includes(g.id)) g.broken = true;
   if (area === 'downs' && save.bossBeaten) w.boss = null;

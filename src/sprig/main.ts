@@ -16,6 +16,15 @@ import { Prologue, prologueWorld, dawn } from './prologue';
 import { MoodTracker } from './mood';
 import { TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
 import { Clip, saveBlob } from './clip';
+import { BLIGHT, shiftBlight, bandOf, reaction, ENDING_LINE, BAND_NAME } from './blight';
+import { SECRET_AREAS, HADEDA_AREAS, secretId, hadedaId, hint } from './secrets';
+/** The thorn moves: say so when it crosses a line, and let its effects take hold. */
+function blight(d: number) {
+  if (pro || trial) return;
+  const said = shiftBlight(save, d);
+  persist(); applyStats();
+  if (said) banner = { text: said, t: 5 };
+}
 import { ENDINGS, endingFor, collectEnding, loadEndings, drawVignette, doodle, VIGNETTE, type Ending } from './endings';
 /** The defeat card on screen, if any: Sprig is already back at the lantern beneath it. */
 let vignette: { e: Ending; t: number; fresh: boolean } | null = null;
@@ -279,10 +288,10 @@ function onEvents(w: World) {
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); persist();
+      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); persist(); blight(BLIGHT.boss);
         // the level is cleared: the road home opens, and the next level with it
         const next = LEVELS[LEVELS.indexOf(save.area) + 1];
-        banner = { text: k === 'huntmaster' ? BOSSES[k].fall : k === 'keeper' ? `${BOSSES[k].fall} Fourteen houses rise at low tide.` : `${BOSSES[k].fall} The road home is open${next ? `, and Chapter ${tierOf(next)} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
+        banner = { text: k === 'huntmaster' ? BOSSES[k].fall : k === 'keeper' ? `${BOSSES[k].fall} Fourteen houses rise at low tide. ${ENDING_LINE[bandOf(save.corruption)]}` : `${BOSSES[k].fall} The road home is open${next ? `, and Chapter ${tierOf(next)} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
@@ -303,13 +312,14 @@ function onEvents(w: World) {
       case 'tower': sfx.noise(0.5, 350, 0.18); sfx.tone(160, 60, 0.6, 'square', 0.05); addSap(e.sap ?? 6); break;
       case 'locked': sfx.tone(220, 180, 0.2, 'triangle', 0.06); break;
       case 'token': {
-        if (e.id && !save.tokens.includes(e.id)) save.tokens.push(e.id); persist();
+        if (e.id && !save.tokens.includes(e.id)) { save.tokens.push(e.id); blight(BLIGHT.token); } persist();
         const o = w.objective, ch = chapterOf(save.area);
         banner = { text: o && o.got >= o.need ? `${ch?.token.many ?? 'Done'}: ${o.need} of ${o.need}. The way to ${ch ? BOSSES[LEVEL_BOSS[save.area]!].name : 'the boss'} is open.` : `${ch?.token.done ?? 'Found'} (${o?.got ?? 1} of ${o?.need ?? 1})`, t: 3 };
         sfx.chord(o && o.got >= o.need ? [392, 523, 659, 784] : [523, 659]); break;
       }
       case 'waystone': if (screen === 'play') { sfx.chord([392, 523]); backTo = 'play'; show('levels'); } break;
       case 'hadeda': // the hadeda's call: a loud, falling ha-ha-haaa as it takes off
+        if (e.id && !pro && !trial && !save.secrets.includes(hadedaId(e.id as AreaId))) { save.secrets.push(hadedaId(e.id as AreaId)); persist(); }
         [0, 170, 360].forEach((d, i) => setTimeout(() => sfx.tone(620 - i * 60, 420 - i * 50, 0.22 + i * 0.08, 'sawtooth', 0.045), d));
         break;
       case 'cast':
@@ -317,10 +327,11 @@ function onEvents(w: World) {
         else if (e.id === 'gust') { sfx.noise(0.5, 1200, 0.14); sfx.tone(300, 900, 0.4, 'triangle', 0.05); }
         else { sfx.noise(0.3, 500, 0.16); sfx.tone(140, 70, 0.4, 'sawtooth', 0.06); }
         break;
-      case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); break;
+      case 'hurt': sfx.tone(160, 70, 0.3, 'sawtooth', 0.06); if (e.id === 'thorn') blight(BLIGHT.thorn); break;
       case 'leaf': sfx.tone(1320, 1760, 0.12, 'sine', 0.07); setTimeout(() => sfx.tone(1760, 2200, 0.16, 'sine', 0.06), 70); save.leaves++; addSap(Math.max(1, Math.round(SAP.leaf * mul))); break;
-      case 'lantern': banner = { text: 'A lantern lit: you will wake here', t: 2.6 }; sfx.tone(660, 655, 1.4, 'sine', 0.07); sfx.tone(990, 985, 1.2, 'sine', 0.04); break;
-      case 'die': { const en = endingFor(e.id ?? 'thorn'); vignette = { e: en, t: 0, fresh: collectEnding(en.id) }; sfx.tone(300, 110, 0.6, 'triangle', 0.08); break; }
+      case 'lantern': banner = { text: save.corruption > 0 ? 'A lantern lit: you will wake here, and the thorn eases' : 'A lantern lit: you will wake here', t: 2.6 }; blight(BLIGHT.lantern); sfx.tone(660, 655, 1.4, 'sine', 0.07); sfx.tone(990, 985, 1.2, 'sine', 0.04); break;
+      case 'die': { const en = endingFor(e.id ?? 'thorn'); vignette = { e: en, t: 0, fresh: collectEnding(en.id) }; sfx.tone(300, 110, 0.6, 'triangle', 0.08); blight(BLIGHT.die); break; }
+      case 'secret': if (e.id && !save.secrets.includes(e.id)) { save.secrets.push(e.id); persist(); } banner = { text: `A secret: a pressed flower (${save.secrets.filter((x) => x.startsWith('secret:')).length} of ${SECRET_AREAS.length})`, t: 3 }; sfx.chord([659, 880, 1175]); break;
       case 'phase': banner = { text: e.id ?? 'It changes!', t: 2.8 }; sfx.tone(110, 55, 1.2, 'sawtooth', 0.08); sfx.noise(0.8, 260, 0.16); break;
       case 'spike': sfx.noise(0.5, 180, 0.06); break;
       case 'clear':
@@ -405,6 +416,8 @@ function chapterPanel() {
 function talkPanel() {
   const who = talking!;
   const t = talk(save, who);
+  const said = reaction(bandOf(save.corruption), who);
+  if (said) t.lines = [said, ...t.lines];
   if (!save.met.includes(who)) save.met.push(who);
   persist();
   const render = (lines: string[], choices: typeof t.choices) => {
@@ -445,11 +458,28 @@ function journalPanel() {
         <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of ${LEVELS.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
-    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
+    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button><button data-found class="quiet">Discoveries (${save.secrets.length})</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
   </section>`;
   wire();
   ui.querySelector('[data-prologue]')?.addEventListener('click', () => startPrologue(false));
   ui.querySelector('[data-endings]')?.addEventListener('click', endingsPanel);
+  ui.querySelector('[data-found]')?.addEventListener('click', foundPanel);
+}
+/** Discoveries: the secret in each place, the hadedas startled, and the thorn in Sprig and where it leads. */
+function foundPanel() {
+  const has = (id: string) => save.secrets.includes(id);
+  const nS = SECRET_AREAS.filter((a) => has(secretId(a))).length, nH = HADEDA_AREAS.filter((a) => has(hadedaId(a))).length, b = bandOf(save.corruption);
+  ui.innerHTML = `<section class="panel wide journal">
+    <h1>Discoveries</h1>
+    <div class="split">
+      <div><h2>Pressed flowers (${nS} of ${SECRET_AREAS.length})</h2><ul class="quests">${SECRET_AREAS.map((a) => has(secretId(a)) ? `<li class="q done"><b>✿</b> <span>${esc(AREA_NAME[a])}</span></li>` : save.visited.includes(a) ? `<li class="q none"><b>?</b> <span>${esc(hint(a))}</span></li>` : `<li class="q none"><b>?</b> <span>A place not yet found.</span></li>`).join('')}</ul></div>
+      <div><h2>Hadedas startled (${nH} of ${HADEDA_AREAS.length})</h2><p class="taken">${HADEDA_AREAS.map((a) => has(hadedaId(a)) ? esc(AREA_NAME[a]) : '?').join(' · ')}</p>
+        <h2>The thorn in Sprig</h2><p><b>${save.corruption}%</b>, ${esc(BAND_NAME[b])}. Falls and bramble thorns feed it; lanterns, a chapter's work and felled bosses ease it.</p>
+        <p class="taken"><i>If the road ended now:</i> ${esc(ENDING_LINE[b])}</p></div>
+    </div>
+    <nav class="row"><button data-back autofocus>Back to the journal</button></nav>
+  </section>`;
+  ui.querySelector('[data-back]')!.addEventListener('click', journalPanel);
 }
 /** The Many Unfortunate Endings of Sprig: every one found, drawn; the rest a question mark. */
 function endingsPanel() {

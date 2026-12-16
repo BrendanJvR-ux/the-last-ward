@@ -84,9 +84,12 @@ export interface Boss {
  */
 export const BOSS_PHASES: Partial<Record<BossKind, { at: number[]; spike: (number | 0)[]; rain: (number | 0)[]; rainShot: NonNullable<FoeShot['kind']>; roar: string[] }>> = {
   gnarl: { at: [2 / 3, 1 / 3], spike: [3.4, 4.6], rain: [0, 2.0], rainShot: 'acorn', roar: ['Old Gnarl tears his roots free!', 'The canopy comes down!'] },
+  burrow: { at: [1 / 2], spike: [3.0], rain: [0], rainShot: 'seed', roar: ['The Burrow Mother splits the floor!'] },
+  wight: { at: [1 / 2], spike: [0], rain: [1.6], rainShot: 'wisp', roar: ['The Barrow-Wight calls the mist down!'] },
 };
 /** A root spike: cracks for a moment (tele), then bursts up (up) where Sprig stood. */
 export interface Spike { x: number; floor: number; t: number }
+export interface Secret { id: string; x: number; y: number; got: boolean }
 export const SPIKE = { tele: 0.8, up: 0.45, half: 22, tall: 70, roar: 1.4 };
 /** The floor between a boss's bramble walls; wallH is how tall they grow (260 unless ledges would let Sprig climb out). */
 export interface Arena { x0: number; x1: number; floor: number; wallH?: number }
@@ -320,6 +323,8 @@ export interface World {
   spikes: Spike[];
   /** A trial's finish line. */
   finish?: number;
+  /** Secrets to find: a pressed flower tucked somewhere hard to reach in each place. */
+  secrets: Secret[];
   /** Night (the prologue): fireflies, no birds. */
   night?: boolean;
   sprouts: Sprout[];
@@ -338,7 +343,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean };
 }
@@ -348,7 +353,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
   return {
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
-    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], spikes: [], seeds: [], drops: [], floats: [], casts: [],
+    width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], spikes: [], secrets: [], seeds: [], drops: [], floats: [], casts: [],
     chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
@@ -868,7 +873,7 @@ export function step(w: World, input: Input, dt: number) {
       const from = spiked ? spiked.x : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
       p.hp -= w.hurt; p.invuln = S.invuln;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
-      w.events.push({ kind: 'hurt', x: p.x, y: p.y });
+      w.events.push({ kind: 'hurt', x: p.x, y: p.y, id: thorn ? 'thorn' : undefined });
       if (p.hp <= 0) die(w, wave ? 'wave' : lance ? (lance.kind ?? 'lance') : spiked ? 'spike' : 'thorn');
     }
   }
@@ -920,8 +925,13 @@ export function step(w: World, input: Input, dt: number) {
     if (d.flown !== undefined) d.flown += dt;
     else if (Math.abs(p.x + p.w / 2 - d.x) < 150 && Math.abs(p.y + p.h - d.y) < 140) {
       d.flown = 0; d.face = p.x + p.w / 2 < d.x ? 1 : -1;
-      w.events.push({ kind: 'hadeda', x: d.x, y: d.y });
+      w.events.push({ kind: 'hadeda', x: d.x, y: d.y, id: w.areaId });
     }
+  }
+  for (const sc of w.secrets) {
+    if (sc.got || !overlap(p, { x: sc.x - 12, y: sc.y - 24, w: 24, h: 28 })) continue;
+    sc.got = true; w.events.push({ kind: 'secret', x: sc.x, y: sc.y, id: sc.id });
+    w.floats.push({ x: sc.x, y: sc.y - 20, text: 'a secret!', t: 0, gold: true });
   }
   for (const it of w.items) {
     if (it.got || !overlap(p, it)) continue;

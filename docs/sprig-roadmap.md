@@ -106,12 +106,20 @@ All seven root abilities now work, and each is taught by a one-time prompt where
 - **Done.** Challenge links (`?trial=chase&seed=…&v=1`) open the Trials with the challenge ready. Malformed links are ignored; links from another course version are flagged.
 - **Done.** Clips: the run is recorded from the canvas (MediaRecorder, capped at two minutes) and saved only with "Save the clip". Where the browser can't record, the card stands in.
 
-### Phase 5: campaign depth
+### Phase 5: campaign depth (this release done; boss phases continue)
 
-- The corruption system (0–100%) and its look, abilities, villager reactions and endings, with clear warnings and chances to purify.
-- Secrets and a discovery journal.
-- The recurring hadeda.
-- Boss phases for the remaining 14 bosses, two per release.
+- **Done.** The thorn, a corruption from 0 to 100% (`blight.ts`):
+  - **What moves it:** falls feed it, as do bramble thorns that prick Sprig. Lanterns, a chapter's work and felled bosses ease it.
+  - **Warnings:** every line it crosses (25, 50, 75) is announced with what it does and how to turn it back.
+  - **Effects:** at 25% his leaf greys; at 50% he grows spurs and his whip strikes one harder; at 75% his eyes glow and he has one heart fewer.
+  - **Reactions:** villagers greet him differently.
+  - **Endings:** the last page reads one of four ways; the journal shows where the road is heading.
+  - **Saves:** old saves load at 0%.
+- **Done.** Secrets: a pressed flower in Hollow Green and each of the 15 chapters, kept off ledges that already hold a find. A Discoveries page in the journal gives hints for places visited.
+- **Done.** The recurring hadeda: one feeds in 10 places. Startling each one is counted in Discoveries.
+- **In progress.** Boss phases (shared `BOSS_PHASES` table):
+  - done: Old Gnarl (three phases), the Burrow Mother (root spikes from half) and the Barrow-Wight (falling wisps from half), each still won 6 out of 6 or better by the balance bot;
+  - not yet: the other 12 bosses, two per release.
 
 ### Phase 6: replayability
 
