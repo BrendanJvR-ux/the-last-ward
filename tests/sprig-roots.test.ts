@@ -104,3 +104,133 @@ describe('Sprig: movement feel', () => {
     expect(t).toBeLessThan(w.stats.runMax / P.accelGround);
   });
 });
+
+/** A plain test floor: ground from 0 to 600, a 200 px gap, ground again from 800, with every root learned (or none). */
+function flat(learned = true) {
+  const s = newSave(); if (learned) s.bosses.push('gnarl', 'pincushion', 'burrow', 'wight', 'vine');
+  const w = enterArea(statsOf(s), 'vlei', 'start', s);
+  const G = 620, floor = (x0: number, x1: number) => ({ kind: 'ground' as const, x: x0, y: G, w: x1 - x0, h: 300 });
+  w.solids = [floor(-200, 600), floor(800, 2000)];
+  w.foes = []; w.boss = null; w.thorns = []; w.blooms = []; w.anchors = []; w.sockets = []; w.soils = []; w.movers = []; w.gates = []; w.ladders = []; w.exits = []; w.turrets = []; w.foeShots = [];
+  w.player.x = 300; w.player.y = G - w.player.h; w.player.vx = 0; w.player.vy = 0; w.player.onGround = true;
+  run(w, 0.1);
+  return w;
+}
+const tap = (w: World, inp: Partial<Input>) => { step(w, { ...none, ...inp }, DT); step(w, none, DT); };
+
+describe('Sprig: seed platforms', () => {
+  it('in the air, the root key plants a ledge under his feet that he can stand on, and it wilts away', () => {
+    const w = flat();
+    run(w, 0.3, { ...none, jump: true });
+    expect(w.player.onGround).toBe(false);
+    tap(w, { root: true });
+    expect(w.sprouts.length).toBe(1);
+    run(w, 0.6);
+    const sp = w.sprouts[0];
+    expect(w.player.onGround).toBe(true);
+    expect(w.player.y + w.player.h).toBeCloseTo(sp.y, 0);
+    run(w, P.seed.life);
+    expect(w.sprouts.length).toBe(0);
+    run(w, 1);
+    expect(w.player.y + w.player.h).toBeCloseTo(620, 0);
+  });
+
+  it('only one seed per jump, and none before the Pincushion falls', () => {
+    const w = flat();
+    run(w, 0.2, { ...none, jump: true });
+    tap(w, { root: true });
+    expect(w.sprouts.length).toBe(1);
+    run(w, P.seed.cd + 0.3); // he lands on his seed: that does not give the seed back
+    run(w, 0.2, { ...none, jump: true });
+    tap(w, { root: true });
+    expect(w.sprouts.length).toBe(1);
+    const none2 = flat(false);
+    run(none2, 0.2, { ...none, jump: true }); tap(none2, { root: true });
+    expect(none2.sprouts.length).toBe(0);
+  });
+
+  it('a seed in the air lets him cross a gap a plain jump falls short of', () => {
+    const cross = (seed: boolean) => {
+      const w = flat(); w.solids[1].x = 900; w.solids[1].w = 1100;
+      // run, jump at the edge, and at the top of the jump plant a seed, land on it, and jump again
+      let planted = false, jumps = 0, wasDown = true; void wasDown;
+      for (let t = 0; t < 3; t += DT) {
+        const p = w.player, inp: Input = { ...none, right: true };
+        if (p.x > 545 && jumps === 0) { inp.jump = true; if (!p.onGround) jumps = 1; }
+        else if (jumps === 1 && p.vy < 0) inp.jump = true;
+        if (seed && !planted && jumps === 1 && p.vy > 0 && !p.onGround) { inp.root = true; planted = true; }
+        if (planted && p.onGround && p.x < 800 && jumps === 1) { inp.jump = true; jumps = 2; }
+        else if (jumps === 2 && p.vy < 0) inp.jump = true;
+        wasDown = p.onGround;
+        step(w, inp, DT);
+        if (w.state !== 'play' || w.player.y > 700) return false;
+      }
+      return w.player.x > 900;
+    };
+    expect(cross(false)).toBe(false);
+    expect(cross(true)).toBe(true);
+  });
+});
+
+describe('Sprig: living bridges', () => {
+  it('at a socket the root key grows a bridge across the gap he can walk over, which then crumbles', () => {
+    const w = flat();
+    w.sockets.push({ x: 600, y: 620, dir: 1, len: 224, cd: 0 });
+    w.player.x = 580 - w.player.w;
+    tap(w, { root: true });
+    expect(w.bridges.length).toBe(1);
+    expect(w.sprouts.length).toBe(0);
+    for (let t = 0; t < 2.2; t += DT) step(w, { ...none, right: true }, DT);
+    expect(w.state).toBe('play');
+    expect(w.player.x).toBeGreaterThan(820);
+    run(w, P.bridge.hold + 224 / P.bridge.crumble + 0.5);
+    expect(w.bridges.length).toBe(0);
+    run(w, 1.2);
+    expect(w.sockets[0].cd).toBe(0);
+  });
+});
+
+describe('Sprig: burrowing', () => {
+  it('down on soft soil takes him under, where thorns and shots cannot reach him; jump pops him out', () => {
+    const w = flat();
+    w.soils.push({ x0: 200, x1: 560, y: 620 });
+    w.thorns.push({ x: 380, y: 606, w: 80, h: 14 });
+    tap(w, { down: true });
+    expect(w.player.burrow).toBeTruthy();
+    const hp = w.player.hp;
+    for (let t = 0; t < 1.2; t += DT) step(w, { ...none, right: true }, DT);
+    expect(w.player.hp).toBe(hp);
+    expect(w.player.x + w.player.w).toBeCloseTo(560, 0); // held at the soil's end
+    tap(w, { jump: true });
+    expect(w.player.burrow).toBeFalsy();
+    expect(w.player.vy).toBeLessThan(-400);
+  });
+});
+
+describe('Sprig: bark', () => {
+  it('holding down raises bark: thorns do nothing, shots glance off, and he goes slowly', () => {
+    const w = flat();
+    w.thorns.push({ x: 330, y: 606, w: 80, h: 14 });
+    w.player.x = 250;
+    const hp = w.player.hp;
+    let blocked = false;
+    for (let t = 0; t < 1.5; t += DT) {
+      if (Math.abs(t - 0.6) < DT / 2) w.foeShots.push({ x: w.player.x + 30, y: w.player.y + 20, vx: -300, vy: 0, t: 0 } as never);
+      step(w, { ...none, down: true, right: true }, DT);
+      if (w.events.some((e) => e.kind === 'block')) blocked = true;
+    }
+    expect(w.player.bark).toBeGreaterThan(0);
+    expect(w.player.hp).toBe(hp);
+    expect(blocked).toBe(true);
+    expect(Math.abs(w.player.vx)).toBeLessThanOrEqual(w.stats.runMax * P.bark.slow + 1);
+  });
+
+  it('bark falls after a while and must wait before rising again, and is not there before the Wight falls', () => {
+    const w = flat();
+    run(w, P.bark.max + 0.5, { ...none, down: true });
+    expect(w.player.bark).toBe(0);
+    const b = flat(false);
+    run(b, 0.5, { ...none, down: true });
+    expect(b.player.bark ?? 0).toBe(0);
+  });
+});

@@ -55,12 +55,16 @@ A plan for growing Sprig from a finished storybook platformer into a shareable, 
 | Abilities: **Flower Bounce** (protea pads in the Old Wood and on the Mountain Road; hold jump to go higher) | Done |
 | Abilities: **Vine Swing** (unlocked when Old Gnarl falls; knots in the Old Wood and on the Mountain Road; hold the whip to swing, momentum kept on release, a jump off it adds lift) | Done |
 | Contextual prompts the first time a pad or knot is near, using the player's own keys | Done |
-| Abilities: Seed Platforms, Root Burrow, Protective Bark, Living Bridges | Next |
-| Poses still to draw: climbing, casting, hurt, celebrating | Next |
+| Abilities: **Seed Platforms** (from the Pincushion; the root key plants a leaf under him in the air, one per jump and not refreshed by standing on a seed, or ahead and up on the ground; two at once, wilting after a few seconds) | Done |
+| Abilities: **Root Burrow** (from the Burrow; down on soft soil goes under, safe from everything; jump pops him out unless something stands overhead) | Done |
+| Abilities: **Protective Bark** (from the Wight; hold down on firm ground; slow, no jumping, thorns and shockwaves do nothing, shots glance off; about 3 s, then a short wait) | Done |
+| Abilities: **Living Bridges** (from the Vine; at a root socket on a gap's lip the root key grows a bridge that holds, then crumbles from the root end) | Done |
+| Touch: a down button and a root button | Done |
+| Poses: climbing (limbs alternate), casting (arm raised), hurt (flung back), celebrating (arms up and a hop on a lantern, token, chest or boss) | Done |
 | Poison and corruption looks | Waits for Phase 5 systems |
-| Pads and knots in chapters 3–15 | Next, alongside the level work |
+| Pads, knots, bridge sockets and soft soil under a thorn bed laid over chapters 3–15 from each level's own ground (`rootCourse` in areas.ts; `tests/balance-sim/roots.ts` lists them). None is ever needed to finish a level | Done; hand-placed set pieces come with the level work |
 
-Seed Platforms, Root Burrow, Protective Bark and Living Bridges each need level spaces built for them, so they come with the level work in Phase 2. That way each is taught where it is introduced.
+All seven root abilities now work, and each is taught by a one-time prompt where it is first useful. Phase 2's level work should still give each one a hand-built space in the chapter where it is learned, beyond the generic placement.
 
 ### Phase 2: first impressions
 

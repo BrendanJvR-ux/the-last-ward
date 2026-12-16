@@ -39,6 +39,8 @@ export interface Look {
   gentle: boolean;
   /** The butterfly that comes to bother him, in world space, or null. */
   fly: { x: number; y: number; flap: number } | null;
+  /** Seconds of celebrating left (arms up, a little hop). */
+  cheer: number;
 }
 
 const MAX = 260;
@@ -58,7 +60,8 @@ export class Juice {
   private trail = 0;
   private drip = 0;
   private seed = 1;
-  look: Look = { sx: 1, sy: 1, idle: 0, face: 0, asleep: false, gentle: false, fly: null };
+  look: Look = { sx: 1, sy: 1, idle: 0, face: 0, asleep: false, gentle: false, fly: null, cheer: 0 };
+  private cheer = 0;
 
   constructor(prefs: Prefs) { this.prefs = prefs; }
 
@@ -109,9 +112,15 @@ export class Juice {
         case 'hurt': this.hitStop(0.07); this.shake(0.35); this.squash(-0.15); this.leaves(p.x + p.w / 2, p.y + 10, 5); this.hurtGlow = 1; break;
         case 'stomp': this.shake(0.4); this.puff(e.x, e.y, 14, 80, 120); break;
         case 'die': this.leaves(e.x + p.w / 2, e.y + 10, 12); break;
-        case 'bossFell': this.shake(0.5); for (let i = 0; i < 24; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 120, e.y - this.rnd() * 80, (this.rnd() - 0.5) * 200, -this.rnd() * 200, 1.2, 5 + this.rnd() * 4); break;
+        case 'sprout': this.leaves(e.x, e.y, 3, '#8a9a5a'); this.puff(e.x, e.y + 4, 3, 30, 20); break;
+        case 'bridge': for (let i = 0; i < 6; i++) this.add('leaf', e.x + i * 12, e.y, 30 + this.rnd() * 60, -60 - this.rnd() * 60, 1.1, 4, '#7d9440'); this.shake(0.06); break;
+        case 'burrow': case 'unburrow': this.puff(e.x, e.y, 10, 26, 110); for (let i = 0; i < 6; i++) this.add('ink', e.x + (this.rnd() - 0.5) * 20, e.y - 4, (this.rnd() - 0.5) * 160, -100 - this.rnd() * 160, 0.5, 2.2); break;
+        case 'bark': this.squash(-0.1); this.puff(p.x + p.w / 2, p.y + p.h, 5, 20, 30); break;
+        case 'unbark': for (let i = 0; i < 5; i++) this.add('leaf', p.x + p.w / 2, p.y + 20, (this.rnd() - 0.5) * 140, -80, 0.9, 3.5, '#9c8466'); break;
+        case 'token': case 'chest': case 'clear': this.cheer = 1.1; break;
+        case 'bossFell': this.cheer = 1.6; this.shake(0.5); for (let i = 0; i < 24; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 120, e.y - this.rnd() * 80, (this.rnd() - 0.5) * 200, -this.rnd() * 200, 1.2, 5 + this.rnd() * 4); break;
         case 'leaf': for (let i = 0; i < 5; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 120, -this.rnd() * 120, 0.5, 3); break;
-        case 'lantern': for (let i = 0; i < 8; i++) this.add('spark', e.x, e.y - 50, (this.rnd() - 0.5) * 60, -this.rnd() * 80, 1, 3); break;
+        case 'lantern': this.cheer = 0.9; for (let i = 0; i < 8; i++) this.add('spark', e.x, e.y - 50, (this.rnd() - 0.5) * 60, -this.rnd() * 80, 1, 3); break;
         case 'gate': case 'tower': this.shake(0.25); this.puff(e.x + 20, e.y + 100, 12, 60, 100); break;
       }
     }
@@ -141,10 +150,11 @@ export class Juice {
       const k = this.idle - 6, cx = p.x + p.w / 2, cy = p.y - 10;
       fly = { x: cx + Math.sin(k * 1.3) * 34 + (k < 1 ? (1 - k) * 160 : 0), y: cy - 16 + Math.sin(k * 2.7) * 12 - (k < 1 ? (1 - k) * 80 : 0), flap: k * 22 };
     }
+    this.cheer = Math.max(0, this.cheer - dt);
     this.look = {
       sx: 1 - stretch * 0.6, sy: 1 + stretch + breath - (asleep ? 0.08 : 0) - (this.wake > 0 ? -0.06 : 0),
       idle: this.idle, face: lookPhase === 1 ? (-p.face as 1 | -1) : fly ? (fly.x > p.x + p.w / 2 ? 1 : -1) : 0, asleep,
-      gentle: !this.prefs.flash, fly,
+      gentle: !this.prefs.flash, fly, cheer: this.cheer,
     };
     if (asleep && playing) { this.trail += dt; if (this.trail > 1.1) { this.trail = 0; this.add('z', p.x + p.w / 2 + 10, p.y - 4, 18, -26, 2, 10 + this.rnd() * 4, 'z'); } }
     // leaves shed as he runs flat out, and drip from him when he is badly hurt

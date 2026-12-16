@@ -4,9 +4,9 @@ import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, l
 import { capeSkyBirds } from './cape';
 import { chapterGround } from './chapters-art';
 import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
-import { bloomPad, anchorKnot, vineLine } from './roots-art';
+import { bloomPad, anchorKnot, vineLine, sproutInk, socketInk, bridgeInk, soilInk, barkShell } from './roots-art';
 import type { Look } from './juice';
-import { arenaWalls, vineTarget, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
+import { arenaWalls, vineTarget, bridgeSpan, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -264,6 +264,11 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   const reach = vineTarget(w, w.player);
   w.anchors.forEach((a, i) => anchorKnot(ctx, a, t, i === reach && !w.player.swing, w.stats.vine));
   for (const b of w.blooms) bloomPad(ctx, b, t);
+  const me = w.player, mx = me.x + me.w / 2;
+  for (const so of w.soils) soilInk(ctx, so, t, me.burrow && w.soils[me.burrow.soil] === so ? mx : null);
+  for (const k of w.sockets) socketInk(ctx, k, t, w.stats.bridge && k.cd === 0, me.onGround && Math.abs(k.x - mx) < PHYS.bridge.near && Math.abs(k.y - me.y - me.h) < 4);
+  for (const b of w.bridges) bridgeInk(ctx, b, bridgeSpan(b), t);
+  for (const sp of w.sprouts) sproutInk(ctx, sp, t, PHYS.seed.life, PHYS.seed.wilt);
   if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
@@ -529,6 +534,7 @@ function drawFoe(ctx: C, f: Foe) {
 const SPRIG_R = () => rng(51);
 /** Sprig with his feet at the bottom centre of his box, drawn in his current form, posed by what he is doing. */
 export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
+  if (p.burrow) return; // under the soil: only the moving mound shows
   const blink = p.invuln > 0 && Math.floor(p.invuln * 16) % 2 === 0;
   if (blink && !look?.gentle) return;
   const R = SPRIG_R();
@@ -542,7 +548,10 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   if (blink) ctx.globalAlpha = 0.45;
   groundWash(ctx, 0, 2, 16, 3, p.onGround ? 0.45 : 0.15);
   // leaning: into a run, back on a skid, along the swing
-  const lean = p.swing ? -p.swing.ang * 0.5 * p.face : p.skidT ? 0.2 : p.onGround ? Math.min(1, Math.abs(p.vx) / S.runMax) * 0.07 : 0;
+  const hurt = p.invuln > S.invuln - 0.3, cheer = look?.cheer ?? 0, casting = !!S.spell && p.spellT < 0.35;
+  const hop = cheer > 0 && p.onGround ? -Math.abs(Math.sin(cheer * 9)) * 7 : 0;
+  ctx.translate(0, hop);
+  const lean = p.swing ? -p.swing.ang * 0.5 * p.face : hurt ? -0.22 : p.skidT ? 0.2 : p.onGround ? Math.min(1, Math.abs(p.vx) / S.runMax) * 0.07 : 0;
   ctx.scale(face * size * (look?.sx ?? 1), size * (look?.sy ?? 1));
   ctx.rotate(lean);
   const air = !p.onGround, rising = p.vy < 0;
@@ -561,7 +570,8 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   // carried weapon on the back
   if (!lash) carried(ctx, S.main.id);
   // legs
-  const legs: [number, number][] = p.swing ? [[-2, 0], [4, -2]] : air
+  const cl = p.y * 0.09;
+  const legs: [number, number][] = p.climbing ? [[-4, -Math.max(0, Math.sin(cl)) * 8], [5, -Math.max(0, -Math.sin(cl)) * 8]] : p.swing ? [[-2, 0], [4, -2]] : air
     ? (rising ? [[-6, -6], [6, -3]] : [[-5, 0], [7, -2]])
     : run ? [[Math.sin(s * 6) * 9, -Math.max(0, Math.cos(s * 6)) * 4], [-Math.sin(s * 6) * 9, -Math.max(0, -Math.cos(s * 6)) * 4]]
       : [[-5, 0], [5, 0]];
@@ -569,9 +579,13 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   for (const [fx, fy] of legs) { const kx = fx * 0.5 + (fx > 0 ? 2 : -1), ky = hip * 0.5 + (air ? -2 : 0); segs.push({ x1: fx * 0.15, y1: hip, x2: kx, y2: ky, w: 3 * stout }, { x1: kx, y1: ky, x2: fx, y2: fy, w: 2.3 * stout }); }
   segs.push({ x1: 0, y1: hip + 1, x2: 0.5, y2: hip - 9, w: 8 * stout }, { x1: 0.5, y1: hip - 9, x2: 2, y2: hip - 16, w: 6 * stout });
   const back = run ? Math.sin(s * 6) * 5 : 0;
-  segs.push({ x1: -4, y1: -28, x2: -9 - back, y2: -21, w: 2.4 }, { x1: -9 - back, y1: -21, x2: -11 - back, y2: -15, w: 1.8 });
+  // the back arm: down and swinging, or up with the other in triumph, reaching for the next rung, or flung back by a blow
+  const bh = cheer > 0 ? { x: -12, y: -52 } : p.climbing ? { x: -1, y: -48 - Math.sin(cl) * 6 } : hurt ? { x: -15, y: -38 } : { x: -11 - back, y: -15 };
+  const be = { x: (-4 + bh.x) / 2 - 3, y: (-28 + bh.y) / 2 + 1 };
+  segs.push({ x1: -4, y1: -28, x2: be.x, y2: be.y, w: 2.4 }, { x1: be.x, y1: be.y, x2: bh.x, y2: bh.y, w: 1.8 });
   const hand = p.swing ? { x: 6, y: -52 } : lash ? mainHand(S.main.id, lash)
     : shot ? (S.ranged.id === 'sling' ? (shot < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + shot * 8 }) : { x: 16, y: -33 })
+    : p.climbing ? { x: 6, y: -48 + Math.sin(cl) * 6 } : hurt ? { x: 16, y: -42 } : casting ? { x: 11, y: -55 } : cheer > 0 ? { x: 12, y: -54 }
       : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
   segs.push({ x1: 4, y1: -28, x2: (4 + hand.x) / 2 + 2, y2: (hand.y - 28) / 2 - 2, w: 2.4 }, { x1: (4 + hand.x) / 2 + 2, y1: (hand.y - 28) / 2 - 2, x2: hand.x, y2: hand.y, w: 1.8 });
   limbs(ctx, segs, R, true);
@@ -606,6 +620,7 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   // weapons in use
   if (shot) rangedInHand(ctx, S.ranged.id, hand, shot);
   if (lash) mainInUse(ctx, S, hand, lash, R);
+  if (p.bark) barkShell(ctx, p.bark, t);
   ctx.restore();
 }
 

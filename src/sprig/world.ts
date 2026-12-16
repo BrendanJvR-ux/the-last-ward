@@ -182,18 +182,32 @@ export interface Player extends Rect {
   skidT?: number;
   /** Thrown up by a pad or off a vine: letting go of jump does not cut this rise short. */
   launch?: boolean;
+  /** Seeds: the wait to the next planting, and whether this jump has had its one mid-air seed. */
+  seedCd?: number; airSeed?: boolean;
+  /** Under the soil: which patch. */
+  burrow?: { soil: number } | null;
+  /** Bark: how long down has been held, how long the bark has been up (0 when down), and the wait after it falls. */
+  barkHold?: number; bark?: number; barkCd?: number;
 }
 /** A giant protea on the ground: land on it from above and it flings Sprig up. t counts since it last fired. */
 export interface Bloom { x: number; y: number; w: number; t: number }
 /** A knot in a branch that Sprig's vine can catch and swing from. */
 export interface Anchor { x: number; y: number }
+/** A seed platform grown by Sprig: a ledge that grows in, lasts a few seconds, then wilts away. */
+export interface Sprout { x: number; y: number; w: number; t: number }
+/** A root socket at a gap's edge, where a living bridge can grow out across it (dir: which way), len long. cd: wait before it grows again. */
+export interface Socket { x: number; y: number; dir: 1 | -1; len: number; cd: number }
+/** A living bridge growing from a socket: t since it began; gone, how much has crumbled from the root end. */
+export interface Bridge { x: number; y: number; dir: 1 | -1; len: number; t: number; gone: number; socket: number }
+/** Soft soil Sprig can burrow through, between x0 and x1 on ground whose top is y. */
+export interface Soil { x0: number; x1: number; y: number }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 /** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
 export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number; vx: number; vy: number; t: number; onGround: boolean; w: number; h: number }
 /** A word rising from where something happened ("+8 sap"). */
 export interface Float { x: number; y: number; text: string; t: number; gold?: boolean }
 export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean; root?: boolean }
 /** A spell going off where it was cast, for the drawing: how far it has spread, and for how long. */
 export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
@@ -279,6 +293,10 @@ export interface World {
   /** Protea pads that bounce, and anchors for the vine. */
   blooms: Bloom[];
   anchors: Anchor[];
+  sprouts: Sprout[];
+  sockets: Socket[];
+  bridges: Bridge[];
+  soils: Soil[];
   goal: Rect;
   player: Player;
   spawn: { x: number; y: number };
@@ -288,9 +306,9 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
-  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean };
+  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean };
 }
 
 /** A world with nothing in it yet: the areas fill it in. */
@@ -299,7 +317,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
-    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
+    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
@@ -324,6 +342,14 @@ export const P = {
   bounce: { v: 1.35, held: 1.62 },
   /** The vine: how far it reaches to an anchor, the shortest and longest swing, a push from left/right, and the kick from letting go with a jump. */
   vine: { reach: 200, min: 70, max: 190, push: 2.6, damp: 0.25, kick: 240 },
+  /** Seed platforms: how wide, how long they last, the wait between plantings, how many at once, and where a ground planting grows (ahead and up). */
+  seed: { w: 70, life: 3.6, wilt: 0.8, cd: 0.8, keep: 2, ahead: 50, up: 70 },
+  /** Living bridges: how fast they grow, how long they hold, and how fast they crumble from the root end once they wilt. */
+  bridge: { grow: 900, hold: 2.4, crumble: 170, near: 60 },
+  /** Root burrow: speed through the soil, and the hop out. */
+  burrow: { speed: 230, pop: 640 },
+  /** Bark: how long down must be held to raise it, how slow he goes inside, how long it lasts, and the wait after. */
+  bark: { hold: 0.14, slow: 0.35, max: 3.2, cd: 1.4 },
   hp: 3,
   invuln: 1.1,
   knock: { x: 280, y: 420 },
@@ -581,7 +607,7 @@ export function newPlayer(at: { x: number; y: number }, st: Stats): Player {
 
 export function step(w: World, input: Input, dt: number) {
   w.events = [];
-  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast }; };
+  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast, root: !!input.root, down: !!input.down }; };
   if (w.state !== 'play') { hold(); return; }
   w.time += dt;
   const p = w.player, S = w.stats;
@@ -590,6 +616,8 @@ export function step(w: World, input: Input, dt: number) {
   const slingPressed = !!input.sling && !w.held.sling;
   const interactPressed = !!input.interact && !w.held.interact;
   const castPressed = !!input.cast && !w.held.cast;
+  const rootPressed = !!input.root && !w.held.root;
+  const downPressed = !!input.down && !w.held.down;
   hold();
 
   // movers drift first, so a rider is carried with them
@@ -611,7 +639,13 @@ export function step(w: World, input: Input, dt: number) {
   const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   if (!p.swing && lashPressed && grabVine(w, p)) lashPressed = false;
   const swinging = !!p.swing && swingVine(w, p, input, want, jumpPressed, dt);
-  if (!swinging) {
+  // the living roots: seeds and bridges age, down on soft soil burrows, down held elsewhere raises bark
+  ageRoots(w, dt);
+  if (!swinging && !p.burrow && downPressed && S.burrow && p.onGround && onSoil(w, p) >= 0) startBurrow(w, p);
+  const burrowing = !swinging && !!p.burrow && burrowStep(w, p, want, jumpPressed, dt);
+  if (!swinging && !burrowing) {
+  barkStep(w, p, input, dt);
+  if (rootPressed) plantRoot(w, p);
   // run
   if (want) p.face = want > 0 ? 1 : -1;
   // turning about on the ground bites harder, and skids
@@ -619,18 +653,20 @@ export function step(w: World, input: Input, dt: number) {
   if (turning && !p.skidT && Math.abs(p.vx) > 160) w.events.push({ kind: 'skid', x: p.x + p.w / 2, y: p.y + p.h });
   p.skidT = turning ? (p.skidT ?? 0) + dt : 0;
   const accel = p.onGround ? P.accelGround * (turning ? P.turn : 1) : P.accelAir;
-  if (want) p.vx = clamp(p.vx + want * accel * dt, -S.runMax, S.runMax);
+  const runCap = S.runMax * (p.bark ? P.bark.slow : 1);
+  if (want) p.vx = clamp(p.vx + want * accel * dt, -runCap, runCap);
   else if (p.onGround) p.vx = approach(p.vx, 0, P.friction * dt);
   else p.vx = approach(p.vx, 0, P.friction * 0.25 * dt);
+  if (p.bark) p.vx = clamp(p.vx, -runCap, runCap);
 
   // jump: buffered a moment before landing, allowed a moment after leaving an edge
   p.jumpBuf = jumpPressed ? P.buffer : Math.max(0, p.jumpBuf - dt);
   p.coyote = p.onGround ? P.coyote : Math.max(0, p.coyote - dt);
   if (p.onGround) p.airJumps = S.doubleJump ? 1 : 0;
-  if (p.jumpBuf > 0 && p.coyote > 0) {
+  if (p.jumpBuf > 0 && p.coyote > 0 && !p.bark) {
     p.vy = -S.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null;
     w.events.push({ kind: 'jump', x: p.x, y: p.y });
-  } else if (jumpPressed && !p.onGround && p.coyote === 0 && p.airJumps > 0) {
+  } else if (jumpPressed && !p.onGround && p.coyote === 0 && p.airJumps > 0 && !p.bark) {
     // the second jump: a flap of the leaf cloak
     p.airJumps--; p.vy = -S.jumpV * 0.88; p.jumpBuf = 0;
     w.events.push({ kind: 'jump', x: p.x, y: p.y });
@@ -776,12 +812,15 @@ export function step(w: World, input: Input, dt: number) {
 
   // hurts: foes, thorns, the pit
   p.invuln = Math.max(0, p.invuln - dt);
-  if (p.invuln === 0) {
+  if (p.invuln === 0 && !p.burrow) {
     // running into a creep or a boss does no harm: only what they throw, their shockwaves and bramble thorns hurt
-    const lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
-    const thorn = S.thornProof ? undefined : w.thorns.find((t) => overlap(p, t));
-    const wave = w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
+    // (under the soil nothing reaches him; in bark, thorns and shockwaves do nothing and shots glance off)
+    const barked = (p.bark ?? 0) > 0;
+    let lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
+    const thorn = S.thornProof || barked ? undefined : w.thorns.find((t) => overlap(p, t));
+    const wave = barked ? undefined : w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
     if (lance) lance.t = 99;
+    if (lance && barked) { w.events.push({ kind: 'block', x: lance.x, y: lance.y }); lance = undefined; }
     if (thorn || lance || wave) {
       const from = wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
       p.hp -= w.hurt; p.invuln = S.invuln;
@@ -1172,6 +1211,9 @@ function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolea
     if (b.vy > 0) { b.y = s.y - b.h; b.vy = 0; b.onGround = true; }
     else if (b.vy < 0) { b.y = s.y + s.h; b.vy = 0; }
   }
+  for (const s of rootLedges(w)) {
+    if (overlap(b, s) && b.vy >= 0 && prevBottom <= s.y + 1) { b.y = s.y - b.h; b.vy = 0; b.onGround = true; }
+  }
   for (const m of w.movers) {
     if (!overlap(b, m)) continue;
     if (b.vy >= 0 && prevBottom <= m.y + 2 + Math.abs(m.dx) + Math.abs(m.lift?.dy ?? 0) + 4) { b.y = m.y - b.h; b.vy = 0; b.onGround = true; if (isPlayer) (b as Player).riding = m; }
@@ -1189,6 +1231,102 @@ function bloomBounce(w: World, p: Player, prevFeet: number, held: boolean) {
     w.events.push({ kind: 'bounce', x: b.x + b.w / 2, y: b.y });
     return;
   }
+}
+
+/** Seed platforms and the standing parts of living bridges, as ledges. */
+export function rootLedges(w: World): Rect[] {
+  if (!w.sprouts.length && !w.bridges.length) return [];
+  const out: Rect[] = w.sprouts.map((s) => ({ x: s.x, y: s.y, w: s.w, h: 10 }));
+  for (const b of w.bridges) { const [x0, x1] = bridgeSpan(b); if (x1 > x0) out.push({ x: x0, y: b.y, w: x1 - x0, h: 10 }); }
+  return out;
+}
+/** Where a bridge stands now: grown out from its socket, crumbling back from the root end once it wilts. */
+export function bridgeSpan(b: Bridge): [number, number] {
+  const grown = Math.min(b.len, b.t * P.bridge.grow), gone = Math.min(grown, b.gone);
+  return b.dir > 0 ? [b.x + gone, b.x + grown] : [b.x - grown, b.x - gone];
+}
+
+function ageRoots(w: World, dt: number) {
+  const p = w.player, B = P.bridge;
+  p.seedCd = Math.max(0, (p.seedCd ?? 0) - dt);
+  // standing on real ground gives back the mid-air seed (standing on a seed does not, or he could climb a stair of them)
+  if (p.onGround && !w.sprouts.some((s) => Math.abs(p.y + p.h - s.y) < 2 && p.x + p.w > s.x && p.x < s.x + s.w)) p.airSeed = false;
+  for (const s of w.sprouts) s.t += dt;
+  w.sprouts = w.sprouts.filter((s) => s.t < P.seed.life);
+  for (const b of w.bridges) {
+    b.t += dt;
+    if (b.t > b.len / B.grow + B.hold) b.gone += B.crumble * dt;
+    if (b.gone >= b.len) w.sockets[b.socket].cd = 1;
+  }
+  w.bridges = w.bridges.filter((b) => b.gone < b.len);
+  for (const k of w.sockets) if (k.cd > 0 && k.cd < 99) k.cd = Math.max(0, k.cd - dt);
+}
+
+/** The root key: at a socket, grow a bridge across the gap; otherwise plant a seed (under his feet in the air, ahead and up on the ground). */
+function plantRoot(w: World, p: Player) {
+  const S = w.stats, cx = p.x + p.w / 2, feet = p.y + p.h;
+  if (S.bridge && p.onGround) {
+    for (let i = 0; i < w.sockets.length; i++) {
+      const k = w.sockets[i];
+      if (k.cd > 0 || Math.abs(k.x - cx) > P.bridge.near || Math.abs(k.y - feet) > 4) continue;
+      w.bridges.push({ x: k.x, y: k.y, dir: k.dir, len: k.len, t: 0, gone: 0, socket: i }); k.cd = 999;
+      w.events.push({ kind: 'bridge', x: k.x, y: k.y });
+      return;
+    }
+  }
+  if (!S.seeds || (p.seedCd ?? 0) > 0) return;
+  const G = P.seed;
+  if (!p.onGround) {
+    if (p.airSeed || p.climbing) return;
+    p.airSeed = true;
+    w.sprouts.push({ x: cx - G.w / 2, y: feet + 2, w: G.w, t: 0 });
+  } else w.sprouts.push({ x: cx + p.face * G.ahead - G.w / 2, y: feet - G.up, w: G.w, t: 0 });
+  if (w.sprouts.length > G.keep) w.sprouts.shift();
+  p.seedCd = G.cd;
+  const sp = w.sprouts[w.sprouts.length - 1];
+  w.events.push({ kind: 'sprout', x: sp.x + sp.w / 2, y: sp.y });
+}
+
+/** The soil patch under his feet, if any. */
+export function onSoil(w: World, p: Player): number {
+  const cx = p.x + p.w / 2, feet = p.y + p.h;
+  return w.soils.findIndex((s) => cx >= s.x0 + 4 && cx <= s.x1 - 4 && Math.abs(feet - s.y) < 3);
+}
+function startBurrow(w: World, p: Player) {
+  p.burrow = { soil: onSoil(w, p) }; p.vx = 0; p.bark = 0; p.barkHold = 0; p.lashT = 0;
+  w.events.push({ kind: 'burrow', x: p.x + p.w / 2, y: p.y + p.h });
+}
+/** Through the soil: left and right within the patch, and up out of it with a jump (unless something stands overhead). */
+function burrowStep(w: World, p: Player, want: number, jumpPressed: boolean, dt: number): boolean {
+  const so = w.soils[p.burrow!.soil];
+  if (want) p.face = want > 0 ? 1 : -1;
+  p.vx = want * P.burrow.speed;
+  p.x = clamp(p.x + p.vx * dt, so.x0, so.x1 - p.w); p.y = so.y - p.h; p.vy = 0; p.onGround = true; p.riding = null;
+  p.stride += Math.abs(p.vx) * dt * 0.06;
+  if (jumpPressed) {
+    const blocked = w.solids.some((s) => s.kind === 'ground' && s.y < so.y - 2 && overlap(p, s)) || w.gates.some((g) => !g.broken && overlap(p, g))
+      || (w.boss ? arenaWalls(w.boss).some((r) => overlap(p, r)) : false);
+    if (!blocked) {
+      p.burrow = null; p.vy = -P.burrow.pop; p.onGround = false; p.launch = true;
+      w.events.push({ kind: 'unburrow', x: p.x + p.w / 2, y: so.y });
+    }
+  }
+  return true;
+}
+
+/** Bark: hold down on firm ground (not soft soil, not at a ladder) to raise it; it falls when down is let go or it has lasted long enough. */
+function barkStep(w: World, p: Player, input: Input, dt: number) {
+  const B = P.bark, S = w.stats;
+  p.barkCd = Math.max(0, (p.barkCd ?? 0) - dt);
+  if (p.bark) {
+    p.bark += dt;
+    if (!input.down || p.bark > B.max) { p.bark = 0; p.barkCd = B.cd; p.barkHold = 0; w.events.push({ kind: 'unbark', x: p.x, y: p.y }); }
+    return;
+  }
+  const ladder = w.ladders.some((l) => overlap({ x: p.x + p.w / 2 - 2, y: p.y, w: 4, h: p.h + 6 }, l));
+  const can = S.bark && p.onGround && !!input.down && !ladder && !(S.burrow && onSoil(w, p) >= 0);
+  p.barkHold = can ? (p.barkHold ?? 0) + dt : 0;
+  if (p.barkHold >= B.hold && p.barkCd === 0) { p.bark = 0.0001; w.events.push({ kind: 'bark', x: p.x, y: p.y }); }
 }
 
 /** The nearest anchor the vine can reach: above Sprig, and within reach. */

@@ -69,6 +69,61 @@ export const TOKEN_X: Partial<Record<AreaId, number[]>> = {
   gorge: [850, 1300, 2170], kite: [1150, 1500, 2300], ward: [700, 1500, 2300], keep: [600, 1500, 2300],
 };
 
+/**
+ * The living-root course laid over a chapter, read from its ground: knots for the vine over its gaps, a giant protea
+ * under a ledge a plain jump cannot reach, a root socket at its widest gap (from Chapter 7, once bridges are learned),
+ * and from Chapter 5 a thorn bed over soft soil (jump it, burrow under it, or walk through it in bark).
+ * Levels built by hand keep the pads and knots they have. Nothing here is ever needed to finish a level.
+ */
+export function rootCourse(w: World, chapter: number) {
+  const arena = w.boss?.arena;
+  const away = (x0: number, x1: number) => !arena || x1 < arena.x0 - 140 || x0 > arena.x1 + 140;
+  const floors = w.solids.filter((s) => s.kind === 'ground' && s.y >= 420 && s.w >= 60).sort((a, b) => a.x - b.x);
+  const gaps: { a: Solid; b: Solid; x0: number; x1: number }[] = [];
+  for (let i = 1; i < floors.length; i++) {
+    const a = floors[i - 1], b = floors[i], x0 = a.x + a.w, x1 = b.x;
+    if (x1 - x0 >= 100 && away(x0, x1)) gaps.push({ a, b, x0, x1 });
+  }
+  if (!w.anchors.length && chapter >= 2) {
+    for (const g of gaps) {
+      const x = (g.x0 + g.x1) / 2, y = Math.min(g.a.y, g.b.y) - 235;
+      if (w.solids.some((s) => s.kind === 'ledge' && x > s.x - 30 && x < s.x + s.w + 30 && s.y > y - 20 && s.y < y + 150)) continue;
+      w.anchors.push({ x, y });
+    }
+  }
+  if (!w.blooms.length) {
+    for (const l of w.solids.filter((s) => s.kind === 'ledge').sort((a, b) => a.y - b.y)) {
+      const x = l.x - 80, f = floors.find((s) => x >= s.x + 10 && x + 56 <= s.x + s.w - 10);
+      if (!f || f.y - l.y < 120 || f.y - l.y > 300 || !away(x, x + 56)) continue;
+      if (w.checkpoints.some((c) => Math.abs(c.x - x) < 90)) continue;
+      w.blooms.push({ x, y: f.y - 30, w: 56, t: 9 });
+      break;
+    }
+  }
+  if (chapter >= 7 && !w.sockets.length) {
+    const g = gaps.filter((g) => Math.abs(g.a.y - g.b.y) <= 60).sort((p, q) => (q.x1 - q.x0) - (p.x1 - p.x0))[0];
+    if (g) w.sockets.push({ x: g.x0, y: g.a.y, dir: 1, len: g.x1 - g.x0 + 24, cd: 0 });
+  }
+  if (chapter >= 5 && !w.soils.length) {
+    const busy = (x: number) => w.checkpoints.some((c) => Math.abs(c.x - x) < 160) || w.npcs.some((n) => Math.abs(n.x - x) < 160)
+      || w.items.some((it) => Math.abs(it.x - x) < 160) || w.exits.some((e) => Math.abs(e.x - x) < 260) || Math.abs(w.spawn.x - x) < 450
+      || w.blooms.some((b) => Math.abs(b.x - x) < 200);
+    // the part of each floor clear of the arena, widest first
+    const spans = floors.filter((f) => f.y >= 480).map((f) => {
+      let x0 = Math.max(f.x, -100), x1 = f.x + f.w;
+      if (arena && x1 > arena.x0 - 140 && x0 < arena.x1 + 140) { if (x0 < arena.x0 - 140) x1 = arena.x0 - 140; else x0 = Math.max(x0, arena.x1 + 140); }
+      return { f, x0, x1 };
+    }).filter((s) => s.x1 - s.x0 >= 320).sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0));
+    for (const { f, x0, x1 } of spans) {
+      const x = (x0 + x1) / 2;
+      if (busy(x)) continue;
+      w.thorns.push({ x: x - 55, y: f.y - 14, w: 110, h: 14 });
+      w.soils.push({ x0: x - 125, x1: x + 125, y: f.y });
+      break;
+    }
+  }
+}
+
 /** A later chapter's level: ground and ledges, its people and creeps, a boss arena at the far end, and the road home west. */
 interface Spec {
   theme: Theme; width: number; ground: [number, number, number][]; ledges: [number, number, number][];
@@ -370,6 +425,7 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   }
   // ways into levels not yet open are shut, and say which level must be cleared first
   for (const e of w.exits) if (!levelOpen(save, e.to)) e.locked = `Not yet: clear ${AREA_NAME[LEVELS[LEVELS.indexOf(e.to) - 1]]} first`;
+  if (tierOf(area) >= 1) rootCourse(w, tierOf(area));
   const at = ENTRIES[area][entry] ?? Object.values(ENTRIES[area])[0];
   w.player = newPlayer({ x: at.x, y: at.y - stats.body.h }, stats);
   w.player.face = at.face;

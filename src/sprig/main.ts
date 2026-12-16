@@ -71,7 +71,7 @@ labelKeys();
 // on a ladder, Up climbs rather than jumps
 const input = (): Input => {
   const climbing = world.player.climbing;
-  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || jumpCodes(binds, climbing).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast') };
+  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || jumpCodes(binds, climbing).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root') };
 };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
@@ -179,6 +179,12 @@ function onEvents(w: World) {
       case 'vine': sfx.noise(0.1, 3200, 0.1); sfx.tone(180, 140, 0.18, 'triangle', 0.05); break;
       case 'unvine': sfx.noise(0.06, 1400, 0.04); break;
       case 'skid': sfx.noise(0.16, 700, 0.06); break;
+      case 'sprout': sfx.tone(520, 880, 0.16, 'triangle', 0.06); sfx.noise(0.05, 4200, 0.03); break;
+      case 'bridge': sfx.tone(150, 300, 0.5, 'triangle', 0.07); sfx.noise(0.4, 900, 0.05); break;
+      case 'burrow': sfx.noise(0.22, 500, 0.1); sfx.tone(200, 90, 0.2, 'sine', 0.06); break;
+      case 'unburrow': sfx.noise(0.16, 800, 0.08); sfx.tone(160, 420, 0.18, 'sine', 0.06); break;
+      case 'bark': sfx.tone(140, 110, 0.14, 'square', 0.04); sfx.noise(0.08, 1200, 0.06); break;
+      case 'unbark': sfx.noise(0.12, 1800, 0.04); break;
       case 'land': sfx.noise(0.06, 400, 0.08); break;
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
@@ -287,7 +293,7 @@ function titlePanel() {
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
       <button data-go="controls">Controls<small>choose your own keys</small></button>
     </nav>
-    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
+    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell${save.bosses.includes('pincushion') ? ` · ${esc(keysFor(binds, 'root'))} roots` : ''} · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
   </section>`;
   wire(); portraits();
 }
@@ -485,6 +491,11 @@ function teach(w: World) {
     banner = { text, t: 4.5 };
   };
   if (vineTarget(w, p) >= 0 && !p.swing) once('vine', `Hold ${keysFor(binds, 'lash')} in the air to swing from the knot`);
+  const cx = p.x + p.w / 2, S = w.stats;
+  if (S.bridge && w.sockets.some((k) => k.cd === 0 && Math.abs(k.x - cx) < 220)) once('bridge', `At the root, ${keysFor(binds, 'root')} grows a bridge`);
+  if (S.burrow && w.soils.some((so) => cx > so.x0 - 260 && cx < so.x1)) once('burrow', `${keysFor(binds, 'down')} on soft soil to burrow, ${keysFor(binds, 'jump')} to pop up`);
+  if (S.bark && w.thorns.some((t) => Math.abs(t.x - cx) < 300)) once('bark', `Hold ${keysFor(binds, 'down')} to raise bark against thorns`);
+  if (S.seeds && !p.onGround && p.vy > 0) once('seeds', `In the air, ${keysFor(binds, 'root')} plants a seed to stand on`);
   if (w.blooms.some((b) => Math.abs(b.x + b.w / 2 - (p.x + p.w / 2)) < 260)) once('bloom', `Land on the protea to bounce: hold ${keysFor(binds, 'jump')} to go higher`);
 }
 /** Screen shake, flashes and how far the camera leads: each one click to change, kept between visits. */
