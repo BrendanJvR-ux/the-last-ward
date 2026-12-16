@@ -221,7 +221,7 @@ export interface Crumble { x: number; y: number; w: number; t: number; dy: numbe
  * Something hunting Sprig from behind, at x (its front). on: running yet. edge: a gap it cannot cross; reaching it, it
  * leaps and falls short (leapT counts the leap), and then it is gone.
  */
-export interface Chase { x: number; speed: number; on: boolean; edge?: number; leapT: number; gone: boolean; caught: number; /** Where its leap from the edge comes down (short of the far side). */ fall?: number; leapX?: number }
+export interface Chase { x: number; speed: number; on: boolean; edge?: number; leapT: number; gone: boolean; caught: number; /** Where its leap from the edge comes down (short of the far side). */ fall?: number; leapX?: number; /** Its pace when close (the trials run it a little faster than the prologue). */ base?: number }
 /** A gift lying in the way: picked up, it lends Sprig a root ability for this place. */
 export interface Gift { x: number; y: number; got: boolean; gives: 'seeds' | 'vine' | 'bark' | 'burrow' | 'bridge' }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
@@ -318,6 +318,8 @@ export interface World {
   anchors: Anchor[];
   /** Root spikes from a boss in a later phase. */
   spikes: Spike[];
+  /** A trial's finish line. */
+  finish?: number;
   /** Night (the prologue): fireflies, no birds. */
   night?: boolean;
   sprouts: Sprout[];
@@ -1353,7 +1355,7 @@ function chaseStep(w: World, p: Player, dt: number) {
     return;
   }
   const gap = p.x - c.x;
-  c.speed = H.base + Math.min(H.boost, Math.max(0, (gap - H.lead) * H.pull));
+  c.speed = (c.base ?? H.base) + Math.min(H.boost, Math.max(0, (gap - H.lead) * H.pull));
   c.x += c.speed * dt;
   if (c.edge !== undefined && c.x >= c.edge) {
     // it will not run off its edge; once he is safely across, it throws itself after him and falls short

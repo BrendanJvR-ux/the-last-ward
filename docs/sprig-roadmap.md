@@ -92,14 +92,19 @@ All seven root abilities now work, and each is taught by a one-time prompt where
   - They are collected in the journal and kept in this browser.
 - **Done.** Retries are immediate: on the step after dying, Sprig is back at the lantern and can move (tested). The card never blocks.
 
-### Phase 4: shareable play
+### Phase 4: shareable play (done)
 
-- **Sprig's Trials** menu with:
-  - **The Great Chase**: seeded, validated obstacle sections; a validator proves every generated section can be finished.
-  - **Daily Escape**: a date seed.
-- Local personal records; illustrated result cards (copy, download, Web Share); challenge links (`?trial=chase&seed=…&v=…`) with validation and version handling.
-- Highlight clips from a rolling canvas recording (MediaRecorder), where the browser supports it, with a screenshot fallback.
-- Nothing is uploaded automatically.
+- **Done.** Sprig's Trials (`trials.ts`), from the title screen:
+  - **The Great Chase:** a course laid out from a seed (gaps, steps, logs, crumbling bridges, hops, sprints), with the hound behind.
+  - **Proven courses:** the validator runs a bot through each course in the real simulation. A course the bot can't finish uncaught is never offered; the next variant of the seed is used. A test covers 30 seeds, plus a hound too fast to escape, which the validator rejects.
+  - **Daily Escape:** the date is the seed.
+- **Done.** Personal records, kept in this browser only.
+- **Done.** Result cards:
+  - an illustrated 1200x630 card;
+  - Copy challenge link, Save the card, and Share… (Web Share, where the browser has it);
+  - nothing is sent unless the player presses a button.
+- **Done.** Challenge links (`?trial=chase&seed=…&v=1`) open the Trials with the challenge ready. Malformed links are ignored; links from another course version are flagged.
+- **Done.** Clips: the run is recorded from the canvas (MediaRecorder, capped at two minutes) and saved only with "Save the clip". Where the browser can't record, the card stands in.
 
 ### Phase 5: campaign depth
 

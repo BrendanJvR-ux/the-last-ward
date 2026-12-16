@@ -14,6 +14,8 @@ import { arrivalCard, leavingLine, type Arrival } from './arrive';
 import { CHAPTERS, chapterOf, type Chapter } from './story';
 import { Prologue, prologueWorld, dawn } from './prologue';
 import { MoodTracker } from './mood';
+import { TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
+import { Clip, saveBlob } from './clip';
 import { ENDINGS, endingFor, collectEnding, loadEndings, drawVignette, doodle, VIGNETTE, type Ending } from './endings';
 /** The defeat card on screen, if any: Sprig is already back at the lantern beneath it. */
 let vignette: { e: Ending; t: number; fresh: boolean } | null = null;
@@ -33,7 +35,7 @@ const ui = document.getElementById('ui') as HTMLDivElement;
 let save: Save = loadSave();
 let world: World = enterArea(statsOf(save), save.area, save.entry, save);
 let layers: Layers = buildLayers(world);
-type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls' | 'story';
+type Screen = 'trials' | 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls' | 'story';
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
 let backTo: 'title' | 'play' = 'title';
@@ -61,7 +63,38 @@ const PROLOGUE_KEY = 'sprig.prologue';
 const prologueSeen = () => { try { return localStorage.getItem(PROLOGUE_KEY) === 'seen'; } catch { return false; } };
 let pro: null | { run: Prologue; first: boolean; out: number; back: { save: Save; world: World; layers: Layers; screen: Screen } } = null;
 /** Saves the player's progress, except while the prologue runs on its throwaway save. */
-function persist() { if (!pro) writeSave(save); }
+function persist() { if (!pro && !trial) writeSave(save); }
+/** A trial under way, on a throwaway save like the prologue's; its result, once over; a challenge from a link. */
+let trial: null | { run: TrialRun; clip: Clip; back: { save: Save; world: World; layers: Layers } } = null;
+let result: null | { kind: TrialKind; seed: number; won: boolean; t: number; best: number | null; pb: boolean; date: string; why: string | null; clip: Blob | null; clipExt: string } = null;
+let challenge: Challenge | null = parseChallenge(location.search);
+function startTrial(kind: TrialKind, seed: number) {
+  if (!validSeed(seed)) return;
+  const back = trial ? trial.back : { save, world, layers };
+  trial?.clip.drop();
+  save = newSave();
+  const st = statsOf(save), course = courseFor(seed, st);
+  world = chaseWorld(st, seed, course.variant); layers = buildLayers(world); snapCamera();
+  trial = { run: new TrialRun(kind, seed, course.variant), clip: new Clip(), back };
+  trial.clip.start(canvas);
+  banner = null; arrival = null; vignette = null; fade = 1; keys.clear(); result = null;
+  show('play');
+}
+/** The run is over: note it, keep the clip, show the card. */
+async function endTrial(abandon = false) {
+  if (!trial) return;
+  const t = trial, r = t.run;
+  trial = null;
+  save = t.back.save; world = t.back.world; layers = t.back.layers; snapCamera();
+  if (abandon) { t.clip.drop(); show('trials'); return; }
+  const pb = noteRun(r.kind, r.seed, r.won, r.t);
+  if (!r.won && r.why === 'caught') { const fresh = collectEnding('caught'); if (fresh) banner = { text: 'A new unfortunate ending: The Hound\u2019s Supper', t: 3 }; }
+  const best = loadRecords()[recordKey(r.kind, r.seed)]?.best ?? null;
+  result = { kind: r.kind, seed: r.seed, won: r.won, t: r.t, best, pb, date: dateKey(new Date()), why: r.why, clip: null, clipExt: t.clip.ext };
+  show('trials');
+  const blob = await t.clip.stop();
+  if (result && result.seed === r.seed) { result.clip = blob; if (screen === 'trials') trialsPanel(); }
+}
 const freshSave = () => save.visited.length <= 1 && !save.met.length && !save.bosses.length && save.level <= 1;
 function startPrologue(first: boolean) {
   pro = {
@@ -141,6 +174,7 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (pro && !pro.run.awake && screen === 'play') pro.run.wake();
   if (pro && (is('pause', e.code) || e.code === 'Escape') && (!pro.first || prologueSeen())) { endPrologue(); return; }
+  if (trial && screen === 'play' && (is('pause', e.code) || e.code === 'Escape')) { void endTrial(true); return; }
   if (is('pause', e.code) || e.code === 'Escape') { show(screen === 'play' ? 'paused' : 'play'); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -187,7 +221,7 @@ function depart(to: AreaId, entry: string, heal = false) {
 }
 function snapCamera() {
   const p = world.player;
-  camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro ? 0.58 : 0.4) + p.face * (pro ? 28 : 70)));
+  camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro || trial ? 0.58 : 0.4) + p.face * (pro || trial ? 28 : 70)));
   camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
 }
 
@@ -319,6 +353,7 @@ function show(s: Screen) {
   ui.hidden = s === 'play' || s === 'paused';
   if (ui.hidden) { ui.innerHTML = ''; canvas.focus(); return; }
   if (s === 'title') titlePanel();
+  else if (s === 'trials') trialsPanel();
   else if (s === 'levelup') levelPanel();
   else if (s === 'chapter') chapterPanel();
   else if (s === 'talk') talkPanel();
@@ -344,6 +379,7 @@ function titlePanel() {
     <nav class="col">
       <button data-go="play" class="primary" autofocus>${save.visited.length > 1 || save.met.length ? 'Continue' : 'Begin'}</button>
       <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
+      <button data-go="trials">Sprig's Trials<small>${challenge ? 'a challenge is waiting' : 'the Great Chase, the Daily Escape'}</small></button>
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
       <button data-go="controls">Controls<small>choose your own keys</small></button>
     </nav>
@@ -664,6 +700,75 @@ function wire() {
     else { if (go === 'title') backTo = 'title'; show(go); }
   }));
 }
+/** Sprig's Trials: the menu, a challenge from a link, or the card of the run just over. */
+function trialsPanel(note = '') {
+  const base = location.origin + location.pathname, today = new Date();
+  const recs = loadRecords();
+  const best = (k: TrialKind, seed: number) => { const r = recs[recordKey(k, seed)]; return r?.best != null ? `best ${fmtTime(r.best)}` : r ? `${r.runs} run${r.runs > 1 ? 's' : ''}, not yet escaped` : 'not yet run'; };
+  if (result) {
+    const r = result, share = typeof navigator.share === 'function';
+    ui.innerHTML = `<section class="panel wide trials">
+      <h1>${r.won ? 'Escaped!' : r.why === 'fell' ? 'A fall' : 'Caught!'}</h1>
+      <canvas class="card" width="1200" height="630" data-card></canvas>
+      <p class="taken" aria-live="polite">${esc(note)}</p>
+      <nav class="row">
+        <button data-again class="primary" autofocus>Run it again</button>
+        <button data-link>Copy challenge link</button>
+        <button data-savecard>Save the card</button>
+        ${share ? '<button data-share>Share…</button>' : ''}
+        ${r.clip ? '<button data-saveclip>Save the clip</button>' : `<button disabled title="${Clip.supported() ? 'Recording…' : 'This browser cannot record the canvas: the card stands in.'}">${Clip.supported() ? 'Clip: finishing…' : 'No clip in this browser'}</button>`}
+        <button data-menu class="quiet">Other trials</button>
+      </nav>
+      <p class="taken">Nothing leaves this device unless you press a button above.</p>
+    </section>`;
+    const card = ui.querySelector<HTMLCanvasElement>('[data-card]')!;
+    drawResultCard(card.getContext('2d')!, r);
+    const link = challengeLink(base, r.kind === 'daily' || r.kind === 'weekly' ? 'chase' : r.kind, r.seed);
+    const cardBlob = () => new Promise<Blob | null>((ok) => card.toBlob(ok, 'image/png'));
+    ui.querySelector('[data-again]')!.addEventListener('click', () => startTrial(r.kind, r.seed));
+    ui.querySelector('[data-menu]')!.addEventListener('click', () => { result = null; trialsPanel(); });
+    ui.querySelector('[data-link]')!.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(link); trialsPanel('Link copied. Anyone who opens it gets this same course.'); } catch { trialsPanel(`Copy this link: ${link}`); }
+    });
+    ui.querySelector('[data-savecard]')!.addEventListener('click', async () => { const b = await cardBlob(); if (b) saveBlob(b, `sprig-${r.kind}-${r.seed}.png`); });
+    ui.querySelector('[data-saveclip]')?.addEventListener('click', () => { if (r.clip) saveBlob(r.clip, `sprig-${r.kind}-${r.seed}.${r.clipExt}`); });
+    ui.querySelector('[data-share]')?.addEventListener('click', async () => {
+      const b = await cardBlob(), text = r.won ? `I escaped the hound in ${fmtTime(r.t)} in Sprig's Trials. Can you beat it?` : 'The hound caught me in Sprig\u2019s Trials. Your turn.';
+      const file = b ? new File([b], `sprig-${r.seed}.png`, { type: 'image/png' }) : null;
+      try {
+        if (file && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text, url: link });
+        else await navigator.share({ text, url: link });
+      } catch { /* the player closed the share sheet */ }
+    });
+    wire(); return;
+  }
+  const ch = challenge;
+  const recent = Object.entries(recs).sort((a, b) => (b[1].last > a[1].last ? 1 : -1)).slice(0, 6);
+  ui.innerHTML = `<section class="panel wide trials">
+    <h1>Sprig's Trials</h1>
+    <p class="lede">The hunt's hound has Sprig's scent again. Every course is made from a seed and proven finishable before it is offered.</p>
+    ${ch ? `<div class="challenge"><b>A challenge:</b> ${esc(TRIAL_NAME[ch.kind])}, seed ${ch.seed}. ${ch.note ? `<i>${esc(ch.note)}</i>` : ''} <button data-challenge class="primary">Take it on</button></div>` : ''}
+    <div class="trial-list">
+      <div class="trial"><h2>The Great Chase</h2><p>A fresh course every time, or one by its seed.</p>
+        <nav class="row"><button data-new class="primary" ${ch ? '' : 'autofocus'}>A new course</button>
+        <label class="seed">Seed <input data-seed inputmode="numeric" maxlength="10" placeholder="12345"></label><button data-byseed>Run it</button></nav></div>
+      <div class="trial"><h2>Daily Escape</h2><p>Today's course (${dateKey(today)}), the same for everyone who plays it today. <i>${esc(best('daily', dailySeed(today)))}</i></p>
+        <nav class="row"><button data-daily>Run today's</button></nav></div>
+    </div>
+    ${recent.length ? `<h2>Your records (this browser)</h2><ul class="records">${recent.map(([k, v]) => { const [kind, seed] = k.split(':'); return `<li>${esc(TRIAL_NAME[kind as TrialKind] ?? kind)}, seed ${esc(seed)}: ${v.best != null ? `best ${fmtTime(v.best)}` : 'not yet escaped'} · ${v.runs} run${v.runs > 1 ? 's' : ''}</li>`; }).join('')}</ul>` : '<p class="taken">No runs yet. Records stay in this browser.</p>'}
+    <p class="taken">${esc(note)}</p>
+    <nav class="row"><button data-go="title">Back</button></nav>
+  </section>`;
+  ui.querySelector('[data-challenge]')?.addEventListener('click', () => { const c = challenge!; challenge = null; history.replaceState(null, '', location.pathname); startTrial(c.kind, c.seed); });
+  ui.querySelector('[data-new]')!.addEventListener('click', () => startTrial('chase', randomSeed()));
+  ui.querySelector('[data-daily]')!.addEventListener('click', () => startTrial('daily', dailySeed(today)));
+  ui.querySelector('[data-byseed]')!.addEventListener('click', () => {
+    const v = Number(ui.querySelector<HTMLInputElement>('[data-seed]')!.value.trim());
+    if (validSeed(v)) startTrial('chase', v); else trialsPanel('A seed is a whole number from 1 to 2147483647.');
+  });
+  wire();
+  void weeklySeed;
+}
 /** Draw Sprig standing in his current form (or a form a path would give). */
 function portraits() {
   ui.querySelectorAll<HTMLCanvasElement>('canvas[data-portrait], canvas[data-form]').forEach((c) => {
@@ -697,7 +802,8 @@ function frame(now: number) {
     acc += dt;
     if (pro && !pro.run.awake && padHeld.size) pro.run.wake();
     while (acc >= DT) {
-      step(world, pro && !pro.run.awake ? ASLEEP : input(), DT); onEvents(world); acc -= DT;
+      step(world, (pro && !pro.run.awake) || (trial && trial.run.count > 0) ? ASLEEP : input(), DT); onEvents(world); acc -= DT;
+      if (trial) { trial.run.events(world); trial.run.update(world, DT); if (trial.run.over) { acc = 0; void endTrial(); break; } }
       if (pro) {
         pro.run.events(world);
         if (world.exitTo) { world.exitTo = null; pro.out = 1.2; break; }
@@ -720,7 +826,7 @@ function frame(now: number) {
   const cm = juice.prefs.camera;
   lookX += ((p.face * 55 + Math.max(-90, Math.min(90, p.vx * 0.3))) * cm - lookX) * Math.min(1, dt * 2.5);
   // in the prologue he is kept further right, so what hunts him is in sight behind
-  const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro ? 0.58 : 0.4) + lookX * (pro ? 0.4 : 1) + (1 - cm) * p.face * 30));
+  const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro || trial ? 0.58 : 0.4) + lookX * (pro || trial ? 0.4 : 1) + (1 - cm) * p.face * 30));
   camX += (target - camX) * Math.min(1, dt * 5);
   const drop = p.vy > 450 && !p.onGround ? Math.min(110, (p.vy - 450) * 0.3) * cm : 0;
   const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6 + drop));
@@ -728,7 +834,7 @@ function frame(now: number) {
   const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields', vines: 'fields',
     vlei: 'fen', fourteen: 'keep', pans: 'fields', pass: 'keep', light: 'barrows', gorge: 'fields', kite: 'fields', ward: 'courtyard', keep: 'keep', lane: 'courtyard' };
   const intensity = screen === 'play' ? mood.update(world, dt) : undefined;
-  sound.update({ intensity, level: pro ? 'barrows' : LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
+  sound.update({ intensity, level: pro || trial ? 'barrows' : LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
   draw(now / 1000);
   requestAnimationFrame(frame);
 }
@@ -740,6 +846,14 @@ function draw(t: number) {
     const g = ctx.createRadialGradient(VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.45, VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.95);
     g.addColorStop(0, 'rgba(163,32,31,0)'); g.addColorStop(1, `rgba(163,32,31,${0.32 * juice.hurtGlow})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  }
+  if (trial) {
+    // a trial: the night, the clock, the count-in, how far to the finish and how close the hound is
+    const p = world.player, r = trial.run, c = world.chase!;
+    nightOver(ctx, VIEW.w, VIEW.h, 0.35, (p.x + p.w / 2 - camX) * (VIEW.w / SEE.w), (p.y + p.h / 2 - camY) * (VIEW.h / SEE.h));
+    drawTrialHud(r, Math.max(0, Math.min(1, p.x / finishOf(world))), c.on ? p.x - c.x : null);
+    if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
+    return;
   }
   if (pro) {
     // the prologue: the night over the wood, the telling, and no counters
@@ -762,6 +876,29 @@ function draw(t: number) {
   if (fade <= 0 && !leaving) darkWord = '';
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);
 }
+function drawTrialHud(r: TrialRun, done: number, gap: number | null) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(243,231,207,0.92)'; ctx.font = 'bold 34px Palatino, Georgia, serif'; ctx.textAlign = 'right';
+  ctx.fillText(fmtTime(r.t), VIEW.w - 28, 50);
+  ctx.font = 'italic 16px Palatino, Georgia, serif'; ctx.fillText(`${TRIAL_NAME[r.kind]} · seed ${r.seed} · Escape to give up`, VIEW.w - 28, 74);
+  // the way to the finish, with Sprig and the hound on it
+  const x0 = 28, x1 = 420, y = 44;
+  ctx.strokeStyle = 'rgba(243,231,207,0.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+  ctx.fillStyle = 'rgba(243,231,207,0.9)'; ctx.fillRect(x1 - 2, y - 10, 4, 20);
+  ctx.fillStyle = '#9fb56a'; ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * done, y, 8, 0, Math.PI * 2); ctx.fill();
+  if (gap !== null) {
+    const near = Math.max(0, Math.min(1, 1 - (gap - 34) / 400));
+    ctx.fillStyle = near > 0.6 ? '#ffb08a' : near > 0.3 ? '#f3d2a0' : 'rgba(243,231,207,0.85)'; ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 4;
+    ctx.textAlign = 'left'; ctx.font = 'italic 16px Palatino, Georgia, serif';
+    ctx.fillText(near > 0.6 ? 'The hound is on you!' : near > 0.3 ? 'The hound is close' : 'The hound is behind', x0, y + 30);
+  }
+  if (r.count > 0) {
+    ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(243,231,207,0.95)'; ctx.font = 'bold 96px Palatino, Georgia, serif';
+    ctx.fillText(String(Math.ceil(r.count / (COURSE.count / 3))), VIEW.w / 2, VIEW.h / 2 - 40);
+    ctx.font = 'italic 22px Palatino, Georgia, serif'; ctx.fillText('Run right. Do not stop.', VIEW.w / 2, VIEW.h / 2 + 4);
+  }
+  ctx.restore();
+}
 function proHint(text: string) {
   ctx.save(); ctx.font = 'italic 18px Palatino, Georgia, serif'; ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(243,231,207,0.75)';
   ctx.fillText(text, VIEW.w - 24, 36); ctx.restore();
@@ -775,19 +912,20 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-show('title');
+show(challenge ? 'trials' : 'title');
 requestAnimationFrame(frame);
 
 // debug hooks for checking in a browser
 Object.assign(window, {
-  __sprig: () => world, __save: () => save, __juice: () => juice, __show: show, __keys: keys, __travel: travel,
+  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __show: show, __keys: keys, __travel: travel,
   /** Step the game by hand (for checking while the page is in the background), then draw. */
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {
       step(world, { left: false, right: false, jump: false, lash: false, ...inp }, DT); onEvents(world);
       if (pro) { pro.run.wake(); pro.run.events(world); pro.run.update(world, DT); }
+      if (trial) { trial.run.events(world); trial.run.update(world, DT); if (trial.run.over) { void endTrial(); break; } }
       const p = world.player;
-      camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro ? 0.58 : 0.4) + p.face * (pro ? 28 : 70)));
+      camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro || trial ? 0.58 : 0.4) + p.face * (pro || trial ? 28 : 70)));
       camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
       if (banner) banner.t -= DT;
       if (arrival) { arrival.t -= DT; if (arrival.t <= 0) arrival = null; }

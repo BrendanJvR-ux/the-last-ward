@@ -136,3 +136,14 @@ body.sprig { display: flex; align-items: center; justify-content: center; }
 .ending figcaption { display: flex; flex-direction: column; font-size: 14px; }
 .ending figcaption small { font-style: italic; opacity: 0.8; }
 .ending.locked { opacity: 0.6; }
+/* Sprig's Trials */
+.trials .trial-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0; }
+.trials .trial { border: 1px solid rgba(58,34,18,0.35); padding: 10px 12px; background: rgba(255,250,236,0.55); }
+.trials .trial h2 { margin: 0 0 4px; }
+.trials .trial p { margin: 0 0 8px; font-size: 15px; }
+.trials .seed { display: inline-flex; align-items: center; gap: 6px; font-style: italic; }
+.trials .seed input { width: 8em; font: inherit; padding: 4px 6px; border: 1px solid rgba(58,34,18,0.5); background: #fffaf0; }
+.trials .challenge { border: 2px dashed #9a2a1a; padding: 8px 12px; margin: 8px 0; background: rgba(255,240,220,0.7); }
+.trials .records { margin: 4px 0 8px; padding-left: 1.2em; font-size: 15px; }
+.trials canvas.card { width: 100%; max-width: 720px; display: block; margin: 6px auto; border: 1px solid rgba(58,34,18,0.4); }
+@media (max-width: 760px) { .trials .trial-list { grid-template-columns: 1fr; } }
