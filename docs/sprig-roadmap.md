@@ -1,0 +1,112 @@
+# Sprig: audit and phased roadmap
+
+A plan for growing Sprig from a finished storybook platformer into a shareable, replayable indie game, without losing what it already is.
+
+## 1. Audit: what exists today
+
+**Engine.** About 6,000 lines of TypeScript. It uses Canvas 2D and Vite, and deploys to GitHub Pages.
+- `world.ts` is a pure simulation, stepped at a fixed 1/120 s. Physics are frame-rate independent.
+- Drawing is separate: `draw.ts`, `scenery.ts`, `bosses*.ts`, `chapters-art.ts`, `cape.ts` and `winelands.ts`.
+- `main.ts` holds the loop, screens and events (sound, saves, banners).
+- 181 Vitest tests and a balance toolkit (`tests/balance-sim`) cover the simulation.
+
+**Movement.**
+- Already in: coyote time (100 ms), jump buffer (120 ms), variable jump height (jump cut), separate ground and air acceleration, fall-speed cap (950), ladders, moving platforms and lifts, and a double jump (Scout path, Leaf Glide).
+- Missing: skid and turn feel, apex hang, any look-ahead in the camera beyond facing direction, and every kind of presentation feedback (shake, hit-stop, particles, squash).
+
+**Sprig.** Drawn in ink each frame: a protea head, a leaf cloak, a red scarf and gear.
+- He has five forms (little, sprout, scout, knight, bloom) and visible armour, weapons and spell glow.
+- Missing: idle life (breathing, blinking, looking around), a look that responds to his condition, and reactions.
+
+**Content.**
+- Hollow Green hub, 15 chapters, each with an objective and a boss, plus the Downs.
+- Story, NPC talk, quests, a shop with 5 gear slots, a level-up path with growth upgrades, the journal and remappable keys.
+- Every boss shares one state machine (stalk / spear / leap / horn / winded), tuned per boss with summons, shot kinds and rings.
+
+**Saves.** `sprig.save` in localStorage, with field-by-field defaults on load. There is no explicit version number yet.
+
+**Gaps against the brief.**
+- No root-traversal abilities.
+- No prologue: the game starts in Hollow Green.
+- Bosses are one shared pattern with different tuning, and have no phases or set pieces.
+- No challenge modes, sharing, corruption system, settings for motion or flashes, analytics, controller support or touch controls. (A d-pad overlay exists; check before rebuilding.)
+
+## 2. Guiding rules
+
+- Preserve the story, saves, gear, progression and art identity. Extend; don't rebuild.
+- The simulation stays pure and testable. Effects that are only for show (particles, shake, squash) live in a render-side module and never change gameplay.
+- Each feature ships behind tests, is checked in the browser, and is deployed only on request.
+- The first five minutes matter more than more content.
+- Never fake data: no invented rankings, players or statistics.
+
+## 3. Phases
+
+### Phase 1: core gameplay (in progress)
+
+| Item | Status |
+|---|---|
+| Movement: coyote 120 ms, buffer 150 ms, apex hang, skid on turn-around | Done |
+| Feel module (`juice.ts`): pooled particles (dust, leaves, ink), trauma-based shake, hit-stop, squash and stretch, landing compression | Done |
+| Camera: velocity look-ahead and look-down while falling | Done |
+| Comfort settings: shake, flashes, camera motion | Done |
+| Sprig: about 20% larger on screen with an unchanged hitbox; breathing, blinking, looking around, a butterfly that comes to bother him, falling asleep, startled awake | Done |
+| Sprig: condition looks (leaves wilt as hearts fall, half-shut eyes and trembling on the last heart, leaves dropping when low) | Done |
+| Sprig: poses for running lean, skid, swinging | Done |
+| Abilities: **Flower Bounce** (protea pads in the Old Wood and on the Mountain Road; hold jump to go higher) | Done |
+| Abilities: **Vine Swing** (unlocked when Old Gnarl falls; knots in the Old Wood and on the Mountain Road; hold the whip to swing, momentum kept on release, a jump off it adds lift) | Done |
+| Contextual prompts the first time a pad or knot is near, using the player's own keys | Done |
+| Abilities: Seed Platforms, Root Burrow, Protective Bark, Living Bridges | Next |
+| Poses still to draw: climbing, casting, hurt, celebrating | Next |
+| Poison and corruption looks | Waits for Phase 5 systems |
+| Pads and knots in chapters 3–15 | Next, alongside the level work |
+
+Seed Platforms, Root Burrow, Protective Bark and Living Bridges each need level spaces built for them, so they come with the level work in Phase 2. That way each is taught where it is introduced.
+
+### Phase 2: first impressions
+
+- A playable 60-second prologue: waking in the wood, a pursuer, collapsing ground, learning a root ability, a near miss, then tumbling into Hollow Green.
+- The prologue can be skipped once seen, can be replayed from the journal, and never touches existing saves.
+- Contextual prompts for each ability where it is first needed.
+- Up to seven parallax layers and ambient life (pollen, birds, chimney smoke, fog), within a budget, and never over gameplay.
+- Adaptive music states: explore, danger, chase, boss, low health.
+
+### Phase 3: signature encounter
+
+- Rebuild one boss as a true multi-phase set piece. Old Gnarl is the candidate: the first boss, and he can carry a forest on his back.
+- Comic, collectible defeat vignettes and "The Many Unfortunate Endings of Sprig" journal page.
+- Retries under one second. Defeat vignettes can be skipped.
+
+### Phase 4: shareable play
+
+- **Sprig's Trials** menu with:
+  - **The Great Chase**: seeded, validated obstacle sections; a validator proves every generated section can be finished.
+  - **Daily Escape**: a date seed.
+- Local personal records; illustrated result cards (copy, download, Web Share); challenge links (`?trial=chase&seed=…&v=…`) with validation and version handling.
+- Highlight clips from a rolling canvas recording (MediaRecorder), where the browser supports it, with a screenshot fallback.
+- Nothing is uploaded automatically.
+
+### Phase 5: campaign depth
+
+- The corruption system (0–100%) and its look, abilities, villager reactions and endings, with clear warnings and chances to purify.
+- Secrets and a discovery journal.
+- The recurring hadeda.
+- Boss phases for the remaining 14 bosses, two per release.
+
+### Phase 6: replayability
+
+- Endless Ascent, One Leaf, Boss Rush, Ghost Race (recording inputs from the deterministic simulation) and Weekly Trials.
+- Cosmetics (scarves, crowns, trails), illustrated achievements, New Game Plus, chapter select and a speedrun timer.
+
+### Phase 7: commercial polish
+
+- Gamepad API, touch layout, fullscreen, high-contrast cues.
+- Versioned saves with migration and backup.
+- Performance budgets (particle caps, off-screen culling).
+- Local-only playtest metrics: time to first move, deaths by place, retries, ability use.
+
+## 4. Risks and limits
+
+- **Art cost.** Everything is drawn by code in ink. New creatures and poses are code, so each one costs real work. Scope per release accordingly.
+- **Balance.** New traversal must not trivialise the 15 chapters. The balance toolkit and bot should be extended with each ability.
+- **Clip recording.** This depends on the browser (MediaRecorder with canvas capture). Safari support is partial, so a screenshot or result-card fallback is required.
+- **Global leaderboards** need a backend. Until one exists, records stay local, by design.

@@ -3,12 +3,13 @@
 // X/J for the close weapon, C/K for the ranged one, V/L to cast a spell, Q or Tab for the journal. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
-import { step, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
+import { step, vineTarget, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
 import { enterArea } from './areas';
 import { talk, marks } from './talk';
 import { NPC_NAME, setUseKeyLabel } from './scenery';
 import { ACTIONS, loadBindings, saveBindings, defaultBindings, bind, unbind, codesOf, jumpCodes, keyName, keysFor, RESERVED, type Action } from './controls';
 import { hadedaPortrait } from './cape';
+import { Juice, loadPrefs, savePrefs, type Prefs } from './juice';
 import { arrivalCard, leavingLine, type Arrival } from './arrive';
 import { CHAPTERS, chapterOf, type Chapter } from './story';
 import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
@@ -29,7 +30,9 @@ type Screen = 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sp
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
 let backTo: 'title' | 'play' = 'title';
-let camX = 0, camY = 166;
+let camX = 0, camY = 166, lookX = 0;
+/** The feel layer: particles, shake, hit-stop and Sprig's idle life. */
+const juice = new Juice(loadPrefs());
 let banner: { text: string; t: number } | null = null;
 let offer: UpgradeId[] = [];
 /** A fade between areas: counts down while the next one comes in. */
@@ -168,9 +171,14 @@ const sfx = {
 // ── what happens in a run feeds the save ──
 function onEvents(w: World) {
   const mul = w.stats.sapMul;
+  juice.events(w);
   for (const e of w.events) {
     switch (e.kind) {
       case 'jump': sfx.tone(300, 620, 0.14, 'triangle', 0.08); break;
+      case 'bounce': sfx.tone(260, 900, 0.28, 'triangle', 0.09); sfx.noise(0.08, 2200, 0.05); break;
+      case 'vine': sfx.noise(0.1, 3200, 0.1); sfx.tone(180, 140, 0.18, 'triangle', 0.05); break;
+      case 'unvine': sfx.noise(0.06, 1400, 0.04); break;
+      case 'skid': sfx.noise(0.16, 700, 0.06); break;
       case 'land': sfx.noise(0.06, 400, 0.08); break;
       case 'lash': sfx.noise(0.18, 2400, 0.1); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
@@ -468,6 +476,24 @@ function sprigPanel() {
   wire(); portraits();
 }
 /** The Controls panel: every action with its two keys. Click a key, then press the new one. */
+/** Abilities are taught where they are first needed, once each, with the player's own keys. */
+const taught = new Set<string>((() => { try { return JSON.parse(localStorage.getItem('sprig.taught') ?? '[]') as string[]; } catch { return []; } })());
+function teach(w: World) {
+  const p = w.player, once = (id: string, text: string) => {
+    if (taught.has(id) || (banner && banner.t > 0)) return;
+    taught.add(id); try { localStorage.setItem('sprig.taught', JSON.stringify([...taught])); } catch { /* fine */ }
+    banner = { text, t: 4.5 };
+  };
+  if (vineTarget(w, p) >= 0 && !p.swing) once('vine', `Hold ${keysFor(binds, 'lash')} in the air to swing from the knot`);
+  if (w.blooms.some((b) => Math.abs(b.x + b.w / 2 - (p.x + p.w / 2)) < 260)) once('bloom', `Land on the protea to bounce: hold ${keysFor(binds, 'jump')} to go higher`);
+}
+/** Screen shake, flashes and how far the camera leads: each one click to change, kept between visits. */
+function comfortRows(P: Prefs) {
+  const row = (k: string, name: string, val: string) => `<div class="bind"><span>${name}</span><button class="keycap" data-pref="${k}" aria-label="${name}: ${val}. Click to change.">${val}</button></div>`;
+  return row('shake', 'Screen shake', P.shake === 1 ? 'Full' : P.shake === 0.5 ? 'Gentle' : 'Off')
+    + row('flash', 'Flashes', P.flash ? 'On' : 'Off')
+    + row('camera', 'Camera movement', P.camera === 1 ? 'Full' : 'Calm');
+}
 function controlsPanel(note = '') {
   const slot = (a: Action, i: 0 | 1) => {
     const on = listening && listening.action === a && listening.slot === i;
@@ -478,12 +504,22 @@ function controlsPanel(note = '') {
     <p class="lede">Click a key, then press the one you want. Backspace clears it, Escape cancels. A key already in use moves to its new action. Escape always pauses.</p>
     ${note ? `<p class="note">${esc(note)}</p>` : ''}
     <div class="binds">${ACTIONS.map(({ id, name }) => `<div class="bind"><span>${esc(name)}</span>${slot(id, 0)}${slot(id, 1)}</div>`).join('')}</div>
+    <h2>Comfort</h2>
+    <div class="binds">${comfortRows(juice.prefs)}</div>
     <nav class="row"><button data-go="${backTo}" autofocus>Done</button><button data-reset-keys class="quiet">Back to the usual keys</button></nav>
   </section>`;
   ui.querySelectorAll<HTMLButtonElement>('[data-bind]').forEach((b) => b.addEventListener('click', () => {
     const [a, i] = b.dataset.bind!.split(':');
     listening = { action: a as Action, slot: Number(i) as 0 | 1 };
     controlsPanel();
+  }));
+  ui.querySelectorAll<HTMLButtonElement>('[data-pref]').forEach((b) => b.addEventListener('click', () => {
+    const P = juice.prefs, k = b.dataset.pref;
+    if (k === 'shake') P.shake = P.shake === 1 ? 0.5 : P.shake === 0.5 ? 0 : 1;
+    if (k === 'flash') P.flash = !P.flash;
+    if (k === 'camera') P.camera = P.camera === 1 ? 0.5 : 1;
+    savePrefs(P); controlsPanel();
+    ui.querySelector<HTMLButtonElement>(`[data-pref="${k}"]`)?.focus();
   }));
   ui.querySelector<HTMLButtonElement>('[data-reset-keys]')!.addEventListener('click', () => { binds = defaultBindings(); listening = null; saveBindings(binds); labelKeys(); controlsPanel('The usual keys are back.'); });
   wire();
@@ -566,6 +602,8 @@ function frame(now: number) {
   if (screen === 'play' && leaving) {
     acc = 0; leaving.t -= dt; fade = Math.min(1, 1 - leaving.t / LEAVE);
     if (leaving.t <= 0) { const l = leaving; leaving = null; travel(l.to, l.entry); if (l.heal) world.player.hp = world.stats.hearts; }
+  } else if (screen === 'play' && juice.stop > 0) {
+    juice.stop -= dt; acc = 0; // a hit lands: the world holds still for a few hundredths of a second
   } else if (screen === 'play') {
     acc += dt;
     while (acc >= DT) {
@@ -577,11 +615,17 @@ function frame(now: number) {
   if (!leaving) fade = Math.max(0, fade - dt * 1.8);
   if (banner && screen === 'play') banner.t -= dt;
   if (arrival && screen === 'play' && !leaving) { arrival.t -= dt; if (banner && banner.t > 0) arrival.t = Math.min(arrival.t, 0.6); if (arrival.t <= 0) arrival = null; }
+  juice.update(dt, world, screen === 'play');
+  if (screen === 'play' && !leaving) teach(world);
   const p = world.player;
-  const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + p.face * 70));
+  // the camera leads where he is going: a little ahead of his facing, further ahead the faster he runs, and down when he drops
+  const cm = juice.prefs.camera;
+  lookX += ((p.face * 55 + Math.max(-90, Math.min(90, p.vx * 0.3))) * cm - lookX) * Math.min(1, dt * 2.5);
+  const target = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * 0.4 + lookX + (1 - cm) * p.face * 30));
   camX += (target - camX) * Math.min(1, dt * 5);
-  const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));
-  camY += (ty - camY) * Math.min(1, dt * 3);
+  const drop = p.vy > 450 && !p.onGround ? Math.min(110, (p.vy - 450) * 0.3) * cm : 0;
+  const ty = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6 + drop));
+  camY += (ty - camY) * Math.min(1, dt * (drop ? 5 : 3));
   const LEVEL_FOR: Record<AreaId, 'fields' | 'keep' | 'fen' | 'barrows' | 'courtyard'> = { green: 'fields', downs: 'fields', tunnel: 'keep', wood: 'fen', barrows: 'barrows', mountain: 'fields', vines: 'fields',
     vlei: 'fen', fourteen: 'keep', pans: 'fields', pass: 'keep', light: 'barrows', gorge: 'fields', kite: 'fields', ward: 'courtyard', keep: 'keep', lane: 'courtyard' };
   sound.update({ level: LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
@@ -590,7 +634,13 @@ function frame(now: number) {
 }
 function draw(t: number) {
   ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0);
-  drawWorld(ctx, world, layers, camX, camY, t, marks(save), save.quests.sails === 'done');
+  const sh = screen === 'play' ? juice.offset(t) : { x: 0, y: 0 };
+  drawWorld(ctx, world, layers, Math.max(0, camX + sh.x), Math.max(0, camY + sh.y), t, marks(save), save.quests.sails === 'done', juice);
+  if (juice.hurtGlow > 0 && juice.prefs.flash) {
+    const g = ctx.createRadialGradient(VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.45, VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.95);
+    g.addColorStop(0, 'rgba(163,32,31,0)'); g.addColorStop(1, `rgba(163,32,31,${0.32 * juice.hurtGlow})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  }
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
@@ -613,7 +663,7 @@ requestAnimationFrame(frame);
 
 // debug hooks for checking in a browser
 Object.assign(window, {
-  __sprig: () => world, __save: () => save, __show: show, __keys: keys, __travel: travel,
+  __sprig: () => world, __save: () => save, __juice: () => juice, __show: show, __keys: keys, __travel: travel,
   /** Step the game by hand (for checking while the page is in the background), then draw. */
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {

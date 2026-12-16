@@ -262,6 +262,8 @@ export interface Stats {
   runMax: number;
   jumpV: number;
   doubleJump: boolean;
+  /** The vine: from the end of Chapter 1, Sprig's whip can catch anchors and swing. */
+  vine: boolean;
   /** Seconds of grace after a hit, and how hard hits throw you. */
   invuln: number;
   knockMul: number;
@@ -297,6 +299,7 @@ export function statsOf(s: Save): Stats {
     runMax: 290 * formSpeed * (1 + 0.08 * n('swift')) * a.speed * (s.equip.charm === 'quill' ? 1.12 : 1),
     jumpV: 780 * formJump * (1 + 0.07 * n('spring')) * (s.equip.charm === 'feather' ? 1.1 : 1),
     doubleJump: n('double') > 0 || form === 'scout' || form === 'bloom',
+    vine: s.bosses.includes('gnarl'),
     invuln: 1.1 + (n('bark') ? 0.5 : 0) + a.grace,
     knockMul: (n('bark') ? 0.6 : form === 'knight' ? 0.75 : 1) * a.knock,
     thornProof: s.equip.charm === 'acorn',

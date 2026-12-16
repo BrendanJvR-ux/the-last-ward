@@ -4,7 +4,9 @@ import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, l
 import { capeSkyBirds } from './cape';
 import { chapterGround } from './chapters-art';
 import { drawBoss, bossShot, drawTurret, roadHome } from './bosses';
-import { arenaWalls, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
+import { bloomPad, anchorKnot, vineLine } from './roots-art';
+import type { Look } from './juice';
+import { arenaWalls, vineTarget, BOSSES, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -245,7 +247,10 @@ function sign(ctx: C, x: number, y: number, text: string) {
 
 // ── Moving things ──────────────────────────────────────────────────────────
 
-export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false) {
+/** What the feel layer adds to a frame: how Sprig is posed, and the particles drawn over the world. */
+export interface Fx { look: Look; draw(ctx: C): void }
+
+export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
   if (L.open) ambientFar(ctx, L, camX, camY, t);
@@ -256,6 +261,9 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.drawImage(L.stage, 0, 0);
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
   for (const c of w.checkpoints) lanternPost(ctx, c.x, c.y, c.lit, t);
+  const reach = vineTarget(w, w.player);
+  w.anchors.forEach((a, i) => anchorKnot(ctx, a, t, i === reach && !w.player.swing, w.stats.vine));
+  for (const b of w.blooms) bloomPad(ctx, b, t);
   if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
@@ -268,7 +276,9 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   for (const d of w.drops) dropInk(ctx, d, t);
   for (const c of w.casts) castInk(ctx, c);
-  drawSprig(ctx, w.player, t, w.stats);
+  if (w.player.swing) vineLine(ctx, w.player, w.anchors[w.player.swing.a], t);
+  drawSprig(ctx, w.player, t, w.stats, fx?.look);
+  fx?.draw(ctx);
   for (const fl of w.floats) {
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - fl.t / 1.4);
     ctx.font = 'italic 600 15px Palatino, Georgia, serif'; ctx.textAlign = 'center';
@@ -518,14 +528,23 @@ function drawFoe(ctx: C, f: Foe) {
 
 const SPRIG_R = () => rng(51);
 /** Sprig with his feet at the bottom centre of his box, drawn in his current form, posed by what he is doing. */
-export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
-  if (p.invuln > 0 && Math.floor(p.invuln * 16) % 2 === 0) return;
+export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
+  const blink = p.invuln > 0 && Math.floor(p.invuln * 16) % 2 === 0;
+  if (blink && !look?.gentle) return;
   const R = SPRIG_R();
   const form = S.form;
   const x = p.x + p.w / 2, y = p.y + p.h;
-  const size = form === 'little' ? 0.86 : form === 'bloom' ? 1.1 : 1.05;
-  ctx.save(); ctx.translate(x, y); ctx.scale(p.face * size, size);
+  // drawn about a fifth larger than his body (the hitbox is unchanged), so he reads at a glance
+  const size = (form === 'little' ? 0.86 : form === 'bloom' ? 1.1 : 1.05) * 1.2;
+  const health = Math.max(0, Math.min(1, p.hp / S.hearts)), weak = p.hp <= 1 && S.hearts > 1;
+  const face = look?.face || p.face;
+  ctx.save(); ctx.translate(x + (weak && p.onGround ? Math.sin(t * 38) * 0.5 : 0), y);
+  if (blink) ctx.globalAlpha = 0.45;
   groundWash(ctx, 0, 2, 16, 3, p.onGround ? 0.45 : 0.15);
+  // leaning: into a run, back on a skid, along the swing
+  const lean = p.swing ? -p.swing.ang * 0.5 * p.face : p.skidT ? 0.2 : p.onGround ? Math.min(1, Math.abs(p.vx) / S.runMax) * 0.07 : 0;
+  ctx.scale(face * size * (look?.sx ?? 1), size * (look?.sy ?? 1));
+  ctx.rotate(lean);
   const air = !p.onGround, rising = p.vy < 0;
   const s = p.stride, run = Math.abs(p.vx) > 20 && !air;
   const lash = p.lashT > 0 ? p.lashT / S.main.dur : 0;
@@ -535,12 +554,14 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
   // the leaf cloak, streaming back with speed (Little Sprig has only two seed leaves)
   if (form !== 'little') {
     const n = form === 'bloom' ? 6 : 4;
-    for (let i = 0; i < n; i++) leafShape(ctx, -2, -28 + i * 3, Math.PI + 0.4 + i * 0.2 - stream * 0.5 + Math.sin(t * 6 + i) * 0.05 * stream, (form === 'bloom' ? 17 : 14) - i * 2);
+    // the leaves flutter on their own, and wilt as he weakens
+    const droop = (1 - health) * 0.75;
+    for (let i = 0; i < n; i++) leafShape(ctx, -2, -28 + i * 3, Math.PI + 0.4 + i * 0.2 - stream * 0.5 - droop + Math.sin(t * (6 + i * 1.3) + i * 2.1) * (0.05 * stream + 0.035), ((form === 'bloom' ? 17 : 14) - i * 2) * (1 - droop * 0.15));
   }
   // carried weapon on the back
   if (!lash) carried(ctx, S.main.id);
   // legs
-  const legs: [number, number][] = air
+  const legs: [number, number][] = p.swing ? [[-2, 0], [4, -2]] : air
     ? (rising ? [[-6, -6], [6, -3]] : [[-5, 0], [7, -2]])
     : run ? [[Math.sin(s * 6) * 9, -Math.max(0, Math.cos(s * 6)) * 4], [-Math.sin(s * 6) * 9, -Math.max(0, -Math.cos(s * 6)) * 4]]
       : [[-5, 0], [5, 0]];
@@ -549,7 +570,7 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
   segs.push({ x1: 0, y1: hip + 1, x2: 0.5, y2: hip - 9, w: 8 * stout }, { x1: 0.5, y1: hip - 9, x2: 2, y2: hip - 16, w: 6 * stout });
   const back = run ? Math.sin(s * 6) * 5 : 0;
   segs.push({ x1: -4, y1: -28, x2: -9 - back, y2: -21, w: 2.4 }, { x1: -9 - back, y1: -21, x2: -11 - back, y2: -15, w: 1.8 });
-  const hand = lash ? mainHand(S.main.id, lash)
+  const hand = p.swing ? { x: 6, y: -52 } : lash ? mainHand(S.main.id, lash)
     : shot ? (S.ranged.id === 'sling' ? (shot < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + shot * 8 }) : { x: 16, y: -33 })
       : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
   segs.push({ x1: 4, y1: -28, x2: (4 + hand.x) / 2 + 2, y2: (hand.y - 28) / 2 - 2, w: 2.4 }, { x1: (4 + hand.x) / 2 + 2, y1: (hand.y - 28) / 2 - 2, x2: hand.x, y2: hand.y, w: 1.8 });
@@ -572,7 +593,16 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats) {
     const flap = Math.sin(t * 10) * 2 * (0.3 + stream);
     ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.bezierCurveTo(-9, -30 + flap, -13 - stream * 4, -26 - stream * 3, -18 - stream * 6, -28 - stream * 4 + flap); ctx.stroke();
   }
-  headFor(ctx, form, R);
+  headFor(ctx, form, R, (1 - health) * 0.75, t);
+  // blinking now and then, shut tight asleep, half-shut when he is worn out
+  const ex = form === 'little' ? 3 : 7, ey = form === 'little' ? -37 : -36.5, er = form === 'little' ? 3 : 2.6;
+  const blinking = look?.asleep || (t + p.x * 0.001) % 3.7 < 0.11;
+  if (blinking || weak) {
+    ctx.fillStyle = form === 'little' ? PAPER : '#e8d6b4';
+    if (blinking) { ctx.beginPath(); ctx.arc(ex, ey, er + 0.6, 0, Math.PI * 2); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(ex, ey, er + 0.6, Math.PI, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(ex - er, ey + (blinking ? 0 : -0.3)); ctx.quadraticCurveTo(ex, ey + (blinking ? 1.6 : 0.8), ex + er, ey); ctx.stroke();
+  }
   // weapons in use
   if (shot) rangedInHand(ctx, S.ranged.id, hand, shot);
   if (lash) mainInUse(ctx, S, hand, lash, R);
@@ -630,9 +660,10 @@ function castInk(ctx: C, c: Cast) {
   ctx.restore();
 }
 
-function headFor(ctx: C, form: Form, R: () => number) {
+function headFor(ctx: C, form: Form, R: () => number, droop = 0, t = 0) {
   if (form === 'little') {
-    leafShape(ctx, -1, -29, Math.PI + 0.5, 9); leafShape(ctx, 2, -29, -0.5, 9);
+    // his two seed leaves: perky when well, hanging when hurt, each on its own little flutter
+    leafShape(ctx, -1, -29, Math.PI + 0.5 - droop * 1.1 + Math.sin(t * 5.3) * 0.04, 9); leafShape(ctx, 2, -29, -0.5 + droop * 1.1 + Math.sin(t * 4.1 + 1) * 0.04, 9);
     const bud = () => { ctx.beginPath(); ctx.moveTo(-5, -30); ctx.bezierCurveTo(-7, -40, -1, -46, 1, -48); ctx.bezierCurveTo(3, -46, 9, -40, 7, -30); ctx.closePath(); };
     ctx.fillStyle = PAPER; bud(); ctx.fill(); hatch(ctx, bud, [-7, -48, 16, 18], 0.4, 1.3, 0.35, INK2);
     ctx.strokeStyle = INK; ctx.lineWidth = 0.9; bud(); ctx.stroke();

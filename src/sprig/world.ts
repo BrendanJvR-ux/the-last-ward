@@ -176,7 +176,17 @@ export interface Player extends Rect {
   spellT: number;
   /** The last firm ground he stood on, a step in from its edge: where a fall into a pit puts him back. */
   safe?: { x: number; y: number };
+  /** Swinging on a vine from an anchor: which one, the vine's length, its angle from straight down and how fast that turns. */
+  swing?: { a: number; len: number; ang: number; av: number } | null;
+  /** Seconds since a skid began (for the dust and the pose), 0 when not skidding. */
+  skidT?: number;
+  /** Thrown up by a pad or off a vine: letting go of jump does not cut this rise short. */
+  launch?: boolean;
 }
+/** A giant protea on the ground: land on it from above and it flings Sprig up. t counts since it last fired. */
+export interface Bloom { x: number; y: number; w: number; t: number }
+/** A knot in a branch that Sprig's vine can catch and swing from. */
+export interface Anchor { x: number; y: number }
 export interface Leaf { x: number; y: number; got: boolean; t: number }
 /** Something a fallen creep leaves behind: a Gilded Leaf, or protea nectar that heals a heart. They fade after a while. */
 export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number; vx: number; vy: number; t: number; onGround: boolean; w: number; h: number }
@@ -266,6 +276,9 @@ export interface World {
   kills: number; foesTotal: number;
   leaves: Leaf[];
   checkpoints: Checkpoint[];
+  /** Protea pads that bounce, and anchors for the vine. */
+  blooms: Bloom[];
+  anchors: Anchor[];
   goal: Rect;
   player: Player;
   spawn: { x: number; y: number };
@@ -275,7 +288,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean };
 }
@@ -286,7 +299,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], seeds: [], drops: [], floats: [], casts: [],
-    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
+    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
@@ -301,8 +314,16 @@ export const P = {
   jumpV: 780,
   /** Let go of jump early and the rise is cut short: hold for a full jump. */
   jumpCut: 0.45,
-  coyote: 0.1,
-  buffer: 0.12,
+  coyote: 0.12,
+  buffer: 0.15,
+  /** Holding jump near the top of a jump hangs a moment: less gravity while slow at the apex. */
+  apex: { speed: 110, gravity: 0.55 },
+  /** Turning around on the ground bites harder than running on, and kicks up a skid. */
+  turn: 2.4,
+  /** A protea pad's launch, as a share of the jump (more if jump is held as he lands on it). */
+  bounce: { v: 1.35, held: 1.62 },
+  /** The vine: how far it reaches to an anchor, the shortest and longest swing, a push from left/right, and the kick from letting go with a jump. */
+  vine: { reach: 200, min: 70, max: 190, push: 2.6, damp: 0.25, kick: 240 },
   hp: 3,
   invuln: 1.1,
   knock: { x: 280, y: 420 },
@@ -565,7 +586,7 @@ export function step(w: World, input: Input, dt: number) {
   w.time += dt;
   const p = w.player, S = w.stats;
   const jumpPressed = input.jump && !w.held.jump;
-  const lashPressed = input.lash && !w.held.lash;
+  let lashPressed = input.lash && !w.held.lash;
   const slingPressed = !!input.sling && !w.held.sling;
   const interactPressed = !!input.interact && !w.held.interact;
   const castPressed = !!input.cast && !w.held.cast;
@@ -586,10 +607,18 @@ export function step(w: World, input: Input, dt: number) {
   }
   if (p.riding) { p.x += p.riding.dx; if (p.riding.lift) p.y += p.riding.lift.dy; }
 
-  // run
+  // the vine: catch an anchor with the whip in mid-air, swing while it is held
   const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  if (!p.swing && lashPressed && grabVine(w, p)) lashPressed = false;
+  const swinging = !!p.swing && swingVine(w, p, input, want, jumpPressed, dt);
+  if (!swinging) {
+  // run
   if (want) p.face = want > 0 ? 1 : -1;
-  const accel = p.onGround ? P.accelGround : P.accelAir;
+  // turning about on the ground bites harder, and skids
+  const turning = p.onGround && want !== 0 && p.vx * want < -60;
+  if (turning && !p.skidT && Math.abs(p.vx) > 160) w.events.push({ kind: 'skid', x: p.x + p.w / 2, y: p.y + p.h });
+  p.skidT = turning ? (p.skidT ?? 0) + dt : 0;
+  const accel = p.onGround ? P.accelGround * (turning ? P.turn : 1) : P.accelAir;
   if (want) p.vx = clamp(p.vx + want * accel * dt, -S.runMax, S.runMax);
   else if (p.onGround) p.vx = approach(p.vx, 0, P.friction * dt);
   else p.vx = approach(p.vx, 0, P.friction * 0.25 * dt);
@@ -606,7 +635,8 @@ export function step(w: World, input: Input, dt: number) {
     p.airJumps--; p.vy = -S.jumpV * 0.88; p.jumpBuf = 0;
     w.events.push({ kind: 'jump', x: p.x, y: p.y });
   }
-  if (!input.jump && p.vy < 0) p.vy *= Math.pow(P.jumpCut, dt * 30); // a short tap is a short hop
+  if (p.vy >= 0 || p.onGround) p.launch = false;
+  if (!input.jump && p.vy < 0 && !p.launch) p.vy *= Math.pow(P.jumpCut, dt * 30); // a short tap is a short hop
 
   // ladders: up or down on one to climb it; a jump or walking off the top lets go
   const ladder = w.ladders.find((l) => overlap({ x: p.x + p.w / 2 - 2, y: p.y, w: 4, h: p.h }, l));
@@ -620,13 +650,17 @@ export function step(w: World, input: Input, dt: number) {
       if (input.up && p.y + p.h <= ladder.y + 2) { p.climbing = false; p.vy = 0; p.y = ladder.y - p.h; }
     }
   }
-  // gravity and movement against the stage
-  if (!p.climbing) p.vy = Math.min(P.fallMax, p.vy + P.gravity * dt);
-  const wasGround = p.onGround;
+  // gravity and movement against the stage (lighter at the top of a held jump, for a moment's hang)
+  const hang = input.jump && Math.abs(p.vy) < P.apex.speed && !p.onGround ? P.apex.gravity : 1;
+  if (!p.climbing) p.vy = Math.min(P.fallMax, p.vy + P.gravity * hang * dt);
+  const wasGround = p.onGround, prevFeet = p.y + p.h, landV = p.vy;
   if (p.climbing) { p.y += p.vy * dt; p.onGround = false; if (p.y + p.h >= ladder!.y + ladder!.h && input.down) p.climbing = false; }
   else moveBody(w, p, dt, true);
-  if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y });
+  if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y, n: Math.round(landV) });
+  bloomBounce(w, p, prevFeet, input.jump);
   p.stride = p.onGround && Math.abs(p.vx) > 20 ? p.stride + Math.abs(p.vx) * dt * 0.06 : p.onGround ? 0 : p.stride;
+  }
+  for (const b of w.blooms) b.t += dt;
 
   // the root whip
   p.lashCd = Math.max(0, p.lashCd - dt);
@@ -1142,6 +1176,69 @@ function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolea
     if (!overlap(b, m)) continue;
     if (b.vy >= 0 && prevBottom <= m.y + 2 + Math.abs(m.dx) + Math.abs(m.lift?.dy ?? 0) + 4) { b.y = m.y - b.h; b.vy = 0; b.onGround = true; if (isPlayer) (b as Player).riding = m; }
   }
+}
+
+/** A protea pad fires when Sprig comes down onto its crown from above. */
+function bloomBounce(w: World, p: Player, prevFeet: number, held: boolean) {
+  const feet = p.y + p.h;
+  for (const b of w.blooms) {
+    if (prevFeet > b.y + 2 || feet < b.y || p.x + p.w < b.x || p.x > b.x + b.w) continue;
+    if (!p.onGround && p.vy <= 0) continue;
+    p.y = b.y - p.h; p.vy = -w.stats.jumpV * (held ? P.bounce.held : P.bounce.v); p.onGround = false; p.riding = null; p.coyote = 0;
+    p.airJumps = w.stats.doubleJump ? 1 : 0; b.t = 0; p.launch = true;
+    w.events.push({ kind: 'bounce', x: b.x + b.w / 2, y: b.y });
+    return;
+  }
+}
+
+/** The nearest anchor the vine can reach: above Sprig, and within reach. */
+export function vineTarget(w: World, p: Player): number {
+  if (!w.stats.vine || p.onGround || p.climbing) return -1;
+  const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  let best = -1, bd = P.vine.reach;
+  w.anchors.forEach((a, i) => { const d = Math.hypot(a.x - cx, a.y - cy); if (a.y < cy - 20 && d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+function grabVine(w: World, p: Player): boolean {
+  const i = vineTarget(w, p);
+  if (i < 0) return false;
+  const a = w.anchors[i], cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  const len = clamp(Math.hypot(cx - a.x, cy - a.y), P.vine.min, P.vine.max);
+  const ang = Math.atan2(cx - a.x, cy - a.y);
+  // keep the speed he came in with, turned along the swing
+  const av = (p.vx * Math.cos(ang) - p.vy * Math.sin(ang)) / len;
+  p.swing = { a: i, len, ang, av }; p.lashT = 0;
+  w.events.push({ kind: 'vine', x: a.x, y: a.y });
+  return true;
+}
+
+/** One step of the swing; false once he has let go (or struck something), leaving his speed with him. */
+function swingVine(w: World, p: Player, input: Input, want: number, jumpPressed: boolean, dt: number): boolean {
+  const sw = p.swing!, a = w.anchors[sw.a], V = P.vine;
+  const letGo = () => { p.swing = null; p.launch = true; p.airJumps = w.stats.doubleJump ? 1 : 0; w.events.push({ kind: 'unvine', x: p.x, y: p.y }); };
+  if (!input.lash || jumpPressed) {
+    if (jumpPressed) { p.vy = Math.min(p.vy, 0) - V.kick; w.events.push({ kind: 'jump', x: p.x, y: p.y }); }
+    letGo(); return false;
+  }
+  if (want) p.face = want > 0 ? 1 : -1;
+  const acc = -(P.gravity / sw.len) * Math.sin(sw.ang) + want * V.push * Math.cos(sw.ang);
+  sw.av += acc * dt; sw.av *= Math.exp(-V.damp * dt);
+  sw.ang = clamp(sw.ang + sw.av * dt, -1.5, 1.5);
+  if (Math.abs(sw.ang) >= 1.5) sw.av = 0;
+  const tx = a.x + Math.sin(sw.ang) * sw.len - p.w / 2, ty = a.y + Math.cos(sw.ang) * sw.len - p.h / 2;
+  p.vx = (tx - p.x) / dt; p.vy = (ty - p.y) / dt;
+  const ox = p.x, oy = p.y;
+  moveBody(w, p, dt, true);
+  // struck a wall or set down on the ground: the vine lets go
+  if (p.onGround || Math.abs(p.x - tx) > 1 || Math.abs(p.y - ty) > 1) {
+    p.vx = (p.x - ox) / dt; p.vy = Math.max(-400, (p.y - oy) / dt);
+    letGo(); return true;
+  }
+  // his speed along the swing, so letting go keeps the momentum
+  p.vx = Math.cos(sw.ang) * sw.av * sw.len; p.vy = -Math.sin(sw.ang) * sw.av * sw.len;
+  p.stride += dt * 4;
+  return true;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

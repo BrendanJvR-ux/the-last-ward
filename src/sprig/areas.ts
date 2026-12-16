@@ -246,6 +246,10 @@ function build(area: AreaId, stats: Stats): World {
       w.boss = newBoss('gnarl', { x0: 1460, x1: 2260, floor: G, wallH: 900 }, 1700);
       w.decor.push(...[100, 520, 1300, 1700, 2000, 2400].map((x, i) => ({ kind: 'tree' as const, x, y: G, h: 1.4 + (i % 3) * 0.3 })), { kind: 'sign', x: 200, y: G, text: ['← the Mountain Road'] });
       w.checkpoints.push({ x: 2400, y: G, lit: false });
+      // giant proteas under the trees: land on one and it throws Sprig up toward the platforms
+      w.blooms.push({ x: 1104, y: G - 30, w: 56, t: 9 }, { x: 554, y: G - 30, w: 56, t: 9 });
+      // knots high in the crowns, for a vine once he has one (a way up to the sail without the ladders)
+      w.anchors.push({ x: 1560, y: 150 }, { x: 1790, y: 70 });
       return w;
     }
 
@@ -281,6 +285,9 @@ function build(area: AreaId, stats: Stats): World {
         { id: 'egg_rockfall', kind: 'egg', x: 40, y: G - 30, w: 24, h: 30, got: false },
       );
       w.checkpoints.push({ x: 1900, y: G, lit: false }, { x: 960, y: 560, lit: false });
+      // a stone pine leaning over the pit, and a knot under the lookout, for the vine
+      w.anchors.push({ x: 1340, y: 290 }, { x: 1975, y: 160 });
+      w.blooms.push({ x: 2554, y: 540 - 30, w: 56, t: 9 });
       return w;
     }
 
