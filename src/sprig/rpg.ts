@@ -49,6 +49,10 @@ export interface Save {
   corruption: number;
   /** Secrets found, and hadedas startled (by place). */
   secrets: string[];
+  /** New Game Plus: how many times the road has been begun again (each makes the wild tougher). */
+  ngp: number;
+  /** Seconds played on this save (the speedrun clock), not counting the prologue or the trials. */
+  playTime: number;
 }
 
 /** The places of the world, side-on, joined at their edges and doors. */
@@ -120,7 +124,7 @@ export function newSave(): Save {
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
     area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none', eggs: 'none' },
-    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [], corruption: 0, secrets: [],
+    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [], corruption: 0, secrets: [], ngp: 0, playTime: 0,
   };
 }
 
@@ -338,3 +342,12 @@ export function loadSave(): Save {
   } catch { return newSave(); }
 }
 export function writeSave(s: Save) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode: progress lasts the session */ } }
+
+/** New Game Plus: the story begun again, keeping Sprig's growth, gear, purse and finds; the wild is tougher each time. */
+export function newGamePlus(s: Save): Save {
+  const n = newSave();
+  return { ...n, level: s.level, sap: s.sap, leaves: s.leaves, picks: [...s.picks], path: s.path, owned: structuredClone(s.owned), equip: { ...s.equip },
+    secrets: [...s.secrets], ngp: (s.ngp ?? 0) + 1, bestTime: s.bestTime, runs: s.runs, met: [...s.met] };
+}
+/** How much tougher the wild is in New Game Plus. */
+export const ngpScale = (s: Save) => 1 + 0.4 * (s.ngp ?? 0);

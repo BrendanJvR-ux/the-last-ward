@@ -121,10 +121,20 @@ All seven root abilities now work, and each is taught by a one-time prompt where
   - done: Old Gnarl (three phases), the Burrow Mother (root spikes from half) and the Barrow-Wight (falling wisps from half), each still won 6 out of 6 or better by the balance bot;
   - not yet: the other 12 bosses, two per release.
 
-### Phase 6: replayability
+### Phase 6: replayability (done)
 
-- Endless Ascent, One Leaf, Boss Rush, Ghost Race (recording inputs from the deterministic simulation) and Weekly Trials.
-- Cosmetics (scarves, crowns, trails), illustrated achievements, New Game Plus, chapter select and a speedrun timer.
+- **Done.** New trials:
+  - **One Leaf:** a single hurt or fall ends it.
+  - **Weekly Trial:** a year-and-week seed.
+  - **Boss Rush:** every boss already beaten, back to back, fought as Sprig is now, with one heart back between fights. A death ends it.
+  - **Endless Ascent:** floor after floor to climb, each one screen tall (the renderer paints the stage one screen high), with a thorn rising faster on each floor. The climbing bot proves every floor; if no variant passes at a difficulty, an easier one is offered. Scored by floors.
+- **Done.** Ghost Race: a best run's inputs are recorded (run-length coded, 10 courses kept) and replayed in a second world on the next run, drawn as a pale Sprig. A test proves a replay retraces the run exactly; the simulation is deterministic on these courses.
+- **Done.** Feats and cosmetics:
+  - 14 feats shown as wax seals, worked out from the save, the endings and the trial records (nothing is counted twice);
+  - they unlock scarves (red, blue, gold, moss), crowns (daisy, acorn, thorn) and trails (petals, sparks), chosen in the wardrobe.
+- **Done.** New Game Plus (from the journal once the Keeper falls): Sprig keeps his level, gear, leaves and finds; the story starts over; the wild has 40% more hearts on each round.
+- **Done.** Chapter select: the Waystone opens from the title as well.
+- **Done.** Speedrun timer (Controls, "Speedrun timer"): total play time on the save, a split for the current place, and the best time to the Keeper.
 
 ### Phase 7: commercial polish
 

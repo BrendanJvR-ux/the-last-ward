@@ -4,18 +4,29 @@
 import './sprig.css';
 import { Ambience } from '../audio';
 import { step, vineTarget, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
-import { enterArea } from './areas';
+import { enterArea, ENTRIES } from './areas';
 import { talk, marks } from './talk';
 import { NPC_NAME, setUseKeyLabel } from './scenery';
 import { ACTIONS, loadBindings, saveBindings, defaultBindings, bind, unbind, codesOf, jumpCodes, keyName, keysFor, RESERVED, type Action } from './controls';
 import { hadedaPortrait } from './cape';
 import { Juice, loadPrefs, savePrefs, type Prefs } from './juice';
 import { arrivalCard, leavingLine, type Arrival } from './arrive';
-import { CHAPTERS, chapterOf, type Chapter } from './story';
+import { CHAPTERS, chapterOf, tokenIds, type Chapter } from './story';
 import { Prologue, prologueWorld, dawn } from './prologue';
 import { MoodTracker } from './mood';
-import { TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
+import { GhostTape, GhostPlayer, loadGhost, saveGhost, floorFor, byScore, TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
 import { Clip, saveBlob } from './clip';
+import { FEATS, earned, wardrobe, newlyEarned, loadStyle, saveStyle, giftName, sealInk, type Style } from './feats';
+/** What Sprig wears (a scarf, a crown, a trail), unlocked by feats. */
+let style: Style = loadStyle();
+queueMicrotask(() => { overlays.style = style; });
+const featCtx = () => ({ save: trial ? trial.back.save : save, endings: loadEndings(), records: loadRecords(), prologue: prologueSeen() });
+/** Announce feats newly earned (one banner names them all). */
+function checkFeats() {
+  if (pro) return;
+  const fresh = newlyEarned(featCtx());
+  if (fresh.length) { banner = { text: `Feat: ${fresh.map((f) => f.name + (f.gives ? ` (unlocks ${giftName(f.gives)})` : '')).join(' · ')}`, t: 4.5 }; sfx.chord([523, 784, 1046]); }
+}
 import { BLIGHT, shiftBlight, bandOf, reaction, ENDING_LINE, BAND_NAME } from './blight';
 import { SECRET_AREAS, HADEDA_AREAS, secretId, hadedaId, hint } from './secrets';
 /** The thorn moves: say so when it crosses a line, and let its effects take hold. */
@@ -28,13 +39,16 @@ function blight(d: number) {
 import { ENDINGS, endingFor, collectEnding, loadEndings, drawVignette, doodle, VIGNETTE, type Ending } from './endings';
 /** The defeat card on screen, if any: Sprig is already back at the lantern beneath it. */
 let vignette: { e: Ending; t: number; fresh: boolean } | null = null;
+/** Time in this place since arriving: the chapter split for the speedrun clock. */
+let splitT = 0;
 const mood = new MoodTracker();
 import { nightOver, captionInk } from './chase-art';
-import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, type Layers } from './draw';
+import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, overlays, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
   AREA_NAME, QUESTS, LEVELS, LEVEL_SUGGEST, LEVEL_BOSS, levelOpen, levelCleared, tierOf, type Save, type UpgradeId, type Slot, type Form, type Stats, type AreaId, type QuestId,
+  newGamePlus,
 } from './rpg';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -44,7 +58,7 @@ const ui = document.getElementById('ui') as HTMLDivElement;
 let save: Save = loadSave();
 let world: World = enterArea(statsOf(save), save.area, save.entry, save);
 let layers: Layers = buildLayers(world);
-type Screen = 'trials' | 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls' | 'story';
+type Screen = 'feats' | 'trials' | 'title' | 'play' | 'paused' | 'levelup' | 'chapter' | 'shop' | 'sprig' | 'talk' | 'journal' | 'levels' | 'controls' | 'story';
 let screen: Screen = 'title';
 /** Where the shop and Sprig pages go back to. */
 let backTo: 'title' | 'play' = 'title';
@@ -72,35 +86,87 @@ const PROLOGUE_KEY = 'sprig.prologue';
 const prologueSeen = () => { try { return localStorage.getItem(PROLOGUE_KEY) === 'seen'; } catch { return false; } };
 let pro: null | { run: Prologue; first: boolean; out: number; back: { save: Save; world: World; layers: Layers; screen: Screen } } = null;
 /** Saves the player's progress, except while the prologue runs on its throwaway save. */
-function persist() { if (!pro && !trial) writeSave(save); }
+function persist() { if (!pro && !trial) { writeSave(save); checkFeats(); } }
 /** A trial under way, on a throwaway save like the prologue's; its result, once over; a challenge from a link. */
-let trial: null | { run: TrialRun; clip: Clip; back: { save: Save; world: World; layers: Layers } } = null;
+let trial: null | { run: TrialRun; clip: Clip; back: { save: Save; world: World; layers: Layers }; tape: GhostTape; ghost: { w: World; gp: GhostPlayer } | null;
+  /** Boss Rush: the places of the bosses to face, which one now, and a moment's pause after each falls. */
+  rush: { areas: AreaId[]; i: number; next: number; stats: Stats } | null } = null;
+/** Bosses already beaten, by the place each waits in (the rush faces only these). */
+const beatenPlaces = () => (Object.entries(LEVEL_BOSS) as [AreaId, BossKind][]).filter(([, k]) => k === 'huntmaster' ? save.bossBeaten : save.bosses.includes(k)).map(([a]) => a);
+/** A rush stage: the boss's place, the work done, Sprig just inside the arena. */
+function rushWorld(stats: Stats, area: AreaId): World {
+  const copy = newSave(); copy.tokens = CHAPTERS.flatMap((c) => tokenIds(c.area));
+  const w = enterArea(stats, area, Object.keys(ENTRIES[area])[0], copy), a = w.boss!.arena;
+  w.foes = []; w.turrets = [];
+  w.player.x = (a.x0 + a.x1) / 2 - (w.boss!.x > (a.x0 + a.x1) / 2 ? 160 : -160); w.player.y = a.floor - w.player.h;
+  w.spawn = { x: w.player.x, y: w.player.y };
+  return w;
+}
 let result: null | { kind: TrialKind; seed: number; won: boolean; t: number; best: number | null; pb: boolean; date: string; why: string | null; clip: Blob | null; clipExt: string } = null;
 let challenge: Challenge | null = parseChallenge(location.search);
 function startTrial(kind: TrialKind, seed: number) {
   if (!validSeed(seed)) return;
   const back = trial ? trial.back : { save, world, layers };
   trial?.clip.drop();
+  const own = statsOf(back.save);
   save = newSave();
-  const st = statsOf(save), course = courseFor(seed, st);
-  world = chaseWorld(st, seed, course.variant); layers = buildLayers(world); snapCamera();
-  trial = { run: new TrialRun(kind, seed, course.variant), clip: new Clip(), back };
+  const st = statsOf(save);
+  let variant = 0, ghost: { w: World; gp: GhostPlayer } | null = null, rush: NonNullable<typeof trial>['rush'] = null;
+  if (kind === 'ascent') world = floorFor(st, seed, 0);
+  else if (kind === 'rush') {
+    // the rush is fought as Sprig is now, against the bosses he has beaten, in the order he met them
+    const areas = beatenPlaces().sort((a, b) => LEVELS.indexOf(a) - LEVELS.indexOf(b));
+    rush = { areas, i: 0, next: 0, stats: own };
+    world = rushWorld(own, areas[0]);
+  } else {
+    variant = courseFor(seed, st).variant;
+    world = chaseWorld(st, seed, variant);
+    const tape = loadGhost(kind, seed);
+    if (tape) ghost = { w: chaseWorld(st, seed, variant), gp: new GhostPlayer(tape) };
+  }
+  layers = buildLayers(world); snapCamera();
+  trial = { run: new TrialRun(kind, seed, variant), clip: new Clip(), back, tape: new GhostTape(), ghost, rush };
+  overlays.ghost = ghost ? ghost.w.player : null;
   trial.clip.start(canvas);
   banner = null; arrival = null; vignette = null; fade = 1; keys.clear(); result = null;
   show('play');
+}
+/** After each step of a trial: the ghost, the director, the climb's next floor, the rush's next boss. True when the run is over. */
+function trialStep(inp: Input): boolean {
+  const t = trial!, r = t.run;
+  t.tape.push(inp);
+  if (t.ghost) { const g = t.ghost.gp.next(); if (g) step(t.ghost.w, g, DT); }
+  r.events(world); r.update(world, DT);
+  if (t.rush) {
+    if (world.events.some((e) => e.kind === 'bossFell')) t.rush.next = 1.6;
+    if (t.rush.next > 0 && (t.rush.next -= DT) <= 0) {
+      t.rush.i++;
+      if (t.rush.i >= t.rush.areas.length) { r.over = true; r.won = true; }
+      else { const hp = world.player.hp; world = rushWorld(t.rush.stats, t.rush.areas[t.rush.i]); world.player.hp = Math.min(world.stats.hearts, hp + 1); layers = buildLayers(world); snapCamera(); banner = { text: `Boss ${t.rush.i + 1} of ${t.rush.areas.length}: ${BOSSES[world.boss!.kind].name}`, t: 2.5 }; }
+    }
+  }
+  if (r.kind === 'ascent' && r.cleared && !r.over) {
+    r.nextFloor();
+    world = floorFor(statsOf(save), r.seed, r.floor); layers = buildLayers(world); snapCamera();
+    banner = { text: `Floor ${r.floor + 1}`, t: 1.4 }; sfx.chord([523, 659, 784]);
+  }
+  if (r.over) { acc = 0; void endTrial(); return true; }
+  return false;
 }
 /** The run is over: note it, keep the clip, show the card. */
 async function endTrial(abandon = false) {
   if (!trial) return;
   const t = trial, r = t.run;
-  trial = null;
+  trial = null; overlays.ghost = null;
   save = t.back.save; world = t.back.world; layers = t.back.layers; snapCamera();
   if (abandon) { t.clip.drop(); show('trials'); return; }
-  const pb = noteRun(r.kind, r.seed, r.won, r.t);
+  const scored = byScore(r.kind);
+  const pb = noteRun(r.kind, r.seed, scored || r.won, r.score);
+  if (pb && r.won && !scored && r.kind !== 'rush') saveGhost(r.kind, r.seed, t.tape);
   if (!r.won && r.why === 'caught') { const fresh = collectEnding('caught'); if (fresh) banner = { text: 'A new unfortunate ending: The Hound\u2019s Supper', t: 3 }; }
   const best = loadRecords()[recordKey(r.kind, r.seed)]?.best ?? null;
-  result = { kind: r.kind, seed: r.seed, won: r.won, t: r.t, best, pb, date: dateKey(new Date()), why: r.why, clip: null, clipExt: t.clip.ext };
-  show('trials');
+  result = { kind: r.kind, seed: r.seed, won: scored || r.won, t: r.score, best, pb, date: dateKey(new Date()), why: r.why, clip: null, clipExt: t.clip.ext };
+  show('trials'); checkFeats();
   const blob = await t.clip.stop();
   if (result && result.seed === r.seed) { result.clip = blob; if (screen === 'trials') trialsPanel(); }
 }
@@ -211,6 +277,7 @@ function startRun() {
 /** Walk out of one area into the next: a short fade, and the new place comes in where the way leads. */
 function travel(to: AreaId, entry: string) {
   const hp = world.player.hp, from = save.area;
+  if (to !== from) splitT = 0;
   save.area = to; save.entry = entry;
   if (!save.visited.includes(to)) save.visited.push(to);
   persist();
@@ -288,7 +355,8 @@ function onEvents(w: World) {
       case 'horn': hornCall(); break;
       case 'stomp': sfx.tone(90, 40, 0.5, 'sine', 0.16); sfx.noise(0.3, 300, 0.14); break;
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
-      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); persist(); blight(BLIGHT.boss);
+      case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); if (k === 'keeper' && !trial) save.bestTime = save.bestTime === null ? save.playTime : Math.min(save.bestTime, save.playTime);
+        persist(); blight(BLIGHT.boss);
         // the level is cleared: the road home opens, and the next level with it
         const next = LEVELS[LEVELS.indexOf(save.area) + 1];
         banner = { text: k === 'huntmaster' ? BOSSES[k].fall : k === 'keeper' ? `${BOSSES[k].fall} Fourteen houses rise at low tide. ${ENDING_LINE[bandOf(save.corruption)]}` : `${BOSSES[k].fall} The road home is open${next ? `, and Chapter ${tierOf(next)} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
@@ -345,6 +413,7 @@ function onEvents(w: World) {
 /** The Hunt-Master's horn: a long low call, rising and falling. */
 function hornCall() { sfx.tone(146, 164, 0.9, 'sawtooth', 0.05); setTimeout(() => sfx.tone(164, 110, 0.9, 'sawtooth', 0.05), 600); }
 function addSap(n: number) {
+  if (trial) return;
   const gained = gainSap(save, n);
   persist();
   if (gained > 0 && screen === 'play') { sfx.chord([392, 523, 659]); show('levelup'); }
@@ -365,6 +434,7 @@ function show(s: Screen) {
   if (ui.hidden) { ui.innerHTML = ''; canvas.focus(); return; }
   if (s === 'title') titlePanel();
   else if (s === 'trials') trialsPanel();
+  else if (s === 'feats') featsPanel();
   else if (s === 'levelup') levelPanel();
   else if (s === 'chapter') chapterPanel();
   else if (s === 'talk') talkPanel();
@@ -390,6 +460,8 @@ function titlePanel() {
     <nav class="col">
       <button data-go="play" class="primary" autofocus>${save.visited.length > 1 || save.met.length ? 'Continue' : 'Begin'}</button>
       <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
+      <button data-go="levels">Chapters<small>the Waystone: set out on any open chapter</small></button>
+      <button data-go="feats">Feats and wardrobe<small>${earned(featCtx()).length} of ${FEATS.length} earned</small></button>
       <button data-go="trials">Sprig's Trials<small>${challenge ? 'a challenge is waiting' : 'the Great Chase, the Daily Escape'}</small></button>
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
       <button data-go="controls">Controls<small>choose your own keys</small></button>
@@ -458,12 +530,18 @@ function journalPanel() {
         <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of ${LEVELS.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
-    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button><button data-found class="quiet">Discoveries (${save.secrets.length})</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
+    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button>${save.bosses.includes('keeper') ? `<button data-ngp class="quiet">New Game Plus${save.ngp ? ` (now ${save.ngp + 1})` : ''}</button>` : ''}<button data-found class="quiet">Discoveries (${save.secrets.length})</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
   </section>`;
   wire();
   ui.querySelector('[data-prologue]')?.addEventListener('click', () => startPrologue(false));
   ui.querySelector('[data-endings]')?.addEventListener('click', endingsPanel);
   ui.querySelector('[data-found]')?.addEventListener('click', foundPanel);
+  ui.querySelector('[data-ngp]')?.addEventListener('click', (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Sure? The chapters, quests and bosses start over (Sprig keeps his level, gear, leaves and finds). Click again.'; return; }
+    save = newGamePlus(save); persist(); world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera();
+    banner = { text: `New Game Plus ${save.ngp}: the wild is tougher now.`, t: 4 }; show('play');
+  });
 }
 /** Discoveries: the secret in each place, the hadedas startled, and the thorn in Sprig and where it leads. */
 function foundPanel() {
@@ -640,6 +718,7 @@ function comfortRows(P: Prefs) {
   return row('shake', 'Screen shake', P.shake === 1 ? 'Full' : P.shake === 0.5 ? 'Gentle' : 'Off')
     + row('flash', 'Flashes', P.flash ? 'On' : 'Off')
     + row('camera', 'Camera movement', P.camera === 1 ? 'Full' : 'Calm')
+    + row('timer', 'Speedrun timer', P.timer ? 'On' : 'Off')
     + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off');
 }
 function controlsPanel(note = '') {
@@ -666,6 +745,7 @@ function controlsPanel(note = '') {
     if (k === 'shake') P.shake = P.shake === 1 ? 0.5 : P.shake === 0.5 ? 0 : 1;
     if (k === 'flash') P.flash = !P.flash;
     if (k === 'camera') P.camera = P.camera === 1 ? 0.5 : 1;
+    if (k === 'timer') P.timer = !P.timer;
     if (k === 'life') P.life = P.life === 1 ? 0.5 : P.life === 0.5 ? 0 : 1;
     savePrefs(P); controlsPanel();
     ui.querySelector<HTMLButtonElement>(`[data-pref="${k}"]`)?.focus();
@@ -730,6 +810,26 @@ function wire() {
     else { if (go === 'title') backTo = 'title'; show(go); }
   }));
 }
+/** Feats, as wax seals, and the wardrobe they open. */
+function featsPanel() {
+  const have = earned(featCtx()), W = wardrobe(have);
+  const pick = <K extends keyof Style>(k: K, opts: Style[K][], name: string) => `<div class="bind"><span>${name}</span><span class="wear">${opts.map((o) => `<button class="keycap ${style[k] === o ? 'listening' : ''}" data-wear="${k}:${o}" ${(W[k] as Set<string>).has(o) ? '' : 'disabled title="Not yet unlocked"'}>${o}</button>`).join('')}</span></div>`;
+  ui.innerHTML = `<section class="panel wide feats">
+    <h1>Feats and wardrobe</h1>
+    <p class="taken">${have.length} of ${FEATS.length} earned. Feats are worked out from what you have done; they stay in this browser.</p>
+    <div class="seals">${FEATS.map((f) => `<figure class="seal ${have.includes(f.id) ? 'got' : ''}"><canvas data-seal="${f.id}" width="60" height="60"></canvas><figcaption><b>${esc(f.name)}</b><small>${esc(f.text)}${f.gives ? ` Unlocks ${esc(giftName(f.gives))}.` : ''}</small></figcaption></figure>`).join('')}</div>
+    <h2>Wardrobe</h2>
+    <div class="binds">${pick('scarf', ['none', 'red', 'blue', 'gold', 'moss'], 'Scarf')}${pick('crown', ['none', 'daisy', 'acorn', 'thorn'], 'Crown')}${pick('trail', ['none', 'petals', 'sparks'], 'Trail')}</div>
+    <nav class="row"><button data-go="title" autofocus>Back</button></nav>
+  </section>`;
+  ui.querySelectorAll<HTMLCanvasElement>('canvas[data-seal]').forEach((c) => { const f = FEATS.find((x) => x.id === c.dataset.seal)!; sealInk(c.getContext('2d')!, f, 30, 30, have.includes(f.id)); });
+  ui.querySelectorAll<HTMLButtonElement>('[data-wear]').forEach((b) => b.addEventListener('click', () => {
+    const [k, v] = b.dataset.wear!.split(':') as [keyof Style, string];
+    style = { ...style, [k]: v } as Style; saveStyle(style); overlays.style = style; featsPanel();
+    ui.querySelector<HTMLButtonElement>(`[data-wear="${k}:${v}"]`)?.focus();
+  }));
+  wire();
+}
 /** Sprig's Trials: the menu, a challenge from a link, or the card of the run just over. */
 function trialsPanel(note = '') {
   const base = location.origin + location.pathname, today = new Date();
@@ -738,12 +838,12 @@ function trialsPanel(note = '') {
   if (result) {
     const r = result, share = typeof navigator.share === 'function';
     ui.innerHTML = `<section class="panel wide trials">
-      <h1>${r.won ? 'Escaped!' : r.why === 'fell' ? 'A fall' : 'Caught!'}</h1>
+      <h1>${r.kind === 'ascent' ? 'The thorn caught up' : r.kind === 'rush' ? (r.won ? 'The rush is done!' : 'Felled in the rush') : r.won ? 'Escaped!' : r.why === 'fell' ? 'A fall' : 'Caught!'}</h1>
       <canvas class="card" width="1200" height="630" data-card></canvas>
       <p class="taken" aria-live="polite">${esc(note)}</p>
       <nav class="row">
         <button data-again class="primary" autofocus>Run it again</button>
-        <button data-link>Copy challenge link</button>
+        ${r.kind === 'rush' ? '' : '<button data-link>Copy challenge link</button>'}
         <button data-savecard>Save the card</button>
         ${share ? '<button data-share>Share…</button>' : ''}
         ${r.clip ? '<button data-saveclip>Save the clip</button>' : `<button disabled title="${Clip.supported() ? 'Recording…' : 'This browser cannot record the canvas: the card stands in.'}">${Clip.supported() ? 'Clip: finishing…' : 'No clip in this browser'}</button>`}
@@ -757,13 +857,13 @@ function trialsPanel(note = '') {
     const cardBlob = () => new Promise<Blob | null>((ok) => card.toBlob(ok, 'image/png'));
     ui.querySelector('[data-again]')!.addEventListener('click', () => startTrial(r.kind, r.seed));
     ui.querySelector('[data-menu]')!.addEventListener('click', () => { result = null; trialsPanel(); });
-    ui.querySelector('[data-link]')!.addEventListener('click', async () => {
+    ui.querySelector('[data-link]')?.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(link); trialsPanel('Link copied. Anyone who opens it gets this same course.'); } catch { trialsPanel(`Copy this link: ${link}`); }
     });
     ui.querySelector('[data-savecard]')!.addEventListener('click', async () => { const b = await cardBlob(); if (b) saveBlob(b, `sprig-${r.kind}-${r.seed}.png`); });
     ui.querySelector('[data-saveclip]')?.addEventListener('click', () => { if (r.clip) saveBlob(r.clip, `sprig-${r.kind}-${r.seed}.${r.clipExt}`); });
     ui.querySelector('[data-share]')?.addEventListener('click', async () => {
-      const b = await cardBlob(), text = r.won ? `I escaped the hound in ${fmtTime(r.t)} in Sprig's Trials. Can you beat it?` : 'The hound caught me in Sprig\u2019s Trials. Your turn.';
+      const b = await cardBlob(), text = r.kind === 'ascent' ? `I climbed ${r.t} floor${r.t === 1 ? '' : 's'} ahead of the thorn in Sprig's Trials.` : r.kind === 'rush' ? (r.won ? `I beat the Boss Rush in ${fmtTime(r.t)} in Sprig.` : 'The Boss Rush got me in Sprig.') : r.won ? `I escaped the hound in ${fmtTime(r.t)} in Sprig's Trials. Can you beat it?` : 'The hound caught me in Sprig\u2019s Trials. Your turn.';
       const file = b ? new File([b], `sprig-${r.seed}.png`, { type: 'image/png' }) : null;
       try {
         if (file && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text, url: link });
@@ -782,6 +882,14 @@ function trialsPanel(note = '') {
       <div class="trial"><h2>The Great Chase</h2><p>A fresh course every time, or one by its seed.</p>
         <nav class="row"><button data-new class="primary" ${ch ? '' : 'autofocus'}>A new course</button>
         <label class="seed">Seed <input data-seed inputmode="numeric" maxlength="10" placeholder="12345"></label><button data-byseed>Run it</button></nav></div>
+      <div class="trial"><h2>One Leaf</h2><p>A Great Chase where a single hurt, or a fall, ends it. ${esc(best('oneleaf', dailySeed(today)))} on today's.</p>
+        <nav class="row"><button data-oneleaf>Today's, one leaf</button><button data-oneleafnew>A new course</button></nav></div>
+      <div class="trial"><h2>Weekly Trial</h2><p>This week's course, the same all week. ${esc(best('weekly', weeklySeed(today)))}.</p>
+        <nav class="row"><button data-weekly>Run this week's</button></nav></div>
+      <div class="trial"><h2>Endless Ascent</h2><p>Climb floor after floor; the thorn rises faster on each. ${(() => { const r = recs[recordKey('ascent', dailySeed(today))]; return r?.best != null ? `Today's best: ${r.best} floor${r.best === 1 ? '' : 's'}.` : 'Not yet climbed today.'; })()}</p>
+        <nav class="row"><button data-ascent>Climb today's</button></nav></div>
+      <div class="trial"><h2>Boss Rush</h2><p>${beatenPlaces().length >= 2 ? `Every boss you have beaten (${beatenPlaces().length}), back to back, as Sprig is now. A heart back between fights.` : 'Beat two bosses in the chapters to open the rush.'}</p>
+        <nav class="row"><button data-rush ${beatenPlaces().length >= 2 ? '' : 'disabled'}>Start the rush</button></nav></div>
       <div class="trial"><h2>Daily Escape</h2><p>Today's course (${dateKey(today)}), the same for everyone who plays it today. <i>${esc(best('daily', dailySeed(today)))}</i></p>
         <nav class="row"><button data-daily>Run today's</button></nav></div>
     </div>
@@ -792,12 +900,16 @@ function trialsPanel(note = '') {
   ui.querySelector('[data-challenge]')?.addEventListener('click', () => { const c = challenge!; challenge = null; history.replaceState(null, '', location.pathname); startTrial(c.kind, c.seed); });
   ui.querySelector('[data-new]')!.addEventListener('click', () => startTrial('chase', randomSeed()));
   ui.querySelector('[data-daily]')!.addEventListener('click', () => startTrial('daily', dailySeed(today)));
+  ui.querySelector('[data-oneleaf]')!.addEventListener('click', () => startTrial('oneleaf', dailySeed(today)));
+  ui.querySelector('[data-oneleafnew]')!.addEventListener('click', () => startTrial('oneleaf', randomSeed()));
+  ui.querySelector('[data-weekly]')!.addEventListener('click', () => startTrial('weekly', weeklySeed(today)));
+  ui.querySelector('[data-ascent]')!.addEventListener('click', () => startTrial('ascent', dailySeed(today)));
+  ui.querySelector('[data-rush]')?.addEventListener('click', () => startTrial('rush', 1));
   ui.querySelector('[data-byseed]')!.addEventListener('click', () => {
     const v = Number(ui.querySelector<HTMLInputElement>('[data-seed]')!.value.trim());
     if (validSeed(v)) startTrial('chase', v); else trialsPanel('A seed is a whole number from 1 to 2147483647.');
   });
   wire();
-  void weeklySeed;
 }
 /** Draw Sprig standing in his current form (or a form a path would give). */
 function portraits() {
@@ -832,8 +944,9 @@ function frame(now: number) {
     acc += dt;
     if (pro && !pro.run.awake && padHeld.size) pro.run.wake();
     while (acc >= DT) {
-      step(world, (pro && !pro.run.awake) || (trial && trial.run.count > 0) ? ASLEEP : input(), DT); onEvents(world); acc -= DT;
-      if (trial) { trial.run.events(world); trial.run.update(world, DT); if (trial.run.over) { acc = 0; void endTrial(); break; } }
+      const inp = (pro && !pro.run.awake) || (trial && trial.run.count > 0) ? ASLEEP : input();
+      step(world, inp, DT); onEvents(world); acc -= DT;
+      if (trial && trialStep(inp)) break;
       if (pro) {
         pro.run.events(world);
         if (world.exitTo) { world.exitTo = null; pro.out = 1.2; break; }
@@ -845,6 +958,7 @@ function frame(now: number) {
   if (!leaving) fade = Math.max(0, fade - dt * 1.8);
   if (banner && screen === 'play') banner.t -= dt;
   if (vignette && screen === 'play') vignette.t += dt;
+  if (screen === 'play' && !pro && !trial && !leaving) { save.playTime = (save.playTime ?? 0) + dt; splitT += dt; }
   if (arrival && screen === 'play' && !leaving) { arrival.t -= dt; if (banner && banner.t > 0) arrival.t = Math.min(arrival.t, 0.6); if (arrival.t <= 0) arrival = null; }
   juice.update(dt, world, screen === 'play');
   if (pro && screen === 'play') {
@@ -879,9 +993,12 @@ function draw(t: number) {
   }
   if (trial) {
     // a trial: the night, the clock, the count-in, how far to the finish and how close the hound is
-    const p = world.player, r = trial.run, c = world.chase!;
-    nightOver(ctx, VIEW.w, VIEW.h, 0.35, (p.x + p.w / 2 - camX) * (VIEW.w / SEE.w), (p.y + p.h / 2 - camY) * (VIEW.h / SEE.h));
-    drawTrialHud(r, Math.max(0, Math.min(1, p.x / finishOf(world))), c.on ? p.x - c.x : null);
+    const p = world.player, r = trial.run, c = world.chase, k = VIEW.h / SEE.h;
+    if (c) nightOver(ctx, VIEW.w, VIEW.h, 0.35, (p.x + p.w / 2 - camX) * (VIEW.w / SEE.w), (p.y + p.h / 2 - camY) * k);
+    if (r.kind === 'ascent') thornRise((r.thornY - camY) * k, performance.now() / 1000);
+    if (r.kind === 'rush') drawHud(ctx, world, null, { level: trial.back.save.level, into: 0, need: 1, purse: 0 });
+    drawTrialHud(r, Math.max(0, Math.min(1, p.x / finishOf(world))), c && c.on ? p.x - c.x : null, trial.rush ? `Boss ${trial.rush.i + 1} of ${trial.rush.areas.length}` : null);
+    drawBanner(ctx, banner);
     if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); }
     return;
   }
@@ -901,16 +1018,31 @@ function draw(t: number) {
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
   if (arrival && !leaving && screen !== 'title') drawArrival(ctx, arrival.card, arrival.t, arrival.life);
+  if (juice.prefs.timer && screen !== 'title') speedClock();
   if (vignette) { drawVignette(ctx, vignette.e, vignette.t, vignette.fresh, VIEW.w); if (vignette.t > (vignette.fresh ? VIGNETTE.fresh : VIGNETTE.show)) vignette = null; }
   if (fade > 0) { ctx.fillStyle = `rgba(20,16,12,${fade})`; ctx.fillRect(0, 0, VIEW.w, VIEW.h); if (darkWord) drawLeaving(ctx, darkWord, fade * 1.4 - 0.2); }
   if (fade <= 0 && !leaving) darkWord = '';
   if (screen === 'paused') drawCard(ctx, 'Paused', ['The wind waits for you.'], `Press ${codesOf(binds, 'pause').length ? `${keysFor(binds, 'pause')} or Escape` : 'Escape'} to go on`);
 }
-function drawTrialHud(r: TrialRun, done: number, gap: number | null) {
+/** The thorn rising up the climb: a band of bramble from its line to the bottom of the screen. */
+function thornRise(y: number, t: number) {
+  if (y > VIEW.h + 20) return;
   ctx.save();
-  ctx.fillStyle = 'rgba(243,231,207,0.92)'; ctx.font = 'bold 34px Palatino, Georgia, serif'; ctx.textAlign = 'right';
-  ctx.fillText(fmtTime(r.t), VIEW.w - 28, 50);
-  ctx.font = 'italic 16px Palatino, Georgia, serif'; ctx.fillText(`${TRIAL_NAME[r.kind]} · seed ${r.seed} · Escape to give up`, VIEW.w - 28, 74);
+  const g = ctx.createLinearGradient(0, y - 30, 0, y + 120); g.addColorStop(0, 'rgba(60,30,40,0)'); g.addColorStop(0.3, 'rgba(60,30,40,0.85)'); g.addColorStop(1, 'rgba(30,14,20,0.95)');
+  ctx.fillStyle = g; ctx.fillRect(0, y - 30, VIEW.w, VIEW.h - y + 30);
+  ctx.fillStyle = '#3a1a24'; ctx.strokeStyle = '#1a0a10'; ctx.lineWidth = 1.2;
+  for (let x = -10; x < VIEW.w + 20; x += 26) { const h = 16 + Math.sin(x * 0.13 + t * 3) * 6; ctx.beginPath(); ctx.moveTo(x, y + 6); ctx.lineTo(x + 8, y - h); ctx.lineTo(x + 16, y + 6); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
+function drawTrialHud(r: TrialRun, done: number, gap: number | null, stage: string | null) {
+  ctx.save();
+  ctx.fillStyle = r.kind === 'rush' || r.kind === 'ascent' ? '#3a2212' : 'rgba(243,231,207,0.92)'; ctx.font = 'bold 34px Palatino, Georgia, serif'; ctx.textAlign = 'right';
+  ctx.fillText(r.kind === 'ascent' ? `Floor ${r.floor + 1}` : fmtTime(r.t), VIEW.w - 28, 50);
+  ctx.font = 'italic 16px Palatino, Georgia, serif'; ctx.fillText(`${TRIAL_NAME[r.kind]}${stage ? ` · ${stage}` : r.kind === 'rush' ? '' : ` · seed ${r.seed}`}${trial?.ghost ? ' · racing your ghost' : ''} · Escape to give up`, VIEW.w - 28, 74);
+  if (r.kind === 'ascent' || r.kind === 'rush') {
+    if (r.count > 0) { ctx.textAlign = 'center'; ctx.font = 'bold 96px Palatino, Georgia, serif'; ctx.fillText(String(Math.ceil(r.count / (COURSE.count / 3))), VIEW.w / 2, VIEW.h / 2 - 40); }
+    ctx.restore(); return;
+  }
   // the way to the finish, with Sprig and the hound on it
   const x0 = 28, x1 = 420, y = 44;
   ctx.strokeStyle = 'rgba(243,231,207,0.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
@@ -925,8 +1057,17 @@ function drawTrialHud(r: TrialRun, done: number, gap: number | null) {
   if (r.count > 0) {
     ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(243,231,207,0.95)'; ctx.font = 'bold 96px Palatino, Georgia, serif';
     ctx.fillText(String(Math.ceil(r.count / (COURSE.count / 3))), VIEW.w / 2, VIEW.h / 2 - 40);
-    ctx.font = 'italic 22px Palatino, Georgia, serif'; ctx.fillText('Run right. Do not stop.', VIEW.w / 2, VIEW.h / 2 + 4);
+    ctx.font = 'italic 22px Palatino, Georgia, serif'; ctx.fillText(r.kind === 'oneleaf' ? 'One Leaf: a single hurt ends it.' : 'Run right. Do not stop.', VIEW.w / 2, VIEW.h / 2 + 4);
   }
+  ctx.restore();
+}
+const clock = (t: number) => `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+function speedClock() {
+  ctx.save(); ctx.textAlign = 'center'; ctx.font = 'bold 22px ui-monospace, Menlo, monospace';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(239,228,204,0.9)'; ctx.fillStyle = '#3a2212';
+  const a = clock(save.playTime ?? 0), b = `${AREA_NAME[save.area]} ${clock(splitT)}${save.bestTime ? ` · best ${clock(save.bestTime)}` : ''}`;
+  ctx.strokeText(a, VIEW.w / 2, 30); ctx.fillText(a, VIEW.w / 2, 30);
+  ctx.font = '13px ui-monospace, Menlo, monospace'; ctx.strokeText(b, VIEW.w / 2, 48); ctx.fillText(b, VIEW.w / 2, 48);
   ctx.restore();
 }
 function proHint(text: string) {
@@ -953,7 +1094,7 @@ Object.assign(window, {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {
       step(world, { left: false, right: false, jump: false, lash: false, ...inp }, DT); onEvents(world);
       if (pro) { pro.run.wake(); pro.run.events(world); pro.run.update(world, DT); }
-      if (trial) { trial.run.events(world); trial.run.update(world, DT); if (trial.run.over) { void endTrial(); break; } }
+      if (trial && trialStep({ left: false, right: false, jump: false, lash: false, ...inp })) break;
       const p = world.player;
       camX = Math.max(0, Math.min(world.width - SEE.w, p.x + p.w / 2 - SEE.w * (pro || trial ? 0.58 : 0.4) + p.face * (pro || trial ? 28 : 70)));
       camY = Math.max(0, Math.min(world.height - SEE.h, p.y + p.h / 2 - SEE.h * 0.6));

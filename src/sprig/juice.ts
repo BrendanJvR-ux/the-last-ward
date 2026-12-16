@@ -9,16 +9,17 @@ type C = CanvasRenderingContext2D;
 
 /** Comfort settings, kept apart from the save. */
 /** life: how much drifts in the background (motes, fog, swaying grass): full, less, or none. */
-export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; life: 0 | 0.5 | 1 }
+export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; life: 0 | 0.5 | 1; /** The speedrun clock on screen. */ timer: boolean }
 const PREFS_KEY = 'sprig.prefs';
 export function loadPrefs(): Prefs {
-  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1 };
+  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1, timer: false };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     if ([0, 0.5, 1].includes(raw.shake)) d.shake = raw.shake;
     if (typeof raw.flash === 'boolean') d.flash = raw.flash;
     if ([0.5, 1].includes(raw.camera)) d.camera = raw.camera;
     if ([0, 0.5, 1].includes(raw.life)) d.life = raw.life;
+    if (typeof raw.timer === 'boolean') d.timer = raw.timer;
   } catch { /* defaults */ }
   // someone who asked their system for less motion starts gentle
   try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-reduced-motion: reduce)').matches) { d.shake = 0; d.camera = 0.5; d.life = 0.5; } } catch { /* fine */ }

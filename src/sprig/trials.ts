@@ -13,10 +13,13 @@ import type { Stats } from './rpg';
 
 /** Bump when a seed would make a different course: links made with another version say so. */
 export const TRIAL_VERSION = 1;
-export type TrialKind = 'chase' | 'daily' | 'weekly' | 'oneleaf';
-export const TRIAL_NAME: Record<TrialKind, string> = { chase: 'The Great Chase', daily: 'Daily Escape', weekly: 'Weekly Trial', oneleaf: 'One Leaf' };
+export type TrialKind = 'chase' | 'daily' | 'weekly' | 'oneleaf' | 'ascent' | 'rush';
+export const TRIAL_NAME: Record<TrialKind, string> = { chase: 'The Great Chase', daily: 'Daily Escape', weekly: 'Weekly Trial', oneleaf: 'One Leaf', ascent: 'Endless Ascent', rush: 'Boss Rush' };
+/** Kinds scored by height climbed (more is better) rather than by time (less is better). */
+export const byScore = (k: TrialKind) => k === 'ascent';
 
 const G = 620;
+const ASCENT_THORN0 = 760;
 export const COURSE = { start: 700, finishRun: 520, pieces: [11, 15] as [number, number], loose: 600, count: 2.2, limit: 120 };
 
 /** A small, fast seeded random (mulberry32). */
@@ -144,21 +147,36 @@ export class TrialRun {
   over = false;
   won = false;
   /** Why a lost run was lost: 'caught' or 'fell'. */
-  why: 'caught' | 'fell' | null = null;
+  why: 'caught' | 'fell' | 'thorn' | null = null;
+  /** Endless Ascent: which floor, where the rising thorn is, whether this floor is climbed, and the floors done. */
+  floor = 0; thornY: number = ASCENT_THORN0; cleared = false; floors = 0;
+  /** What a run scores: its time, or for the climb the floors done (with how far up this one). */
+  get score() { return this.kind === 'ascent' ? this.floors : this.t; }
   constructor(readonly kind: TrialKind, readonly seed: number, readonly variant: number) {}
+  /** On to the next floor of the climb (the world is swapped by whoever runs it). */
+  nextFloor() { this.floor++; this.floors++; this.cleared = false; this.thornY = ASCENT_THORN0; }
 
   update(w: World, dt: number) {
     if (this.over) return;
-    const p = w.player, c = w.chase!;
+    const p = w.player, c = w.chase;
     if (this.count > 0) {
       this.count = Math.max(0, this.count - dt);
-      if (this.count === 0) { c.on = true; c.x = p.x - COURSE.loose; }
+      if (this.count === 0 && c) { c.on = true; c.x = p.x - COURSE.loose; }
       return;
     }
     this.t += dt;
+    if (this.kind === 'ascent') {
+      this.thornY -= ASCENT.speed(this.floor) * dt;
+      if (p.y + p.h > this.thornY + 6) { this.over = true; this.why = 'thorn'; }
+      else if (p.onGround && p.y + p.h <= finishOf(w) + 2) this.cleared = true;
+      // the climb is never won, only scored; a long enough climb ends it kindly
+      if (this.floors >= 99) { this.over = true; this.won = true; }
+      return;
+    }
     // in the plain trials a fall costs only time (the hound gains); in One Leaf there are no second chances
-    if (this.kind !== 'oneleaf') p.hp = w.stats.hearts;
-    if (p.x >= finishOf(w)) { this.over = true; this.won = true; }
+    if (this.kind !== 'oneleaf' && this.kind !== 'rush') p.hp = w.stats.hearts;
+    if (this.kind !== 'rush' && p.x >= finishOf(w)) { this.over = true; this.won = true; }
+    if (this.kind === 'rush') return;
     if (this.t > COURSE.limit) { this.over = true; this.why = 'caught'; }
   }
 
@@ -166,6 +184,7 @@ export class TrialRun {
     for (const e of w.events) {
       if (e.kind === 'caught' && !this.over) { this.over = true; this.why = 'caught'; }
       if ((e.kind === 'hurt' || e.kind === 'die') && this.kind === 'oneleaf' && !this.over && this.count === 0) { this.over = true; this.why = 'fell'; }
+      if (e.kind === 'die' && this.kind === 'rush' && !this.over) { this.over = true; this.why = 'fell'; }
     }
   }
 }
@@ -183,7 +202,7 @@ export function noteRun(kind: TrialKind, seed: number, won: boolean, t: number, 
   const all = loadRecords(), k = recordKey(kind, seed), r = all[k] ?? { best: null, runs: 0, wins: 0, last: '' };
   r.runs++; r.last = dateKey(now);
   let pb = false;
-  if (won) { r.wins++; if (r.best === null || t < r.best) { r.best = Math.round(t * 100) / 100; pb = true; } }
+  if (won) { r.wins++; if (r.best === null || (byScore(kind) ? t > r.best : t < r.best)) { r.best = Math.round(t * 100) / 100; pb = true; } }
   all[k] = r;
   try { localStorage.setItem(REC_KEY, JSON.stringify(all)); } catch { /* fine */ }
   return pb;
@@ -195,7 +214,7 @@ export interface Challenge { kind: TrialKind; seed: number; v: number; note?: st
 /** Read a challenge from a page address (?trial=chase&seed=123&v=1). Anything malformed is ignored. */
 export function parseChallenge(search: string): Challenge | null {
   const q = new URLSearchParams(search), kind = q.get('trial');
-  if (kind !== 'chase' && kind !== 'daily' && kind !== 'weekly' && kind !== 'oneleaf') return null;
+  if (kind !== 'chase' && kind !== 'daily' && kind !== 'weekly' && kind !== 'oneleaf' && kind !== 'ascent') return null;
   const seed = Number(q.get('seed')), v = Number(q.get('v') ?? TRIAL_VERSION);
   if (!validSeed(seed) || !Number.isInteger(v) || v < 1) return null;
   const note = v > TRIAL_VERSION ? 'This link was made with a newer Sprig: the course here may not match it.'
@@ -231,9 +250,115 @@ export function drawResultCard(ctx: C, r: { kind: TrialKind; seed: number; won: 
   ctx.textAlign = 'left'; ctx.fillStyle = '#9a2a1a'; ctx.font = 'italic 26px Georgia, serif';
   ctx.fillText(`SPRIG'S TRIALS · ${TRIAL_NAME[r.kind].toUpperCase()}`, 70, 96);
   ctx.fillStyle = '#3a2212'; ctx.font = 'bold 120px Georgia, serif';
-  ctx.fillText(r.won ? fmtTime(r.t) : r.why === 'fell' ? 'Fell' : 'Caught!', 66, 230);
+  const score = (v: number) => (byScore(r.kind) ? `${v} floor${v === 1 ? '' : 's'}` : fmtTime(v));
+  ctx.fillText(r.won ? score(r.t) : r.why === 'fell' ? 'Fell' : 'Caught!', 66, 230);
   ctx.font = 'italic 30px Georgia, serif';
-  ctx.fillText(r.won ? (r.pb ? 'A new personal best.' : r.best !== null ? `Personal best ${fmtTime(r.best)}` : 'Escaped the hound.') : `after ${fmtTime(r.t)}. The hound sends its regards.`, 70, 286);
+  ctx.fillText(r.won ? (r.pb ? 'A new personal best.' : r.best !== null ? `Personal best ${score(r.best)}` : r.kind === 'rush' ? 'Every boss, back to back.' : 'Escaped the hound.') : r.kind === 'rush' ? `after ${fmtTime(r.t)}. The bosses send their regards.` : `after ${fmtTime(r.t)}. The hound sends its regards.`, 70, 286);
   ctx.font = '24px Georgia, serif'; ctx.fillStyle = 'rgba(58,34,18,0.8)';
-  ctx.fillText(`Seed ${r.seed} · course v${TRIAL_VERSION} · ${r.date}`, 70, 330);
+  ctx.fillText(r.kind === 'rush' ? r.date : `Seed ${r.seed} · course v${TRIAL_VERSION} · ${r.date}`, 70, 330);
+}
+
+// ── Ghosts: a best run's inputs, replayed in a second world beside the live one ──
+
+/** Inputs packed as bits (left, right, jump) and run-length coded: [bits, steps, bits, steps, ...]. */
+export class GhostTape {
+  data: number[] = [];
+  push(i: Input) {
+    const b = (i.left ? 1 : 0) | (i.right ? 2 : 0) | (i.jump ? 4 : 0), n = this.data.length;
+    if (n && this.data[n - 2] === b && this.data[n - 1] < 60000) this.data[n - 1]++;
+    else this.data.push(b, 1);
+  }
+}
+export class GhostPlayer {
+  private i = 0; private left = 0;
+  constructor(private data: number[]) { this.left = data[1] ?? 0; }
+  next(): Input | null {
+    if (this.i >= this.data.length) return null;
+    const b = this.data[this.i];
+    if (--this.left <= 0) { this.i += 2; this.left = this.data[this.i + 1] ?? 0; }
+    return { ...NONE, left: !!(b & 1), right: !!(b & 2), jump: !!(b & 4) };
+  }
+}
+const GHOST_KEY = 'sprig.ghosts';
+export function loadGhost(kind: TrialKind, seed: number): number[] | null {
+  try { const all = JSON.parse(localStorage.getItem(GHOST_KEY) ?? '{}'); const d = all[recordKey(kind, seed)]; return Array.isArray(d) ? d : null; } catch { return null; }
+}
+/** Keep a best run's tape (only the ten most recent courses, to stay small). */
+export function saveGhost(kind: TrialKind, seed: number, tape: GhostTape) {
+  try {
+    const all = JSON.parse(localStorage.getItem(GHOST_KEY) ?? '{}') as Record<string, number[]>;
+    delete all[recordKey(kind, seed)]; all[recordKey(kind, seed)] = tape.data;
+    const keys = Object.keys(all); for (const k of keys.slice(0, Math.max(0, keys.length - 10))) delete all[k];
+    localStorage.setItem(GHOST_KEY, JSON.stringify(all));
+  } catch { /* fine */ }
+}
+
+// ── Endless Ascent: floor after floor to climb, the thorn rising from below ──
+
+export const ASCENT = { width: 1000, rowGap: 108, rows: 5, reach: 150, thorn0: 760, speed: (floor: number) => 22 + 7 * Math.min(floor, 14) };
+/** One floor of the climb, from the ground to the top ledge, made from the seed and the floor's number. */
+export function ascentFloor(stats: Stats, seed: number, floor: number, variant = 0, diff = floor): World {
+  const st: Stats = { ...stats, vine: false, seeds: false, burrow: false, bark: false, bridge: false };
+  const R = rngOf(seed * 131 + floor * 977 + variant * 7919);
+  const w = blankWorld(st, 'gorge', 'gorge', ASCENT.width, { x: 120, y: G - st.body.h });
+  w.solids.push(ground(-200, ASCENT.width + 200, G));
+  w.solids.push({ kind: 'ground', x: -40, y: -400, w: 40, h: 1400 }, { kind: 'ground', x: ASCENT.width, y: -400, w: 40, h: 1400 });
+  let prev = [{ x: 0, w: ASCENT.width }];
+  const narrow = Math.min(60, diff * 5);
+  for (let r = 1; r <= ASCENT.rows; r++) {
+    const y = G - r * ASCENT.rowGap, row: { x: number; w: number }[] = [];
+    const count = r === ASCENT.rows ? 1 : R() < 0.5 ? 1 : 2;
+    for (let k = 0; k < count; k++) {
+      // within reach of some ledge below: its nearer edge no more than ASCENT.reach across from it
+      const from = prev[Math.floor(R() * prev.length)], wd = 170 - narrow - R() * 40;
+      const lo = Math.max(30, from.x - ASCENT.reach - wd + 40), hi = Math.min(ASCENT.width - 30 - wd, from.x + from.w + ASCENT.reach - 40);
+      const x = Math.round(lo + R() * Math.max(0, hi - lo));
+      if (diff >= 3 && r < ASCENT.rows && R() < 0.2) for (let q = 0; q < Math.floor(wd / 56); q++) w.crumbles.push({ x: x + q * 56 + 2, y, w: 52, t: -1, dy: 0, vy: 0 });
+      else w.solids.push({ kind: 'ledge', x, y, w: wd, h: 14 });
+      row.push({ x, w: wd });
+    }
+    prev = row;
+  }
+  w.finish = G - ASCENT.rows * ASCENT.rowGap; // reaching the top ledge's height clears the floor
+  w.player.face = 1;
+  return w;
+}
+
+/** The climbing bot: picks the nearest ledge a row up while standing, keeps it through the jump, jumps under its edge. */
+const aim = new WeakMap<World, { x: number; y: number; w: number }>();
+export function climbInput(w: World): Input {
+  const p = w.player, feet = p.y + p.h, cx = p.x + p.w / 2;
+  const tops = [...w.solids.filter((q) => q.kind === 'ledge'), ...w.crumbles.filter((k) => k.t < 0)];
+  if (p.onGround) {
+    const above = tops.filter((q) => q.y < feet - 20 && q.y > feet - ASCENT.rowGap - 30);
+    const best = above.sort((a, b) => Math.abs(a.x + a.w / 2 - cx) - Math.abs(b.x + b.w / 2 - cx))[0];
+    if (best) aim.set(w, best); else aim.delete(w);
+  }
+  const tgt = aim.get(w), inp: Input = { ...NONE };
+  if (!tgt) return inp;
+  const near = Math.max(tgt.x + 12, Math.min(tgt.x + tgt.w - 12, cx)), dx = near - cx;
+  if (Math.abs(dx) > 6) { inp.right = dx > 0; inp.left = dx < 0; }
+  // jump when under the target's edge, or at the lip of the ledge he stands on (never walk off it)
+  const standing = tops.find((q) => Math.abs(q.y - feet) < 3 && cx >= q.x - 4 && cx <= q.x + q.w + 4);
+  const lip = standing && (inp.right ? standing.x + standing.w - cx < 14 : inp.left ? cx - standing.x < 14 : false);
+  if (p.onGround && (Math.abs(dx) < 120 || lip)) inp.jump = true;
+  if (!p.onGround && p.vy < 0) inp.jump = true;
+  return inp;
+}
+/** A floor is offered only if the bot can climb it before the thorn reaches it. */
+export function validateFloor(stats: Stats, seed: number, floor: number, variant: number, diff = floor): boolean {
+  const w = ascentFloor(stats, seed, floor, variant, diff), run = new TrialRun('ascent', seed, variant);
+  run.count = 1 / 240; run.floor = floor;
+  for (let i = 0; i < 40 / (1 / 120) && !run.over && !run.cleared; i++) { step(w, climbInput(w), 1 / 120); run.events(w); run.update(w, 1 / 120); }
+  return run.cleared;
+}
+const provenFloors = new Map<string, [number, number]>();
+/** A floor the bot has climbed: the first variant that passes; if none at this difficulty, a little easier. */
+export function floorFor(stats: Stats, seed: number, floor: number): World {
+  const key = `${seed}:${floor}`;
+  let got = provenFloors.get(key);
+  for (let diff = floor; !got && diff >= 0; diff--) for (let v = 0; v < 20 && !got; v++) if (validateFloor(stats, seed, floor, v, diff)) got = [v, diff];
+  got ??= [0, 0];
+  provenFloors.set(key, got);
+  return ascentFloor(stats, seed, floor, got[0], got[1]);
 }

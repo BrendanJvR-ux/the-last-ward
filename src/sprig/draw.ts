@@ -9,6 +9,7 @@ import { plankInk, giftInk, houndInk } from './chase-art';
 import type { Look, Prefs } from './juice';
 import { secretInk } from './secrets';
 import { blightInk, blightMeter } from './blight';
+import { wearInk, type Style } from './feats';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
@@ -256,6 +257,8 @@ function sign(ctx: C, x: number, y: number, text: string) {
 // ── Moving things ──────────────────────────────────────────────────────────
 
 /** What the feel layer adds to a frame: how Sprig is posed, and the particles drawn over the world. */
+/** Things drawn into the world that are not of it: a ghost of a best run. */
+export const overlays: { ghost: Player | null; style: Style | null } = { ghost: null, style: null };
 export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void }
 
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
@@ -299,7 +302,9 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const d of w.drops) dropInk(ctx, d, t);
   for (const c of w.casts) castInk(ctx, c);
   if (w.player.swing) vineLine(ctx, w.player, w.anchors[w.player.swing.a], t);
+  if (overlays.ghost) { ctx.save(); ctx.globalAlpha = 0.35; drawSprig(ctx, { ...overlays.ghost, invuln: 0 }, t, w.stats); ctx.restore(); }
   drawSprig(ctx, w.player, t, w.stats, fx?.look);
+  if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t);
   if (w.stats.blight >= 25 && !w.player.burrow) blightInk(ctx, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.stats.blight, t);
   fx?.draw(ctx);
   for (const fl of w.floats) {

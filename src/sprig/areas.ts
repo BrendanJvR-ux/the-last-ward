@@ -7,7 +7,7 @@
 // Last of all, beyond the downs, the long road runs out to the Winelands: vineyards under the fold mountains,
 // a white-gabled homestead, and the Old Vine at the end of the rows.
 import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoadHome, tierScale, type TurretKind, type World, type Solid, type FoeKind, type Foe } from './world';
-import { tierOf, levelOpen, LEVELS, AREA_NAME, type Stats, type Save, type AreaId } from './rpg';
+import { tierOf, levelOpen, LEVELS, AREA_NAME, ngpScale, type Stats, type Save, type AreaId } from './rpg';
 import { ARENA, type Decor, type BossKind, type Theme } from './world';
 import { chapterOf, tokenIds } from './story';
 import { placeSecrets } from './secrets';
@@ -417,8 +417,9 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   // the level: how hard it is here
   const tier = Math.max(1, tierOf(area)), k = tierScale(tier);
   w.tier = tierOf(area); w.hurt = k.hurt;
-  for (const f of w.foes) f.hp = Math.ceil(f.hp * k.hp);
-  if (w.boss) { w.boss.hp = w.boss.maxHp = Math.round(w.boss.maxHp * k.boss); }
+  const plus = ngpScale(save);
+  for (const f of w.foes) f.hp = Math.ceil(f.hp * k.hp * plus);
+  if (w.boss) { w.boss.hp = w.boss.maxHp = Math.round(w.boss.maxHp * k.boss * plus); }
   let tid = 1;
   for (const [kind, x] of TOWERS[area] ?? []) {
     const g = groundAt(w, x); if (g === null) continue;
