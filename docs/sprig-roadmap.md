@@ -136,12 +136,30 @@ All seven root abilities now work, and each is taught by a one-time prompt where
 - **Done.** Chapter select: the Waystone opens from the title as well.
 - **Done.** Speedrun timer (Controls, "Speedrun timer"): total play time on the save, a split for the current place, and the best time to the Keeper.
 
-### Phase 7: commercial polish
+### Phase 7: commercial polish (done)
 
-- Gamepad API, touch layout, fullscreen, high-contrast cues.
-- Versioned saves with migration and backup.
-- Performance budgets (particle caps, off-screen culling).
-- Local-only playtest metrics: time to first move, deaths by place, retries, ability use.
+- **Done.** Gamepad support through the Gamepad API, in the standard layout:
+  - stick or d-pad to run and climb, A jump, X whip, B sling, Y spell, RB roots, LB use;
+  - Start pauses (or skips the prologue, or gives up a trial); Back opens the journal;
+  - in the menus the d-pad moves focus, A presses and B goes back.
+  - Not yet tried on real hardware: tested with a simulated pad in unit tests only.
+- **Done.** Touch layout:
+  - run buttons left or right, large buttons;
+  - a Skip / Give up button for the prologue and trials;
+  - a full-screen button.
+- **Done.** High-contrast cues (off by default, on if the system asks for more contrast): hazards are ringed in yellow on black and Sprig has a white halo. Panels and focus outlines are stronger.
+- **Done.** Versioned saves (format 2):
+  - older saves migrate forward, and the original is kept once under `sprig.save.v1`;
+  - every write keeps the save before it as `sprig.save.bak`;
+  - a damaged save falls back to that backup, and a save from a newer build is loaded, never wiped;
+  - Controls can save a copy to a file, load one back, and restore the backup.
+- **Done.** Performance budget:
+  - particles stay capped at 260 (pooled);
+  - foes, leaves, shots, lanterns and other things off screen are culled from drawing;
+  - if drawing averages over 12 ms for 3 seconds, the drifting background life is turned down. Play is never touched.
+- **Done.** Playtest notes, local only (`sprig.metrics`, never sent):
+  - time to first move, falls by place, places tried again, ability use, trials run;
+  - shown in Controls, where they can be saved to a file or cleared.
 
 ## 4. Risks and limits
 

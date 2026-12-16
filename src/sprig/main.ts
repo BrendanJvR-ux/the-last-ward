@@ -16,6 +16,35 @@ import { Prologue, prologueWorld, dawn } from './prologue';
 import { MoodTracker } from './mood';
 import { GhostTape, GhostPlayer, loadGhost, saveGhost, floorFor, byScore, TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
 import { Clip, saveBlob } from './clip';
+import { Pads, moveFocus } from './pad';
+import { MetricsLog } from './metrics';
+const pads = new Pads();
+/** What the gamepad holds this frame (merged with the keys and the touch pad). */
+let gpHeld = new Set<Action>();
+const metrics = new MetricsLog();
+/** The frame budget: a running average of draw time; past it for long, the background life is turned down. */
+let drawMs = 0, overBudget = 0;
+const BUDGET = { ms: 12, hold: 3 };
+/** Apply the comfort settings that live on the page itself: contrast, the touch layout. */
+function applyPagePrefs() {
+  const P = juice.prefs;
+  document.body.classList.toggle('contrast', P.contrast);
+  document.body.classList.toggle('touch-swap', P.touch === 'swap');
+  document.body.classList.toggle('touch-big', P.big);
+  overlays.contrast = P.contrast;
+}
+/** Skip the prologue (when allowed) or give up a trial: Escape, Start on a pad, or the Skip button. */
+function skipNow(): boolean {
+  if (pro && (!pro.first || prologueSeen())) { endPrologue(); return true; }
+  if (trial && screen === 'play') { void endTrial(true); return true; }
+  return false;
+}
+function toggleFullscreen() {
+  const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+  const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+  if (document.fullscreenElement || d.webkitFullscreenElement) (document.exitFullscreen?.() ?? d.webkitExitFullscreen?.());
+  else (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.())?.catch?.(() => { /* refused */ });
+}
 import { FEATS, earned, wardrobe, newlyEarned, loadStyle, saveStyle, giftName, sealInk, type Style } from './feats';
 /** What Sprig wears (a scarf, a crown, a trail), unlocked by feats. */
 let style: Style = loadStyle();
@@ -45,7 +74,7 @@ const mood = new MoodTracker();
 import { nightOver, captionInk } from './chase-art';
 import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, overlays, type Layers } from './draw';
 import {
-  loadSave, writeSave, newSave, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
+  loadSave, writeSave, newSave, exportSave, importSave, restoreBackup, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
   AREA_NAME, QUESTS, LEVELS, LEVEL_SUGGEST, LEVEL_BOSS, levelOpen, levelCleared, tierOf, type Save, type UpgradeId, type Slot, type Form, type Stats, type AreaId, type QuestId,
   newGamePlus,
@@ -106,6 +135,7 @@ let result: null | { kind: TrialKind; seed: number; won: boolean; t: number; bes
 let challenge: Challenge | null = parseChallenge(location.search);
 function startTrial(kind: TrialKind, seed: number) {
   if (!validSeed(seed)) return;
+  metrics.trial(kind);
   const back = trial ? trial.back : { save, world, layers };
   trial?.clip.drop();
   const own = statsOf(back.save);
@@ -213,7 +243,7 @@ let binds = loadBindings();
 const padHeld = new Set<Action>();
 /** While the Controls panel waits for a key: which action, and which of its two slots. */
 let listening: { action: Action; slot: 0 | 1 } | null = null;
-const held = (a: Action) => padHeld.has(a) || codesOf(binds, a).some((c) => keys.has(c));
+const held = (a: Action) => padHeld.has(a) || gpHeld.has(a) || codesOf(binds, a).some((c) => keys.has(c));
 const is = (a: Action, code: string) => binds[a].includes(code);
 /** Key names on the HUD and the in-world prompts follow the player's keys. */
 const labelKeys = () => { setUseKeyLabel(keyName(codesOf(binds, 'use')[0] ?? null)); setCastKeyLabel(keyName(codesOf(binds, 'cast')[0] ?? null)); };
@@ -221,7 +251,7 @@ labelKeys();
 // on a ladder, Up climbs rather than jumps
 const input = (): Input => {
   const climbing = world.player.climbing;
-  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || jumpCodes(binds, climbing).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root') };
+  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || gpHeld.has('jump') || jumpCodes(binds, climbing).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root') };
 };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
@@ -248,8 +278,7 @@ window.addEventListener('keydown', (e) => {
   if (screen === 'play' && is('journal', e.code)) { e.preventDefault(); backTo = 'play'; show('journal'); return; }
   keys.add(e.code);
   if (pro && !pro.run.awake && screen === 'play') pro.run.wake();
-  if (pro && (is('pause', e.code) || e.code === 'Escape') && (!pro.first || prologueSeen())) { endPrologue(); return; }
-  if (trial && screen === 'play' && (is('pause', e.code) || e.code === 'Escape')) { void endTrial(true); return; }
+  if ((pro || (trial && screen === 'play')) && (is('pause', e.code) || e.code === 'Escape') && skipNow()) return;
   if (is('pause', e.code) || e.code === 'Escape') { show(screen === 'play' ? 'paused' : 'play'); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -268,6 +297,25 @@ document.querySelector<HTMLButtonElement>('[data-journal]')?.addEventListener('p
   if (screen === 'play') { backTo = 'play'; show('journal'); } else if (screen === 'journal') show('play');
 });
 
+/** Poll the gamepad: held actions for play; Start, Back and the menu moves as presses. */
+function gamepad() {
+  const f = pads.poll();
+  gpHeld = screen === 'play' ? f.held : new Set();
+  if (!f.connected || !f.pressed.size) return;
+  sound.unlock(); sfx.unlock();
+  if (vignette) vignette = null;
+  if (pro && !pro.run.awake && screen === 'play') pro.run.wake();
+  if (f.pressed.has('start')) { if (!skipNow()) show(screen === 'play' ? 'paused' : 'play'); return; }
+  if (f.pressed.has('back') && (screen === 'play' || screen === 'journal') && !pro && !trial) { backTo = 'play'; show(screen === 'play' ? 'journal' : 'play'); return; }
+  if (screen === 'play') return;
+  if (screen === 'paused') { if (f.pressed.has('a') || f.pressed.has('b')) show('play'); return; }
+  if (f.pressed.has('up') || f.pressed.has('left')) moveFocus(ui, -1);
+  if (f.pressed.has('down') || f.pressed.has('right')) moveFocus(ui, 1);
+  if (f.pressed.has('a')) (document.activeElement as HTMLElement | null)?.click();
+  if (f.pressed.has('b')) ui.querySelector<HTMLButtonElement>('[data-back], [data-go="title"], [data-go="play"], [data-menu]')?.click();
+}
+document.querySelector<HTMLButtonElement>('[data-skip]')?.addEventListener('pointerdown', (ev) => { ev.preventDefault(); skipNow(); });
+document.querySelector<HTMLButtonElement>('[data-full]')?.addEventListener('pointerdown', (ev) => { ev.preventDefault(); toggleFullscreen(); });
 function startRun() {
   if (world.state !== 'play') { save.area = 'green'; save.entry = 'start'; world = enterArea(statsOf(save), 'green', 'start', save); layers = buildLayers(world); snapCamera(); }
   keys.clear();
@@ -277,7 +325,7 @@ function startRun() {
 /** Walk out of one area into the next: a short fade, and the new place comes in where the way leads. */
 function travel(to: AreaId, entry: string) {
   const hp = world.player.hp, from = save.area;
-  if (to !== from) splitT = 0;
+  if (to !== from) { splitT = 0; metrics.arrived(to, save.visited.includes(to)); }
   save.area = to; save.entry = entry;
   if (!save.visited.includes(to)) save.visited.push(to);
   persist();
@@ -430,6 +478,8 @@ function applyStats() {
 // ── the panels over the game ──
 function show(s: Screen) {
   screen = s; keys.clear();
+  const skip = document.querySelector<HTMLButtonElement>('[data-skip]');
+  if (skip) { skip.hidden = !(s === 'play' && (trial || (pro && (!pro.first || prologueSeen())))); skip.textContent = trial ? 'Give up' : 'Skip'; }
   ui.hidden = s === 'play' || s === 'paused';
   if (ui.hidden) { ui.innerHTML = ''; canvas.focus(); return; }
   if (s === 'title') titlePanel();
@@ -719,7 +769,23 @@ function comfortRows(P: Prefs) {
     + row('flash', 'Flashes', P.flash ? 'On' : 'Off')
     + row('camera', 'Camera movement', P.camera === 1 ? 'Full' : 'Calm')
     + row('timer', 'Speedrun timer', P.timer ? 'On' : 'Off')
+    + row('contrast', 'High-contrast cues', P.contrast ? 'On' : 'Off')
+    + row('touch', 'Touch pad: run buttons', P.touch === 'std' ? 'Left' : 'Right')
+    + row('big', 'Touch buttons', P.big ? 'Large' : 'Normal')
+    + row('full', 'Full screen', document.fullscreenElement ? 'On' : 'Off')
     + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off');
+}
+/** The playtest notes, as a small table: kept in this browser, never sent. */
+function metricsHtml() {
+  const m = metrics.m, top = (r: Record<string, number>) => Object.entries(r).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const name = (a: string) => esc(AREA_NAME[a as AreaId] ?? a);
+  return `<div class="metrics"><p class="taken">Kept in this browser only, never sent anywhere. Since ${esc(m.since)}. ${overlays.lifeCap < 1 ? 'Background life was turned down automatically to keep the frame rate.' : ''}</p>
+    <table><tr><th>First move</th><td>${m.firstMove === null ? 'not yet' : `${m.firstMove}s after the page opened`}</td></tr>
+    <tr><th>Falls, by place</th><td>${top(m.deaths).map(([a, n]) => `${name(a)} ${n}`).join(' · ') || 'none'}</td></tr>
+    <tr><th>Places tried again</th><td>${top(m.retries).map(([a, n]) => `${name(a)} ${n}`).join(' · ') || 'none'}</td></tr>
+    <tr><th>Abilities used</th><td>${top(m.uses).map(([a, n]) => `${esc(a)} ${n}`).join(' · ') || 'none'}</td></tr>
+    <tr><th>Trials run</th><td>${Object.entries(m.trials).map(([a, n]) => `${esc(a)} ${n}`).join(' · ') || 'none'}</td></tr></table>
+    <nav class="row"><button data-metrics-save class="quiet">Save the notes to a file</button><button data-metrics-clear class="quiet">Clear the notes</button></nav></div>`;
 }
 function controlsPanel(note = '') {
   const slot = (a: Action, i: 0 | 1) => {
@@ -733,6 +799,11 @@ function controlsPanel(note = '') {
     <div class="binds">${ACTIONS.map(({ id, name }) => `<div class="bind"><span>${esc(name)}</span>${slot(id, 0)}${slot(id, 1)}</div>`).join('')}</div>
     <h2>Comfort</h2>
     <div class="binds">${comfortRows(juice.prefs)}</div>
+    <p class="taken">Gamepad: ${pads.name ? `connected (${esc(pads.name.slice(0, 40))})` : 'none found (press a button on it)'}. Stick or d-pad to run and climb · A jump · X whip · B sling · Y spell · RB roots · LB use · Start pause · Back journal.</p>
+    <h2>Your save</h2>
+    <nav class="row"><button data-export>Save a copy to a file</button><label class="file">Load a copy… <input type="file" accept=".json,application/json" data-import></label><button data-restore class="quiet">Restore the backup</button></nav>
+    <h2>Playtest notes</h2>
+    ${metricsHtml()}
     <nav class="row"><button data-go="${backTo}" autofocus>Done</button><button data-reset-keys class="quiet">Back to the usual keys</button></nav>
   </section>`;
   ui.querySelectorAll<HTMLButtonElement>('[data-bind]').forEach((b) => b.addEventListener('click', () => {
@@ -746,10 +817,32 @@ function controlsPanel(note = '') {
     if (k === 'flash') P.flash = !P.flash;
     if (k === 'camera') P.camera = P.camera === 1 ? 0.5 : 1;
     if (k === 'timer') P.timer = !P.timer;
+    if (k === 'contrast') P.contrast = !P.contrast;
+    if (k === 'touch') P.touch = P.touch === 'std' ? 'swap' : 'std';
+    if (k === 'big') P.big = !P.big;
+    if (k === 'full') { toggleFullscreen(); setTimeout(() => controlsPanel(), 300); }
+    applyPagePrefs();
     if (k === 'life') P.life = P.life === 1 ? 0.5 : P.life === 0.5 ? 0 : 1;
     savePrefs(P); controlsPanel();
     ui.querySelector<HTMLButtonElement>(`[data-pref="${k}"]`)?.focus();
   }));
+  ui.querySelector('[data-export]')!.addEventListener('click', () => saveBlob(new Blob([exportSave(save)], { type: 'application/json' }), `sprig-save-${new Date().toISOString().slice(0, 10)}.json`));
+  ui.querySelector<HTMLInputElement>('[data-import]')!.addEventListener('change', async (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+    const got = importSave(await f.text());
+    if (!got) { controlsPanel('That file is not a Sprig save.'); return; }
+    if (pro || trial) { controlsPanel('Finish the prologue or trial first.'); return; }
+    save = got; persist(); world = enterArea(statsOf(save), save.area, save.entry, save); layers = buildLayers(world); snapCamera(); applyStats();
+    controlsPanel(`Loaded: Sprig level ${save.level}, ${AREA_NAME[save.area]}.`);
+  });
+  ui.querySelector('[data-restore]')!.addEventListener('click', () => {
+    const b = restoreBackup();
+    if (!b || pro || trial) { controlsPanel('There is no backup to restore yet.'); return; }
+    save = b; writeSave(save); world = enterArea(statsOf(save), save.area, save.entry, save); layers = buildLayers(world); snapCamera(); applyStats();
+    controlsPanel(`Restored the backup: Sprig level ${save.level}, ${AREA_NAME[save.area]}.`);
+  });
+  ui.querySelector('[data-metrics-clear]')?.addEventListener('click', () => { metrics.reset(); controlsPanel('The playtest notes are cleared.'); });
+  ui.querySelector('[data-metrics-save]')?.addEventListener('click', () => { metrics.flush(); saveBlob(new Blob([JSON.stringify(metrics.m, null, 1)], { type: 'application/json' }), 'sprig-playtest-notes.json'); });
   ui.querySelector<HTMLButtonElement>('[data-reset-keys]')!.addEventListener('click', () => { binds = defaultBindings(); listening = null; saveBindings(binds); labelKeys(); controlsPanel('The usual keys are back.'); });
   wire();
   if (listening) ui.querySelector<HTMLElement>('.keycap.listening')?.focus();
@@ -931,6 +1024,8 @@ const ASLEEP: Input = { left: false, right: false, jump: false, lash: false };
 let acc = 0, last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  gamepad();
+  metrics.tick(dt);
   if (screen === 'play' && leaving) {
     acc = 0; leaving.t -= dt; fade = Math.min(1, 1 - leaving.t / LEAVE);
     if (leaving.t <= 0) { const l = leaving; leaving = null; travel(l.to, l.entry); if (l.heal) world.player.hp = world.stats.hearts; }
@@ -942,10 +1037,11 @@ function frame(now: number) {
     if (pro.out <= 0) endPrologue();
   } else if (screen === 'play') {
     acc += dt;
-    if (pro && !pro.run.awake && padHeld.size) pro.run.wake();
+    if (pro && !pro.run.awake && (padHeld.size || gpHeld.size)) pro.run.wake();
     while (acc >= DT) {
       const inp = (pro && !pro.run.awake) || (trial && trial.run.count > 0) ? ASLEEP : input();
       step(world, inp, DT); onEvents(world); acc -= DT;
+      if (!pro && !trial) { if (inp.left || inp.right || inp.jump) metrics.moved(performance.now() / 1000); if (world.events.length) metrics.events(save.area, world.events); }
       if (trial && trialStep(inp)) break;
       if (pro) {
         pro.run.events(world);
@@ -979,7 +1075,12 @@ function frame(now: number) {
     vlei: 'fen', fourteen: 'keep', pans: 'fields', pass: 'keep', light: 'barrows', gorge: 'fields', kite: 'fields', ward: 'courtyard', keep: 'keep', lane: 'courtyard' };
   const intensity = screen === 'play' ? mood.update(world, dt) : undefined;
   sound.update({ intensity, level: pro || trial ? 'barrows' : LEVEL_FOR[save.area], phase: screen === 'chapter' ? 'victory' : screen === 'title' || screen === 'shop' || screen === 'sprig' || screen === 'journal' ? 'menu' : 'prep', paused: screen !== 'play' && screen !== 'talk' });
+  const t0 = performance.now();
   draw(now / 1000);
+  // the budget: if drawing runs long for a few seconds, the drifting background is turned down (never the play)
+  drawMs = drawMs * 0.95 + (performance.now() - t0) * 0.05;
+  overBudget = drawMs > BUDGET.ms ? overBudget + dt : 0;
+  if (overBudget > BUDGET.hold && overlays.lifeCap > 0) { overlays.lifeCap = overlays.lifeCap > 0.5 ? 0.5 : 0; overBudget = 0; }
   requestAnimationFrame(frame);
 }
 function draw(t: number) {
@@ -1083,6 +1184,7 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+applyPagePrefs();
 show(challenge ? 'trials' : 'title');
 requestAnimationFrame(frame);
 

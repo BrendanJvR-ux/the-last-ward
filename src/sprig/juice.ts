@@ -9,10 +9,12 @@ type C = CanvasRenderingContext2D;
 
 /** Comfort settings, kept apart from the save. */
 /** life: how much drifts in the background (motes, fog, swaying grass): full, less, or none. */
-export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; life: 0 | 0.5 | 1; /** The speedrun clock on screen. */ timer: boolean }
+export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; life: 0 | 0.5 | 1; /** The speedrun clock on screen. */ timer: boolean;
+  /** High-contrast cues: hazards outlined in yellow and black, a halo round Sprig. */ contrast: boolean;
+  /** Touch pad: run buttons on the left (std) or the right (swap), and how big. */ touch: 'std' | 'swap'; big: boolean }
 const PREFS_KEY = 'sprig.prefs';
 export function loadPrefs(): Prefs {
-  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1, timer: false };
+  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1, timer: false, contrast: false, touch: 'std', big: false };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     if ([0, 0.5, 1].includes(raw.shake)) d.shake = raw.shake;
@@ -20,8 +22,12 @@ export function loadPrefs(): Prefs {
     if ([0.5, 1].includes(raw.camera)) d.camera = raw.camera;
     if ([0, 0.5, 1].includes(raw.life)) d.life = raw.life;
     if (typeof raw.timer === 'boolean') d.timer = raw.timer;
+    if (typeof raw.contrast === 'boolean') d.contrast = raw.contrast;
+    if (raw.touch === 'swap') d.touch = 'swap';
+    if (typeof raw.big === 'boolean') d.big = raw.big;
   } catch { /* defaults */ }
   // someone who asked their system for less motion starts gentle
+  try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-contrast: more)').matches) d.contrast = true; } catch { /* fine */ }
   try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-reduced-motion: reduce)').matches) { d.shake = 0; d.camera = 0.5; d.life = 0.5; } } catch { /* fine */ }
   return d;
 }

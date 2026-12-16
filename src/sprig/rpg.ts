@@ -10,7 +10,8 @@ export type SpellId = 'none' | 'mend' | 'gust' | 'thornbloom';
 export type UpgradeId = 'heart' | 'reach' | 'seeds' | 'swift' | 'spring' | 'double' | 'bark' | 'quick';
 
 export interface Save {
-  version: 1;
+  /** The save's format: see SAVE_VERSION and migrate(). */
+  version: number;
   level: number;
   /** Sap gathered in all, and how much the current level began at. */
   sap: number;
@@ -119,7 +120,7 @@ export const rewardText = (q: QuestId) => `${QUESTS[q].reward.leaves} Gilded Lea
 
 export function newSave(): Save {
   return {
-    version: 1, level: 1, sap: 0, leaves: 0, picks: [], path: null,
+    version: SAVE_VERSION, level: 1, sap: 0, leaves: 0, picks: [], path: null,
     owned: { main: ['whip'], ranged: ['sling'], charm: ['none'], armour: ['none'], spell: ['none'] },
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
@@ -330,18 +331,61 @@ export function statsOf(s: Save): Stats {
 
 // ── Saving ───────────────────────────────────────────────────────────────────
 
-const KEY = 'sprig.save';
+const KEY = 'sprig.save', BACKUP = 'sprig.save.bak';
+/**
+ * The save format. 1: the original. 2: adds the thorn (corruption), secrets, New Game Plus and the play clock.
+ * Older saves are migrated forward on load (and the original kept, once, under sprig.save.v<n>); a save from a newer
+ * build is loaded as far as it can be, never thrown away.
+ */
+export const SAVE_VERSION = 2;
+export function migrate(raw: Record<string, unknown>): Save {
+  const base = newSave();
+  const v = typeof raw.version === 'number' ? raw.version : 1;
+  const s = raw as unknown as Save;
+  const out: Save = { ...base, ...s, owned: { ...base.owned, ...(s.owned ?? {}) }, equip: { ...base.equip, ...(s.equip ?? {}) }, quests: { ...base.quests, ...(s.quests ?? {}) } };
+  if (v < 2) { out.corruption = 0; out.secrets = []; out.ngp = 0; out.playTime = 0; }
+  // whatever the version, the fields must have the right shapes
+  for (const k of ['visited', 'sails', 'eggs', 'chests', 'gates', 'bosses', 'met', 'tokens', 'read', 'picks', 'secrets'] as const) if (!Array.isArray(out[k])) (out as unknown as Record<string, unknown>)[k] = [...(base[k] as unknown[])];
+  for (const k of ['level', 'sap', 'leaves', 'corruption', 'ngp', 'playTime', 'collars', 'pending', 'runs'] as const) if (typeof out[k] !== 'number' || !isFinite(out[k] as number)) (out as unknown as Record<string, unknown>)[k] = base[k];
+  out.corruption = Math.max(0, Math.min(100, out.corruption));
+  out.version = Math.max(v, SAVE_VERSION);
+  return out;
+}
+function parse(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  try { const v = JSON.parse(raw); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+}
+/** The save: the main one, or if that is damaged, the backup kept from the write before. */
 export function loadSave(): Save {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return newSave();
-    const s = JSON.parse(raw) as Save;
-    if (s.version !== 1) return newSave();
-    const base = newSave();
-    return { ...base, ...s, owned: { ...base.owned, ...s.owned }, equip: { ...base.equip, ...s.equip }, quests: { ...base.quests, ...(s.quests ?? {}) } };
+    const main = localStorage.getItem(KEY);
+    const got = parse(main) ?? parse(localStorage.getItem(BACKUP));
+    if (!got) return newSave();
+    const v = typeof got.version === 'number' ? got.version : 1;
+    if (v < SAVE_VERSION && main && !localStorage.getItem(`${KEY}.v${v}`)) localStorage.setItem(`${KEY}.v${v}`, main);
+    return migrate(got);
   } catch { return newSave(); }
 }
-export function writeSave(s: Save) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode: progress lasts the session */ } }
+/** Restore the backup (the save as it was one write ago). */
+export function restoreBackup(): Save | null {
+  try { const b = parse(localStorage.getItem(BACKUP)); return b ? migrate(b) : null; } catch { return null; }
+}
+/** The save as a file's worth of text, and back again (for the player's own copy). */
+export const exportSave = (s: Save) => JSON.stringify({ sprig: 'save', ...s }, null, 1);
+export function importSave(text: string): Save | null {
+  const v = parse(text);
+  if (!v || v.sprig !== 'save' || typeof v.level !== 'number') return null;
+  delete v.sprig;
+  return migrate(v);
+}
+export function writeSave(s: Save) {
+  try {
+    // the one before is kept as the backup, so a write cut off half way never loses everything
+    const prev = localStorage.getItem(KEY);
+    if (prev && parse(prev)) localStorage.setItem(BACKUP, prev);
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch { /* private mode: progress lasts the session */ }
+}
 
 /** New Game Plus: the story begun again, keeping Sprig's growth, gear, purse and finds; the wild is tougher each time. */
 export function newGamePlus(s: Save): Save {

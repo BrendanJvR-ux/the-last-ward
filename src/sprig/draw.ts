@@ -258,13 +258,15 @@ function sign(ctx: C, x: number, y: number, text: string) {
 
 /** What the feel layer adds to a frame: how Sprig is posed, and the particles drawn over the world. */
 /** Things drawn into the world that are not of it: a ghost of a best run. */
-export const overlays: { ghost: Player | null; style: Style | null } = { ghost: null, style: null };
+/** How much the last frame drew and culled (for the budget check). */
+export const cullStats = { drawn: 0, skipped: 0 };
+export const overlays: { ghost: Player | null; style: Style | null; contrast: boolean; lifeCap: number } = { ghost: null, style: null, contrast: false, lifeCap: 1 };
 export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void }
 
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
-  const life = fx?.prefs.life ?? 1;
+  const life = Math.min(fx?.prefs.life ?? 1, overlays.lifeCap);
   if (L.open) ambientFar(ctx, L, camX, camY, t);
   drawHaze(ctx, w.theme, camX, camY, t, SEE.w, life);
   if (w.theme === 'cape' || w.theme === 'vines') capeSkyBirds(ctx, SEE.w, camX, t);
@@ -274,30 +276,34 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   ctx.drawImage(L.near, -camX * NEAR_K, -camY * 0.85);
   ctx.translate(-camX, -camY);
   ctx.drawImage(L.stage, 0, 0);
+  // off-screen culling: only what is within a margin of the view is drawn (the budget, with the particle cap)
+  const on = (x: number, wd = 0, m = 160) => x + wd > camX - m && x < camX + SEE.w + m;
+  cullStats.drawn = 0; cullStats.skipped = 0;
+  const vis = <T extends { x: number; w?: number }>(xs: T[]) => xs.filter((o) => { const v = on(o.x, o.w ?? 0); if (v) cullStats.drawn++; else cullStats.skipped++; return v; });
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
-  for (const c of w.checkpoints) lanternPost(ctx, c.x, c.y, c.lit, t);
+  for (const c of vis(w.checkpoints)) lanternPost(ctx, c.x, c.y, c.lit, t);
   const reach = vineTarget(w, w.player);
-  w.anchors.forEach((a, i) => anchorKnot(ctx, a, t, i === reach && !w.player.swing, w.stats.vine));
-  for (const b of w.blooms) bloomPad(ctx, b, t);
+  w.anchors.forEach((a, i) => { if (on(a.x)) anchorKnot(ctx, a, t, i === reach && !w.player.swing, w.stats.vine); });
+  for (const b of vis(w.blooms)) bloomPad(ctx, b, t);
   const me = w.player, mx = me.x + me.w / 2;
   for (const so of w.soils) soilInk(ctx, so, t, me.burrow && w.soils[me.burrow.soil] === so ? mx : null);
   for (const k of w.sockets) socketInk(ctx, k, t, w.stats.bridge && k.cd === 0, me.onGround && Math.abs(k.x - mx) < PHYS.bridge.near && Math.abs(k.y - me.y - me.h) < 4);
   for (const b of w.bridges) bridgeInk(ctx, b, bridgeSpan(b), t);
   for (const sp of w.sprouts) sproutInk(ctx, sp, t, PHYS.seed.life, PHYS.seed.wilt);
   for (const sc of w.secrets) if (!sc.got) secretInk(ctx, sc.x, sc.y, t);
-  for (const k of w.crumbles) plankInk(ctx, k, t);
+  for (const k of vis(w.crumbles)) plankInk(ctx, k, t);
   if (w.gift) giftInk(ctx, w.gift, t);
   if (w.chase) houndInk(ctx, w, w.chase, t);
   if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
-  for (const tw of w.turrets) drawTurret(ctx, tw, t);
-  for (const l of w.leaves) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
-  for (const f of w.foes) drawFoe(ctx, f);
+  for (const tw of vis(w.turrets)) drawTurret(ctx, tw, t);
+  for (const l of vis(w.leaves)) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
+  for (const f of vis(w.foes)) drawFoe(ctx, f);
   if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); if (w.boss.kind === 'huntmaster') drawHuntMaster(ctx, w.boss, t); else drawBoss(ctx, w.boss, t); }
   for (const wv of w.waves) shockwave(ctx, wv);
   for (const k of w.spikes) drawSpike(ctx, k.x, k.floor, k.t, SPIKE.tele, SPIKE.up);
-  for (const l of w.foeShots) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : !l.kind || l.kind === 'lance' ? lanceInFlight(ctx, l.x, l.y, l.vx, l.vy) : bossShot(ctx, l, t);
+  for (const l of vis(w.foeShots)) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : !l.kind || l.kind === 'lance' ? lanceInFlight(ctx, l.x, l.y, l.vx, l.vy) : bossShot(ctx, l, t);
   for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
   for (const d of w.drops) dropInk(ctx, d, t);
   for (const c of w.casts) castInk(ctx, c);
@@ -316,9 +322,32 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   }
   ctx.translate(camX, camY);
   if (L.open) ambientNear(ctx, camX, t);
+  if (overlays.contrast) contrastCues(ctx, w, camX, camY);
   lightOver(ctx, w.theme, w.player.x + w.player.w / 2 - camX, w.player.y + w.player.h / 2 - camY, SEE.w, SEE.h);
   drawMotes(ctx, w.theme, camX, camY, t, SEE.w, SEE.h, life, w.night);
   drawFringe(ctx, w, camX, camY, t, SEE.w, SEE.h, life);
+  ctx.restore();
+}
+
+/**
+ * High-contrast cues, over everything in the world: what hurts is ringed in yellow on black (shots, thorns, shockwaves,
+ * root-spike cracks, the hound), and Sprig has a white halo, so play reads without telling colours or shades apart.
+ * Drawn in screen space after the world (camX/camY undo the world transform).
+ */
+function contrastCues(ctx: C, w: World, camX: number, camY: number) {
+  ctx.save(); ctx.translate(-camX, -camY);
+  const ring = (draw: () => void) => { ctx.lineWidth = 5; ctx.strokeStyle = '#000'; draw(); ctx.stroke(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#ffd400'; draw(); ctx.stroke(); };
+  for (const l of w.foeShots) ring(() => { ctx.beginPath(); ctx.arc(l.x, l.y, 11, 0, Math.PI * 2); });
+  for (const t of w.thorns) ring(() => { ctx.beginPath(); ctx.rect(t.x, t.y, t.w, t.h); });
+  for (const wv of w.waves) ring(() => { ctx.beginPath(); ctx.moveTo(wv.x - 20, wv.floor); ctx.lineTo(wv.x, wv.floor - 30); ctx.lineTo(wv.x + 20, wv.floor); });
+  for (const k of w.spikes) ring(() => { ctx.beginPath(); ctx.moveTo(k.x - 22, k.floor - 2); ctx.lineTo(k.x + 22, k.floor - 2); });
+  if (w.chase && w.chase.on && !w.chase.gone) {
+    const hx = w.chase.x + 40, fy = w.solids.filter((s) => s.kind === 'ground' && hx >= s.x && hx < s.x + s.w).reduce((m, s) => Math.min(m, s.y), 620);
+    ring(() => { ctx.beginPath(); ctx.ellipse(hx, fy - 34, 62, 38, 0, 0, Math.PI * 2); });
+  }
+  const p = w.player;
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.ellipse(p.x + p.w / 2, p.y + p.h / 2, p.w * 1.1, p.h * 0.75, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.stroke();
   ctx.restore();
 }
 
