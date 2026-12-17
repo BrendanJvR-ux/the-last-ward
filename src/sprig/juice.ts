@@ -12,10 +12,14 @@ type C = CanvasRenderingContext2D;
 export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; life: 0 | 0.5 | 1; /** The speedrun clock on screen. */ timer: boolean;
   /** High-contrast cues: hazards outlined in yellow and black, a halo round Sprig. */ contrast: boolean;
   /** Touch pad: run buttons on the left (std) or the right (swap), and how big. */ touch: 'std' | 'swap'; big: boolean;
-  /** Up also jumps (as it once always did); off, Up aims. */ upJump: boolean }
+  /** Up also jumps (as it once always did); off, Up aims. */ upJump: boolean;
+  /** Particles: all, or fewer (most bursts thinned to a share). */ bits: 1 | 0.4;
+  /** Numbers for the damage each blow does (off by default). */ numbers: boolean;
+  /** The style rank on screen, and the names of combos as they land. */ style: boolean;
+  /** A moment of slow motion on a perfect dodge. */ slow: boolean }
 const PREFS_KEY = 'sprig.prefs';
 export function loadPrefs(): Prefs {
-  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1, timer: false, contrast: false, touch: 'std', big: false, upJump: false };
+  const d: Prefs = { shake: 1, flash: true, camera: 1, life: 1, timer: false, contrast: false, touch: 'std', big: false, upJump: false, bits: 1, numbers: false, style: true, slow: true };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     if ([0, 0.5, 1].includes(raw.shake)) d.shake = raw.shake;
@@ -27,10 +31,14 @@ export function loadPrefs(): Prefs {
     if (raw.touch === 'swap') d.touch = 'swap';
     if (typeof raw.big === 'boolean') d.big = raw.big;
     if (typeof raw.upJump === 'boolean') d.upJump = raw.upJump;
+    if (raw.bits === 0.4) d.bits = 0.4;
+    if (typeof raw.numbers === 'boolean') d.numbers = raw.numbers;
+    if (typeof raw.style === 'boolean') d.style = raw.style;
+    if (typeof raw.slow === 'boolean') d.slow = raw.slow;
   } catch { /* defaults */ }
   // someone who asked their system for less motion starts gentle
   try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-contrast: more)').matches) d.contrast = true; } catch { /* fine */ }
-  try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-reduced-motion: reduce)').matches) { d.shake = 0; d.camera = 0.5; d.life = 0.5; } } catch { /* fine */ }
+  try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-reduced-motion: reduce)').matches) { d.shake = 0; d.camera = 0.5; d.life = 0.5; d.bits = 0.4; d.slow = false; } } catch { /* fine */ }
   return d;
 }
 export function savePrefs(p: Prefs) { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* fine */ } }
@@ -79,6 +87,8 @@ export class Juice {
   private rnd() { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; }
 
   private add(kind: Kind, x: number, y: number, vx: number, vy: number, life: number, size: number, tint = '') {
+    // fewer particles: thin every burst (rings, which carry meaning, always stay)
+    if (this.prefs.bits < 1 && kind !== 'ring' && this.rnd() > this.prefs.bits) return;
     let b = this.free.pop();
     if (!b) { if (this.bits.length >= MAX) return; b = {} as Bit; }
     Object.assign(b, { kind, x, y, vx, vy, t: 0, life, size, spin: (this.rnd() - 0.5) * 8, a: this.rnd() * 6.28, tint });
@@ -158,6 +168,17 @@ export class Juice {
           this.add('ring', e.x, e.y, 0, 0, 0.36, 40 + 40 * k);
           break;
         }
+        case 'perfect': {
+          // an ink ring out from him, and leaves thrown wide
+          this.add('ring', e.x, e.y + 10, 0, 0, 0.5, 70); this.add('ring', e.x, e.y + 10, 0, 0, 0.3, 36);
+          this.leaves(e.x, e.y, 6, '#7d9440'); this.hitStop(0.05); break;
+        }
+        case 'parry': {
+          for (let i = 0; i < 10; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 260, (this.rnd() - 0.5) * 200, 0.35, 3 + this.rnd() * 2);
+          this.add('ring', e.x, e.y, 0, 0, 0.25, 18); this.hitStop(0.07); this.shake(0.1); this.kick(p.face * 3, 0); break;
+        }
+        case 'combo': this.add('ring', e.x, e.y + 30, 0, 0, 0.4, 34); this.cheer = Math.max(this.cheer, 0.5); break;
+        case 'aimed': this.streak(p.x + p.w / 2 + p.face * 20, p.y + 10, 30, p.face, 1); this.squash(-0.08); break;
         case 'thornBounce': this.squash(0.28); this.splat(e.x, e.y, 6); this.chips(e.x, e.y, 4, 0); this.hitStop(0.04); break;
         case 'drawn': for (let i = 0; i < 8; i++) this.add('spark', p.x + p.w / 2 - p.face * 10, p.y + 14, (this.rnd() - 0.5) * 90, -this.rnd() * 90, 0.45, 3); break;
         case 'block': this.add('spark', e.x, e.y, 0, -40, 0.25, 8); this.hitStop(0.03); break;

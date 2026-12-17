@@ -1,7 +1,8 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
 import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId, type SpellId, type BossKind } from './rpg';
-import { ATTACKS, CHAIN, COMBAT, WEIGHT, KNOCK_BY_WEIGHT, pace, stageOf, canBuffer, canLink, canCancel, chooseAttack, pierceAt, bounceAt, hangAt, liftFor, plungeBonus, type AttackId, type AttackDef } from './combat';
+import { newStyle, noteToken, styleStep, styleHurt, styleSap, type StyleState, type Token } from './style';
+import { ATTACKS, CHAIN, COMBAT, DEFENCE, PARRYABLE, SLING, WEIGHT, KNOCK_BY_WEIGHT, pace, stageOf, canBuffer, canLink, canCancel, chooseAttack, pierceAt, bounceAt, hangAt, liftFor, plungeBonus, type AttackId, type AttackDef } from './combat';
 export type { BossKind } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -18,7 +19,7 @@ export interface Mover extends Rect {
 /** The creatures of the downs. A bud is a little levy dropped by a Bulb Mother. */
 export type FoeKind = 'levy' | 'hound' | 'runner' | 'pincushion' | 'bulb' | 'lancer' | 'bud';
 /** A lance thrown by a Cone-Bush Lancer. */
-export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | 'grape' | BossShot | TowerShot }
+export interface FoeShot { x: number; y: number; vx: number; vy: number; t: number; /** Turned back by a parry: it hurts foes now, not Sprig. */ ref?: boolean; kind?: 'lance' | 'spear' | 'acorn' | 'seed' | 'wisp' | 'quill' | 'grape' | BossShot | TowerShot }
 /** What the later bosses throw: fish, silver scales, salt, cogs, wax, stones, paper darts, buttons and brine. */
 export type BossShot = 'fish' | 'scale' | 'salt' | 'cog' | 'wax' | 'stone' | 'dart' | 'button' | 'brine';
 /** What the hostile towers fire: thorns, coals, stone shards, rune-chips and firebrands. */
@@ -210,7 +211,7 @@ export interface Player extends Rect {
   barkHold?: number; bark?: number; barkCd?: number;
   // ── close combat (combat.ts holds the numbers) ──
   /** The attack under way: which, seconds into it, what it has struck, the draw it was loosed at, where it began (height). */
-  atk?: { id: AttackId; t: number; hit: number[]; draw: number; y0: number; lifted?: boolean } | null;
+  atk?: { id: AttackId; t: number; hit: number[]; draw: number; y0: number; lifted?: boolean; /** Its landing has been counted (for combos and style). */ noted?: boolean } | null;
   /** A press kept for a moment, with what was held as it was made. */
   abuf?: { t: number; up: boolean; down: boolean; back: boolean } | null;
   /** Where in the ground chain the last attack was (-1 none), how long the next press still continues it, and which way it struck. */
@@ -225,6 +226,10 @@ export interface Player extends Rect {
   dodge?: number;
   /** A jump pressed in the air while an attack held him, for when it lets go. */
   lockJump?: boolean;
+  /** A perfect dodge: spent for this dash; the counter window left. */
+  perfectDone?: boolean; counter?: number;
+  /** The sling: seconds held since the press, the aim (-1 up to 1 down), and the air shot spent. */
+  slingHold?: number; aim?: number; seedHop?: boolean;
 }
 /** A giant protea on the ground: land on it from above and it flings Sprig up. t counts since it last fired. */
 export interface Bloom { x: number; y: number; w: number; t: number }
@@ -283,7 +288,7 @@ export interface Decor {
   face?: 1 | -1; flown?: number;
 }
 /** A shot from the ranged weapon: a seed, a berry, a dart, a boomerang or an arrow. */
-export interface Seed { kind: RangedId; x: number; y: number; vx: number; vy: number; t: number; spin: number; hit: number[]; back: boolean }
+export interface Seed { kind: RangedId; x: number; y: number; vx: number; vy: number; t: number; spin: number; hit: number[]; back: boolean; /** An aimed seed hits harder by this. */ mul?: number }
 
 export interface World {
   /** Which level this is (0 for Hollow Green), and so how hard it is. */
@@ -332,6 +337,8 @@ export interface World {
   casts: Cast[];
   /** The hunt chain: creeps brought down in quick succession, and the seconds left to keep it going. */
   chain: { n: number; t: number; best: number };
+  /** Named combos and the style meter (style.ts). */
+  style: StyleState;
   /** The stage's own creeps brought down, out of how many there were. */
   kills: number; foesTotal: number;
   leaves: Leaf[];
@@ -363,7 +370,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce' | 'perfect' | 'parry' | 'combo' | 'aimed'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string; /** Damage dealt, for the optional numbers. */ v?: number }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean; dash?: boolean };
 }
@@ -374,7 +381,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], spikes: [], secrets: [], seeds: [], drops: [], floats: [], casts: [],
-    chain: { n: 0, t: 0, best: 0 }, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
+    chain: { n: 0, t: 0, best: 0 }, style: newStyle(), kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
@@ -622,7 +629,8 @@ function fell(w: World, f: Foe) {
   const c = w.chain;
   c.n = c.t > 0 ? c.n + 1 : 1; c.t = S.chainT; c.best = Math.max(c.best, c.n);
   const mul = c.n >= S.chain3 ? 3 : c.n >= S.chain2 ? 2 : 1;
-  const sap = Math.max(1, Math.round(SAP[f.kind] * mul * w.stats.sapMul * tierScale(w.tier).pay));
+  const base = Math.max(1, Math.round(SAP[f.kind] * mul * w.stats.sapMul * tierScale(w.tier).pay));
+  const sap = base + styleSap(w.style.pts, base);
   const x = f.x + f.w / 2, y = f.y;
   w.events.push({ kind: 'fell', x, y, foe: f.kind, sap });
   w.floats.push({ x, y: y - 6, text: `+${sap} sap${mul > 1 ? ` ×${mul}` : ''}`, t: 0 });
@@ -634,6 +642,14 @@ function fell(w: World, f: Foe) {
   for (let i = 0; i < n; i++) toss('leaf', i, n);
   if (Math.random() < (S.nectar[f.kind] ?? 0)) toss('nectar', 0, 1);
   if (f.kind === 'hound' && w.wantCollars && Math.random() < 0.6) toss('collar', 0, 1);
+}
+
+/** A move landed (or a dash, parry or perfect dodge happened): style points, and a named combo if it completes one. */
+function token(w: World, tok: Token) {
+  const c = noteToken(w.style, tok, w.time);
+  if (!c) return;
+  const p = w.player;
+  w.events.push({ kind: 'combo', x: p.x + p.w / 2, y: p.y, id: c.id }); // (its name is shown by the page, if style is)
 }
 
 /** Strike a foe from `fromX`. A Pincushion Warden's shield turns light blows from the side it faces, unless they come down from above. Returns false when blocked. */
@@ -656,7 +672,7 @@ function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fro
     else f.vy = (o.up ?? -260) * k;
     f.onGround = false;
   }
-  w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y, id: o.id, n: o.weight === undefined ? 0 : ATTACKS[o.id as AttackId]?.weight ?? 0 });
+  w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y, id: o.id, n: o.weight === undefined ? 0 : ATTACKS[o.id as AttackId]?.weight ?? 0, v: dmg });
   if (f.hp <= 0) fell(w, f);
   return true;
 }
@@ -677,6 +693,7 @@ function castSpell(w: World, id: SpellId) {
     for (const tw of w.turrets) if (!tw.broken && near(tw)) hitTurret(w, tw, sp.damage);
   }
   p.spellCd = sp.cd; p.spellT = 0;
+  if (id !== 'mend') token(w, 'spell');
   w.casts.push({ kind: id, x: cx, y: p.y + p.h, t: 0, r: sp.radius || 40 });
   w.events.push({ kind: 'cast', x: cx, y: cy, id });
 }
@@ -744,7 +761,7 @@ export function step(w: World, input: Input, dt: number) {
   if (turning && !p.skidT && Math.abs(p.vx) > 160) w.events.push({ kind: 'skid', x: p.x + p.w / 2, y: p.y + p.h });
   p.skidT = turning ? (p.skidT ?? 0) + dt : 0;
   const accel = p.onGround ? P.accelGround * (turning ? P.turn : 1) : P.accelAir;
-  const runCap = S.runMax * (p.bark ? P.bark.slow : 1) * ((p.draw ?? 0) > 0 ? COMBAT.charge.walk : 1);
+  const runCap = S.runMax * (p.bark ? P.bark.slow : 1) * ((p.draw ?? 0) > 0 ? COMBAT.charge.walk : 1) * ((p.slingHold ?? 0) >= SLING.aim.hold ? SLING.aim.slow : 1);
   const airSwing = !!A0 && A0.air && !p.onGround;
   if (p.dash) { /* the dash carries him */ }
   else if (groundSwing && p.onGround) p.vx = approach(p.vx, 0, P.friction * 0.35 * dt); // the lunge slides out under him
@@ -804,7 +821,7 @@ export function step(w: World, input: Input, dt: number) {
   if (p.climbing) { p.y += p.vy * dt; p.onGround = false; if (p.y + p.h >= ladder!.y + ladder!.h && input.down) p.climbing = false; }
   else moveBody(w, p, dt, true);
   if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y, n: Math.round(landV) });
-  if (p.onGround) { p.airAtk = 0; p.bounces = 0; p.skyLift = 0; p.airDash = false; }
+  if (p.onGround) { p.airAtk = 0; p.bounces = 0; p.skyLift = 0; p.airDash = false; p.seedHop = false; }
   if (plunging && p.onGround && !wasGround) plungeLand(w, p);
   bloomBounce(w, p, prevFeet, input.jump);
   if (plunging && p.vy < 0) endAttack(p); // a protea pad threw him: the dive is over
@@ -812,6 +829,7 @@ export function step(w: World, input: Input, dt: number) {
   }
   for (const b of w.blooms) b.t += dt;
 
+  styleStep(w.style, dt);
   // the root whip (or whichever close weapon he carries): the attack state machine, with its numbers in combat.ts
   meleeStep(w, p, input, lashPressed, want, dt);
 
@@ -819,20 +837,34 @@ export function step(w: World, input: Input, dt: number) {
   const RW = S.ranged;
   p.slingCd = Math.max(0, p.slingCd - dt);
   p.slingT += dt;
-  if (slingPressed && p.slingCd === 0 && (!p.atk || canCancel(ATTACKS[p.atk.id], p.atk.t, pace(S.main))) && !p.draw) {
+  // a tap throws at once: ahead, or (with Up) nearly straight up, or (Down, in the air) down and ahead with a hop.
+  // Held, the sling is aimed instead (Up and Down tilt it, with the arc shown) and loosed, harder, when let go.
+  const free = (!p.atk || canCancel(ATTACKS[p.atk.id], p.atk.t, pace(S.main))) && !p.draw;
+  const AIM = SLING.aim;
+  if (slingPressed && p.slingCd === 0 && free) {
     if (p.atk) endAttack(p);
-    for (let i = 0; i < S.shots; i++) {
-      const off = i - (S.shots - 1) / 2;
-      const arc = RW.gravity > 0 && RW.lift > 60;
-      w.seeds.push({
-        kind: RW.id, x: p.x + p.w / 2 + p.face * 10, y: arc ? p.y + 8 : p.y + p.h * 0.55 + off * 10, // straight shots fly at waist height, so they meet dogs too
-        vx: p.face * RW.speed * (arc ? 1 - Math.abs(off) * 0.12 : 1) + p.vx * 0.3,
-        vy: -RW.lift + (arc ? off * 110 : off * 40) + Math.min(0, p.vy) * 0.2,
-        t: 0, spin: 0, hit: [], back: false,
-      });
-    }
+    const air = !p.onGround && !p.climbing;
+    const how = input.up ? 'up' : input.down && air && !p.seedHop ? 'down' : 'ahead';
+    throwSeeds(w, how);
+    if (how === 'down') { p.seedHop = true; p.vy = Math.min(p.vy, -SLING.down.hop); }
     p.slingCd = RW.cd; p.slingT = 0;
-    w.events.push({ kind: 'sling', x: p.x, y: p.y });
+    w.events.push({ kind: 'sling', x: p.x, y: p.y, id: how });
+  }
+  if (input.sling && !p.swing && !p.burrow) {
+    const was = p.slingHold ?? 0;
+    p.slingHold = slingPressed ? 0 : was + dt;
+    if (p.slingHold >= AIM.hold) {
+      if (was < AIM.hold) p.aim = 0;
+      p.aim = Math.max(-1, Math.min(1, (p.aim ?? 0) + ((input.down ? 1 : 0) - (input.up ? 1 : 0)) * AIM.turn * dt));
+    }
+  } else {
+    if ((p.slingHold ?? 0) >= AIM.hold && free && p.slingCd < RW.cd * 0.5) {
+      if (p.atk) endAttack(p);
+      throwSeeds(w, 'aimed');
+      p.slingCd = RW.cd * AIM.cd; p.slingT = 0;
+      w.events.push({ kind: 'aimed', x: p.x, y: p.y });
+    }
+    p.slingHold = 0;
   }
   // the spell, if he carries one
   p.spellCd = Math.max(0, p.spellCd - dt);
@@ -855,19 +887,20 @@ export function step(w: World, input: Input, dt: number) {
     sd.x += sd.vx * dt; sd.y += sd.vy * dt;
     const r = P.sling.size / 2, box = { x: sd.x - r, y: sd.y - r, w: r * 2, h: r * 2 };
     const bs = w.boss;
+    const sdmg = RW.damage * (sd.mul ?? 1);
     if (bs && bs.state !== 'asleep' && bs.state !== 'fallen' && !sd.hit.includes(-1) && overlap(box, bs)) {
-      sd.hit.push(-1); hitBoss(w, bs, RW.damage);
+      sd.hit.push(-1); hitBoss(w, bs, sdmg); if ((bs.phaseT ?? 0) <= 0) token(w, sd.mul ? 'aimed' : 'seed');
       if (!RW.pierce) { sd.t = 99; continue; }
     }
     const tw = w.turrets.find((t) => !t.broken && !sd.hit.includes(-100 - t.id) && overlap(box, t));
     if (tw) {
-      sd.hit.push(-100 - tw.id); hitTurret(w, tw, RW.damage);
+      sd.hit.push(-100 - tw.id); hitTurret(w, tw, sdmg);
       if (!RW.pierce) { sd.t = 99; continue; }
     }
     const foe = w.foes.find((f) => f.deadT === 0 && !sd.hit.includes(f.id) && overlap(box, f));
     if (foe) {
       sd.hit.push(foe.id);
-      strike(w, foe, RW.damage, sd.x - sd.vx * 0.05, 140, sd.vy > 250, RW.sleep ?? 0);
+      if (strike(w, foe, sdmg, sd.x - sd.vx * 0.05, 140, sd.vy > 250, RW.sleep ?? 0)) token(w, sd.mul ? 'aimed' : 'seed');
       if (!RW.pierce) sd.t = 99;
     } else if (!(RW.returns && sd.back) && w.solids.some((s) => (s.kind === 'ground' || sd.vy > 0) && overlap(box, s))) {
       w.events.push({ kind: 'thud', x: sd.x, y: sd.y }); sd.t = 99;
@@ -887,6 +920,16 @@ export function step(w: World, input: Input, dt: number) {
   // lances and spears in flight
   for (const l of w.foeShots) {
     l.t += dt; l.vy += shotGravity(l.kind) * dt; l.x += l.vx * dt; l.y += l.vy * dt;
+    if (l.ref && l.t < 2.4) {
+      // a parried shot strikes the first thing of theirs it meets
+      const box = { x: l.x - 8, y: l.y - 6, w: 16, h: 12 }, dmg = S.main.damage * DEFENCE.parry.dmg;
+      const f = w.foes.find((q) => q.deadT === 0 && overlap(box, q));
+      const bs = w.boss;
+      if (f) { strike(w, f, dmg, l.x - l.vx * 0.05, 200, true, 0, { stagger: 0.5 }); l.t = 99; continue; }
+      if (bs && bs.state !== 'asleep' && bs.state !== 'fallen' && overlap(box, bs)) { hitBoss(w, bs, dmg); l.t = 99; continue; }
+      const tw = w.turrets.find((q) => !q.broken && overlap(box, q));
+      if (tw) { hitTurret(w, tw, dmg); l.t = 99; continue; }
+    }
     if (w.solids.some((s) => s.kind === 'ground' && overlap({ x: l.x - 3, y: l.y - 3, w: 6, h: 6 }, s))) { l.t = 99; w.events.push({ kind: 'thud', x: l.x, y: l.y }); }
   }
   w.foeShots = w.foeShots.filter((l) => l.t < 2.5);
@@ -898,7 +941,20 @@ export function step(w: World, input: Input, dt: number) {
     // (under the soil nothing reaches him; in bark, thorns and shockwaves do nothing and shots glance off)
     const barked = (p.bark ?? 0) > 0, dodging = (p.dodge ?? 0) > 0;
     // in the dash's dodge, what foes throw, their shockwaves and root spikes pass through him (bramble thorns still sting)
-    let lance = dodging ? undefined : w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
+    const shotAt = (l: FoeShot) => !l.ref && overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 });
+    // a perfect dodge: something that would have struck him meets him inside the dodge (once a dash)
+    if (dodging && !p.perfectDone && !barked) {
+      const near = w.foeShots.some(shotAt)
+        || w.waves.some((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18)
+        || w.spikes.some((k) => k.t > SPIKE.tele && k.t < SPIKE.tele + SPIKE.up && Math.abs(p.x + p.w / 2 - k.x) < SPIKE.half && p.y + p.h > k.floor - SPIKE.tall);
+      if (near) {
+        p.perfectDone = true; p.counter = DEFENCE.perfect.counter; p.dashCd = 0;
+        w.events.push({ kind: 'perfect', x: p.x + p.w / 2, y: p.y + p.h / 2 });
+        w.floats.push({ x: p.x + p.w / 2, y: p.y - 14, text: 'perfect dodge', t: 0, gold: true });
+        token(w, 'perfect');
+      }
+    }
+    let lance = dodging ? undefined : w.foeShots.find(shotAt);
     const thorn = S.thornProof || barked ? undefined : w.thorns.find((t) => overlap(p, t));
     const wave = barked || dodging ? undefined : w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
     const spiked = barked || dodging ? undefined : w.spikes.find((k) => k.t > SPIKE.tele && k.t < SPIKE.tele + SPIKE.up && Math.abs(p.x + p.w / 2 - k.x) < SPIKE.half && p.y + p.h > k.floor - SPIKE.tall);
@@ -906,7 +962,8 @@ export function step(w: World, input: Input, dt: number) {
     if (lance && barked) { w.events.push({ kind: 'block', x: lance.x, y: lance.y }); lance = undefined; }
     if (thorn || lance || wave || spiked) {
       const from = spiked ? spiked.x : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
-      p.hp -= w.hurt; p.invuln = S.invuln; p.atk = null; p.lashT = 0; p.draw = 0; p.dash = null; p.abuf = null;
+      p.hp -= w.hurt; p.invuln = S.invuln; p.atk = null; p.lashT = 0; p.draw = 0; p.dash = null; p.abuf = null; p.counter = 0; p.slingHold = 0;
+      styleHurt(w.style);
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y, id: thorn ? 'thorn' : undefined });
       if (p.hp <= 0) die(w, wave ? 'wave' : lance ? (lance.kind ?? 'lance') : spiked ? 'spike' : 'thorn');
@@ -922,6 +979,7 @@ export function step(w: World, input: Input, dt: number) {
     if (!p.safe || p.hp <= w.hurt) die(w, 'pit');
     else {
       p.hp -= w.hurt; p.x = p.safe.x; p.y = p.safe.y; p.vx = 0; p.vy = 0; p.onGround = false; p.invuln = S.invuln;
+      styleHurt(w.style);
       w.events.push({ kind: 'hurt', x: p.x, y: p.y });
     }
   }
@@ -1106,8 +1164,26 @@ function meleeStep(w: World, p: Player, input: Input, pressed: boolean, want: nu
 /** The live part of a swing: strike every creep, bramble wall, tower and boss it reaches, each once. */
 function meleeHits(w: World, p: Player, A: AttackDef, a: NonNullable<Player['atk']>) {
   const S = w.stats, M = S.main, box = attackBox(p, S, A, a.draw), cx = p.x + p.w / 2;
-  const dmg = M.damage * (A.id === 'pierce' ? pierceAt(a.draw).mul : A.mul);
+  const counter = (p.counter ?? 0) > 0 ? DEFENCE.perfect.mul : 1;
+  const dmg = M.damage * (A.id === 'pierce' ? pierceAt(a.draw).mul : A.mul) * counter;
   let struck = false;
+  // a parry: the live swing meets something thrown that can be turned, and sends it back faster
+  for (const l of w.foeShots) {
+    if (l.ref || !PARRYABLE.has(l.kind ?? 'lance') || !overlap(box, { x: l.x - 8, y: l.y - 6, w: 16, h: 12 })) continue;
+    const PR = DEFENCE.parry;
+    l.ref = true; l.t = 0;
+    const v = Math.max(420, Math.abs(l.vx) * PR.speed);
+    l.vx = p.face * v; l.vy = Math.min(l.vy * -0.3, -PR.lift);
+    // sent back at the nearest of them ahead (the boss too), allowing for the drop on the way
+    const ahead = [...w.foes.filter((f) => f.deadT === 0), ...(w.boss && w.boss.state !== 'asleep' && w.boss.state !== 'fallen' ? [w.boss] : [])]
+      .map((r) => ({ r, dx: r.x + r.w / 2 - l.x, dy: r.y + r.h * 0.4 - l.y }))
+      .filter((o) => Math.sign(o.dx) === p.face && Math.abs(o.dx) < PR.reach && Math.abs(o.dy) < 260)
+      .sort((a, b) => Math.abs(a.dx) - Math.abs(b.dx))[0];
+    if (ahead) { const T = Math.abs(ahead.dx) / v; l.vy = ahead.dy / T - 0.5 * shotGravity(l.kind) * T; }
+    w.events.push({ kind: 'parry', x: l.x, y: l.y, id: l.kind ?? 'lance' });
+    w.floats.push({ x: l.x, y: l.y - 14, text: 'parried', t: 0, gold: true });
+    token(w, 'parry');
+  }
   for (const f of w.foes) {
     if (f.deadT > 0 || a.hit.includes(f.id) || !overlap(box, f)) continue;
     a.hit.push(f.id);
@@ -1142,6 +1218,9 @@ function meleeHits(w: World, p: Player, A: AttackDef, a: NonNullable<Player['atk
     struck ||= open;
   }
   if (!struck) return;
+  if (counter > 1) p.counter = 0;
+  const first = !a.noted; a.noted = true;
+  if (first && A.id !== 'plunge') token(w, A.id);
   // Thorn Bounce: a plunge that strikes something throws him up again, weaker each time in one jump
   if (A.id === 'plunge') {
     const v = bounceAt(p.bounces ?? 0);
@@ -1149,7 +1228,8 @@ function meleeHits(w: World, p: Player, A: AttackDef, a: NonNullable<Player['atk
     if (v > 0) {
       p.vy = -S.jumpV * v; p.bounces = (p.bounces ?? 0) + 1; p.launch = true; p.airDash = false; p.airAtk = 0;
       w.events.push({ kind: 'thornBounce', x: cx, y: p.y + p.h, n: p.bounces });
-    }
+      token(w, 'bounce');
+    } else if (first) token(w, 'plunge');
   }
   // Skyward Thorn: a hit lifts him a little (less each time in one jump)
   if (A.id === 'sky' && !a.lifted) {
@@ -1175,6 +1255,7 @@ function plungeLand(w: World, p: Player) {
   const b = w.boss;
   if (b && b.state !== 'asleep' && b.state !== 'fallen' && !a.hit.includes(-1) && near(b)) { a.hit.push(-1); hitBoss(w, b, dmg); }
   w.events.push({ kind: 'plunge', x: cx, y: feet, n: Math.round(drop) });
+  if (a.hit.length) token(w, 'plunge');
   // straight into the recovery
   a.t = (A.startup + A.active) * pace(S.main);
   p.vx = 0;
@@ -1186,6 +1267,7 @@ function dashStep(w: World, p: Player, want: number, pressed: boolean, dt: numbe
   const D = P.dash, S = w.stats;
   p.dashCd = Math.max(0, (p.dashCd ?? 0) - dt);
   p.dodge = Math.max(0, (p.dodge ?? 0) - dt);
+  p.counter = Math.max(0, (p.counter ?? 0) - dt);
   // (a press while an attack holds him is kept until it lets go, as a jump is)
   const held = !!p.atk && !canCancel(ATTACKS[p.atk.id], p.atk.t, pace(S.main));
   p.dashBuf = pressed ? D.buffer : held ? (p.dashBuf ?? 0) : Math.max(0, (p.dashBuf ?? 0) - dt);
@@ -1206,10 +1288,34 @@ function dashStep(w: World, p: Player, want: number, pressed: boolean, dt: numbe
   p.draw = 0; p.dashBuf = 0;
   const dir: 1 | -1 = want ? (want > 0 ? 1 : -1) : p.face;
   p.face = dir;
-  p.dash = { t: 0, dir, air }; p.dashCd = D.cd; p.dodge = D.dodge;
+  p.dash = { t: 0, dir, air }; p.dashCd = D.cd; p.dodge = D.dodge; p.perfectDone = false;
+  token(w, 'dash');
   if (air) { p.airDash = true; p.vy = 0; }
   p.vx = dir * (air ? D.airV : D.v);
   w.events.push({ kind: 'dash', x: p.x + p.w / 2, y: p.y + p.h, n: dir, id: air ? 'air' : 'ground' });
+}
+
+/** Where a seed leaves the sling and how fast, for each way of throwing it (`off`: its place in a spread of several). */
+export function slingShot(p: Player, S: Stats, how: 'ahead' | 'up' | 'down' | 'aimed', off = 0) {
+  const RW = S.ranged, arc = RW.gravity > 0 && RW.lift > 60, cx = p.x + p.w / 2 + p.face * 10;
+  if (how === 'up') return { x: cx, y: p.y + 4, vx: p.face * RW.speed * SLING.up.vx + off * 70, vy: -RW.speed * SLING.up.vy, g: RANGED_GRAVITY(RW.id) };
+  if (how === 'down') return { x: cx, y: p.y + p.h * 0.7, vx: p.face * RW.speed * SLING.down.vx + off * 70, vy: RW.speed * SLING.down.vy, g: RANGED_GRAVITY(RW.id) };
+  let vx = p.face * RW.speed * (arc ? 1 - Math.abs(off) * 0.12 : 1), vy = -RW.lift + (arc ? off * 110 : off * 40);
+  const y = arc ? p.y + 8 : p.y + p.h * 0.55 + off * 10; // straight shots fly at waist height, so they meet dogs too
+  if (how === 'aimed') {
+    // turned by the aim (up is negative), and faster
+    const a = (p.aim ?? 0) * SLING.aim.tilt * p.face, k = SLING.aim.speed;
+    const c = Math.cos(a), sn = Math.sin(a);
+    [vx, vy] = [(vx * c - vy * sn) * k, (vx * sn + vy * c) * k];
+  } else { vx += p.vx * 0.3; vy += Math.min(0, p.vy) * 0.2; }
+  return { x: cx, y, vx, vy, g: RANGED_GRAVITY(RW.id) };
+}
+function throwSeeds(w: World, how: 'ahead' | 'up' | 'down' | 'aimed') {
+  const p = w.player, S = w.stats;
+  for (let i = 0; i < S.shots; i++) {
+    const off = i - (S.shots - 1) / 2, o = slingShot(p, S, how, off);
+    w.seeds.push({ kind: S.ranged.id, x: o.x, y: o.y, vx: o.vx, vy: o.vy, t: 0, spin: 0, hit: [], back: false, mul: how === 'aimed' ? SLING.aim.dmg : undefined });
+  }
 }
 
 /** The reach of the close weapon in front of Sprig (the mace's sweep also reaches over his head). */
@@ -1320,7 +1426,7 @@ function hitBoss(w: World, b: Boss, dmg: number) {
   if ((b.phaseT ?? 0) > 0) { w.events.push({ kind: 'block', x: b.x + b.w / 2, y: b.y + 20 }); return; }
   const weak = b.state === 'horn' || b.state === 'winded';
   b.hp -= dmg * (weak ? H.weakMul : 1); b.hurtT = H.hurtT;
-  w.events.push({ kind: 'bossHit', x: b.x + b.w / 2, y: b.y });
+  w.events.push({ kind: 'bossHit', x: b.x + b.w / 2, y: b.y, v: dmg * (weak ? H.weakMul : 1) });
   if (b.hp <= 0) {
     b.hp = 0; b.state = 'fallen'; b.t = 0; b.vx = 0; w.spikes = [];
     // what it called up runs off, and the Gilded Leaves it hoarded spill out

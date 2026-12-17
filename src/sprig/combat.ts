@@ -87,6 +87,24 @@ export const ATTACKS: Record<AttackId, AttackDef> = {
 };
 
 /** The ground chain, in order. */
+/** Phase 2: the perfect dodge, the parry and the Seed Sling's held, upward and downward shots. */
+export const DEFENCE = {
+  /** A threat that meets Sprig inside a dash's dodge: slow motion (real seconds, at `rate`), and a counter window in
+   *  which his next blow does `mul` times as much. The dash's wait is given back. */
+  perfect: { slow: 0.45, rate: 0.35, counter: 0.9, mul: 1.5 },
+  /** A live swing that meets a parryable shot sends it back, faster, to strike foes for `dmg` times his blow. */
+  parry: { speed: 1.25, lift: 140, dmg: 1.5, stop: 0.06, /** How far ahead it seeks out a foe to fly back at. */ reach: 640 },
+};
+/** What foes throw that a lash can turn back (marked with a gold glint). Heavy things, spirits and fire cannot be. */
+export const PARRYABLE = new Set<string>(['lance', 'spear', 'acorn', 'seed', 'quill', 'grape', 'fish', 'salt', 'cog', 'wax', 'dart', 'button', 'thorn', 'shard']);
+export const SLING = {
+  /** Held past `hold` seconds, the sling is aimed (Up and Down tilt it, by up to `tilt` radians) and loosed on release:
+   *  a faster seed (`speed`) that hits `dmg` times as hard, with a longer wait (`cd`) after. */
+  aim: { hold: 0.22, turn: 1.6, tilt: 0.6, speed: 1.3, dmg: 2, cd: 1.6, slow: 0.5 },
+  /** Up + C: nearly straight up. Down + C in the air: down and ahead, with a small hop, once a jump. */
+  up: { vx: 0.22, vy: 1.15 }, down: { vx: 0.25, vy: 0.9, hop: 260 },
+};
+
 export const CHAIN: AttackId[] = ['lash1', 'lash2', 'lash3'];
 
 /** Timing shared by every attack. */

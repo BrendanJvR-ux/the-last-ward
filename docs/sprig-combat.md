@@ -61,16 +61,47 @@ The working checklist for the combat, movement and presentation brief. Each item
 
 ## Phase 2: combat depth
 
-- [ ] Named combos:
-  - Uproot, Autumn Fall, Harvest, Seed and Thorn, Woodpecker, Running Briar, Crushing Root;
-  - Thornstorm (the spell finishers), Last Leaf, Wild Growth, Root-Walker.
-- [ ] Perfect dodge, with slow motion, an ink ring and a counter window.
-- [ ] Parry: a well-timed lash turns parryable shots, which carry a visual cue.
-- [ ] Seed Sling:
-  - tap and hold (with a trajectory preview), Up + C, Air Down + C;
-  - ammunition types.
-- [ ] Style ranks, Bud to Ancient Root: diminishing reward for repeats, small capped bonuses, can be hidden.
-- [ ] Optional damage numbers; a reduced-particles setting.
+- [x] Named combos, as data in `style.ts`. Each step must land within 1 s of the one before (0.45 s after a dash). These sequences are my own reading of the names:
+
+  | Combo | Input |
+  |---|---|
+  | Bramble | X, X, X |
+  | Uproot | X, X, Up + X |
+  | Harvest | Down + X, Up + X |
+  | Autumn Fall | Up + X, jump, X, Down + X |
+  | Wild Growth | Up + X, jump, Up + X |
+  | Woodpecker | X three times in the air |
+  | Root-Walker | three Thorn Bounces |
+  | Crushing Root | plunge, then Down + X |
+  | Running Briar | Shift, X, X |
+  | Seed and Thorn | C, then a Piercing Vine |
+  | Last Leaf | Retreating Lash, then C |
+  | Thornstorm | X, X, then a damaging spell |
+
+  Only blows that land count, and swinging at the air names nothing. No combo is needed anywhere in the game.
+- [x] Perfect dodge: something that would have hit Sprig meets him inside a dash's dodge (once a dash). Its effects:
+  - slow motion for 0.45 s at 35%, which can be turned off;
+  - an ink ring;
+  - the dash's wait is given back;
+  - a 0.9 s counter window in which his next blow does 1.5×.
+- [x] Parry: a live swing that meets a parryable throw sends it back faster, at the nearest foe or boss ahead, for 1.5× his blow.
+  - Parryable shots carry a turning gold glint; a shot already sent back trails a green ring.
+  - Stones, wisps, brine, coal, runes and brands cannot be parried.
+- [~] Seed Sling:
+  - **Done:**
+    - a tap throws at once;
+    - Up + C throws nearly straight up;
+    - Down + C in the air throws down and ahead with a hop, once a jump;
+    - held past 0.22 s, the sling is aimed: Up and Down tilt it, a dotted arc shows where the seed will fly, and Sprig walks at half pace;
+    - on release, an aimed seed flies 1.3× faster for 2× damage, with a longer wait after.
+  - **Not done:** separate ammunition types. For now the five ranged weapons (sling, slingshot, blowpipe, boomerang, bow) are the only different kinds of shot.
+- [x] Style ranks: Bud, Sprout, Bramble, Thicket, Old Oak, Ancient Root.
+  - Each move is worth less while it repeats among the last six, so mashing one move stays near Bud and mixing climbs.
+  - The meter drains after 2.5 s without a blow, and a hurt drops a whole rank.
+  - The reward is extra sap for felled creeps, at most +20%.
+  - The rank and combo names can be hidden.
+- [x] Damage numbers (off by default) and a "Fewer" particles setting (rings stay).
+  - A system set to reduced motion starts with fewer particles and no slow motion.
 
 ## Phase 3: signature mechanics
 
@@ -148,3 +179,33 @@ The working checklist for the combat, movement and presentation brief. Each item
 - **Left for later phases:**
   - wall slide and wall jump (Phase 3, with the grapple);
   - perfect dodge, parry and damage numbers (Phase 2).
+
+### Phase 2 (17 December 2026)
+
+- **Unit tests.** `tests/sprig-style.test.ts` has 23 tests. They cover:
+  - every combo named by its sequence;
+  - the longest match winning, alternative steps, and late steps breaking a combo;
+  - Bramble named in the world, and an empty swing naming nothing;
+  - rank order, repeats fading, mashing against mixing, the drain, and a hurt dropping a rank, both alone and in the world;
+  - the capped sap bonus;
+  - the perfect dodge: once a dash, never without the dodge, the counter at 1.5× then spent;
+  - the parry: a lance sent back to strike a levy, Sprig unhurt, a far and higher foe still reached, a stone not parried;
+  - the sling: a tap, Up + C, Down + C's hop once a jump, aiming and tilting, and an aimed seed's 2× damage.
+
+  The whole suite passes: 294 tests. tsc is clean and the build succeeds.
+- **A mistake caught on the way.** I first wrote these tests over `tests/sprig-depth.test.ts`, an existing file of 9 tests. The suite's count dropped from 293 to 284, so I restored that file from git and gave the new tests their own file.
+- **Balance duel:**
+  - every boss is still won 3/3, in 8–43 s, much as in Phase 1;
+  - the Moth and the Keeper still cost the bot a life now and then;
+  - the mashing bot now parries some throws by accident, which shaves a few hits off some fights.
+- **Browser** (`sprig.html?debug`, the Old Wood):
+  - X, X, X on a levy named Bramble, at 66 style points;
+  - a lancer's lance showed its glint, was parried and flew back into the lancer (−1.5), with Sprig unhurt;
+  - aiming the sling showed the arc and the wound-up pose, and the loosed seed carried 2×;
+  - the rank showed bottom right;
+  - all four new settings toggle and save;
+  - no console errors.
+
+  Frames are in `renders/combat-phase2/`.
+- **Fixed during the check:** the first parried lance arced back and fell short of the lancer. Parried shots now fly at the nearest foe ahead and allow for the drop.
+

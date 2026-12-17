@@ -9,10 +9,10 @@ import { plankInk, giftInk, houndInk } from './chase-art';
 import type { Look, Prefs } from './juice';
 import { secretInk } from './secrets';
 import { blightInk, blightMeter } from './blight';
-import { ATTACKS, pace, total, pierceAt, type AttackDef } from './combat';
+import { ATTACKS, PARRYABLE, SLING, pace, total, pierceAt, type AttackDef } from './combat';
 import { wearInk, type Style } from './feats';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
-import { arenaWalls, vineTarget, bridgeSpan, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
+import { arenaWalls, vineTarget, bridgeSpan, slingShot, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -305,7 +305,12 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const wv of w.waves) shockwave(ctx, wv);
   for (const k of w.spikes) drawSpike(ctx, k.x, k.floor, k.t, SPIKE.tele, SPIKE.up);
   for (const l of vis(w.foeShots)) l.kind === 'spear' ? spearInFlight(ctx, l.x, l.y, l.vx, l.vy) : !l.kind || l.kind === 'lance' ? lanceInFlight(ctx, l.x, l.y, l.vx, l.vy) : bossShot(ctx, l, t);
-  for (const sd of w.seeds) shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
+  for (const l of vis(w.foeShots)) shotCue(ctx, l, t);
+  for (const sd of w.seeds) {
+    shotInk(ctx, sd.kind, sd.x, sd.y, sd.vx, sd.vy, sd.spin);
+    if (sd.mul) { ctx.save(); ctx.strokeStyle = GOLD; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(sd.x, sd.y, 8 + Math.sin(t * 30) * 1.5, 0, 6.28); ctx.stroke(); ctx.restore(); }
+  }
+  if ((w.player.slingHold ?? 0) >= SLING.aim.hold) aimArc(ctx, w, t);
   for (const d of w.drops) dropInk(ctx, d, t);
   for (const c of w.casts) castInk(ctx, c);
   if (w.player.swing) vineLine(ctx, w.player, w.anchors[w.player.swing.a], t);
@@ -327,6 +332,35 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   lightOver(ctx, w.theme, w.player.x + w.player.w / 2 - camX, w.player.y + w.player.h / 2 - camY, SEE.w, SEE.h);
   drawMotes(ctx, w.theme, camX, camY, t, SEE.w, SEE.h, life, w.night);
   drawFringe(ctx, w, camX, camY, t, SEE.w, SEE.h, life);
+  ctx.restore();
+}
+
+/** A shot a lash can turn back carries a small turning gold glint; one already turned trails a green ring. */
+function shotCue(ctx: C, l: World['foeShots'][number], t: number) {
+  if (l.ref) {
+    ctx.save(); ctx.strokeStyle = '#4f6b2a'; ctx.lineWidth = 2; ctx.globalAlpha = 0.8;
+    ctx.beginPath(); ctx.arc(l.x, l.y, 10, 0, 6.28); ctx.stroke(); ctx.restore();
+    return;
+  }
+  if (!PARRYABLE.has(l.kind ?? 'lance')) return;
+  const a = t * 6 + l.x * 0.01, r = 5 + Math.sin(t * 14 + l.y) * 1.2;
+  ctx.save(); ctx.translate(l.x, l.y - 10); ctx.rotate(a); ctx.strokeStyle = GOLD; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.9;
+  ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
+  ctx.restore();
+}
+
+/** While the sling is held and aimed: where the seed will fly, in dots, to where it would first meet ground. */
+function aimArc(ctx: C, w: World, t: number) {
+  const p = w.player, o = slingShot(p, w.stats, 'aimed');
+  let { x, y, vx, vy } = o;
+  ctx.save(); ctx.fillStyle = INK;
+  for (let i = 0; i < 46; i++) {
+    for (let k = 0; k < 3; k++) { vy += o.g / 120; x += vx / 120; y += vy / 120; }
+    if (y > w.height || w.solids.some((s) => s.kind === 'ground' && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h)) break;
+    if ((i + Math.floor(t * 12)) % 2) continue;
+    ctx.globalAlpha = 0.75 * (1 - i / 50);
+    ctx.beginPath(); ctx.arc(x, y, 2.6 - i * 0.03, 0, 6.28); ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -622,7 +656,8 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   const s = p.stride, run = Math.abs(p.vx) > 20 && !air;
   const lash = atk ? Math.min(1, p.atk!.t / (total(atk) * pk)) : p.lashT > 0 ? p.lashT / S.main.dur : 0;
   const whipping = S.main.id === 'whip' && !!atk && !!ph;
-  const shot = !lash && p.slingT < 0.25 ? p.slingT / 0.25 : 0;
+  // (aiming the sling holds the wound-up pose until it is loosed)
+  const shot = !lash && (p.slingHold ?? 0) >= SLING.aim.hold ? 0.2 : !lash && p.slingT < 0.25 ? p.slingT / 0.25 : 0;
   const stream = Math.min(1, Math.abs(p.vx) / S.runMax) + (air ? 0.4 : 0);
   const stout = form === 'knight' ? 1.15 : 1;
   // the leaf cloak, streaming back with speed (Little Sprig has only two seed leaves)

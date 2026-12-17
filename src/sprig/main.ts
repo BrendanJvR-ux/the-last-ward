@@ -17,10 +17,13 @@ import { MoodTracker } from './mood';
 import { GhostTape, GhostPlayer, loadGhost, saveGhost, floorFor, byScore, TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
 import { Clip, saveBlob } from './clip';
 import { Pads, moveFocus } from './pad';
-import { ATTACKS, pace, stageOf, type AttackId } from './combat';
+import { ATTACKS, DEFENCE, PARRYABLE, pace, stageOf, type AttackId } from './combat';
+import { COMBOS, RANKS, STYLE, rankOf } from './style';
 /** The developer overlay, off unless the page is opened with ?debug: hitboxes, hurtboxes, the combat state, and the frame rate. */
 const DEBUG = new URLSearchParams(location.search).has('debug');
 let fps = 60;
+/** Real seconds of slow motion left (a perfect dodge). */
+let slowmo = 0;
 import { MetricsLog } from './metrics';
 const pads = new Pads();
 /** What the gamepad holds this frame (merged with the keys and the touch pad). */
@@ -380,6 +383,9 @@ const sfx = {
 function onEvents(w: World) {
   const mul = w.stats.sapMul;
   juice.events(w);
+  if (juice.prefs.numbers) for (const e of w.events) {
+    if ((e.kind === 'hit' || e.kind === 'bossHit') && e.v) w.floats.push({ x: e.x + (Math.random() - 0.5) * 16, y: e.y - 8, text: String(Math.round(e.v * 10) / 10), t: 0.4 });
+  }
   for (const e of w.events) {
     switch (e.kind) {
       case 'jump': sfx.tone(300, 620, 0.14, 'triangle', 0.08); break;
@@ -407,6 +413,10 @@ function onEvents(w: World) {
         break;
       }
       case 'dash': sfx.noise(0.14, 1700, 0.07); sfx.tone(420, 260, 0.1, 'triangle', 0.03); break;
+      case 'perfect': if (juice.prefs.slow) slowmo = DEFENCE.perfect.slow; sfx.tone(880, 440, 0.4, 'sine', 0.07); sfx.noise(0.25, 5200, 0.04); break;
+      case 'parry': sfx.tone(1200, 1500, 0.08, 'square', 0.04); sfx.tone(600, 900, 0.16, 'triangle', 0.06); sfx.noise(0.05, 5000, 0.08); break;
+      case 'combo': if (juice.prefs.style) { sfx.chord([392, 494, 587]); w.floats.push({ x: e.x, y: e.y - 26, text: COMBOS.find((c) => c.id === e.id)?.name ?? '', t: 0, gold: true }); } break;
+      case 'aimed': sfx.noise(0.16, 1100, 0.09); sfx.tone(380, 760, 0.16, 'triangle', 0.06); break;
       case 'drawn': sfx.tone(660, 990, 0.12, 'triangle', 0.05); break;
       case 'plunge': sfx.tone(80, 40, 0.4, 'sine', 0.14); sfx.noise(0.3, 400, 0.14); break;
       case 'thornBounce': sfx.tone(300 + (e.n ?? 1) * 40, 820, 0.2, 'triangle', 0.08); sfx.noise(0.06, 2600, 0.06); break;
@@ -778,6 +788,8 @@ function teach(w: World) {
   const L = keysFor(binds, 'lash'), foe = w.foes.find((f) => f.deadT === 0 && Math.abs(f.x + f.w / 2 - cx) < 320 && Math.abs(f.y - p.y) < 160);
   if (foe) once('combo', `${L} three times is a chain that ends in a heavy blow · ${keysFor(binds, 'up')} or ${keysFor(binds, 'down')} with ${L} aims it`);
   else if (taught.has('combo') && w.foes.some((f) => f.deadT === 0 && Math.abs(f.x - cx) < 600)) once('draw', `Hold ${L} to draw the whip back, let go for a Piercing Vine · ${keysFor(binds, 'dash')} dashes through what is thrown`);
+  if (w.foeShots.some((l) => !l.ref && PARRYABLE.has(l.kind ?? 'lance') && Math.abs(l.x - cx) < 360)) once('parry', `A gold glint can be lashed back with ${L} as it arrives · ${keysFor(binds, 'dash')} through it at the last moment is a perfect dodge`);
+  if (taught.has('combo') && w.foes.some((f) => f.deadT === 0 && Math.abs(f.x - cx) < 700 && Math.abs(f.x - cx) > 300)) once('aim', `Hold ${keysFor(binds, 'sling')} to aim the sling (${keysFor(binds, 'up')} and ${keysFor(binds, 'down')} tilt it), let go to loose a harder seed`);
   if (!p.onGround && p.vy > 200 && taught.has('draw')) once('plunge', `In the air, ${keysFor(binds, 'down')} with ${L} dives: strike a foe to bounce off it`);
 }
 /** Screen shake, flashes and how far the camera leads: each one click to change, kept between visits. */
@@ -792,7 +804,11 @@ function comfortRows(P: Prefs) {
     + row('touch', 'Touch pad: run buttons', P.touch === 'std' ? 'Left' : 'Right')
     + row('big', 'Touch buttons', P.big ? 'Large' : 'Normal')
     + row('full', 'Full screen', document.fullscreenElement ? 'On' : 'Off')
-    + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off');
+    + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off')
+    + row('bits', 'Particles', P.bits === 1 ? 'All' : 'Fewer')
+    + row('slow', 'Slow motion on a perfect dodge', P.slow ? 'On' : 'Off')
+    + row('numbers', 'Damage numbers', P.numbers ? 'On' : 'Off')
+    + row('style', 'Style rank and combo names', P.style ? 'Shown' : 'Hidden');
 }
 /** ?debug: boxes over the world (red: the live attack; orange: one not yet live; green: Sprig; blue: foes and the boss)
  *  and the state of the combat in the corner. For tuning only: never shown otherwise. */
@@ -815,8 +831,9 @@ function debugOverlay(cx: number, cy: number) {
     `chain ${p.chain ?? -1} window ${((p.comboWin ?? 0) * 1000).toFixed(0)}ms · buffer ${p.abuf ? `${(p.abuf.t * 1000).toFixed(0)}ms${p.abuf.up ? ' up' : ''}${p.abuf.down ? ' down' : ''}${p.abuf.back ? ' back' : ''}` : '—'}`,
     `draw ${((p.draw ?? 0) * 100).toFixed(0)}% · dash ${p.dash ? 'on' : '—'} cd ${((p.dashCd ?? 0) * 1000).toFixed(0)}ms dodge ${((p.dodge ?? 0) * 1000).toFixed(0)}ms`,
     `air attacks ${p.airAtk ?? 0} · bounces ${p.bounces ?? 0} · ${p.onGround ? 'ground' : 'air'} vx ${p.vx.toFixed(0)} vy ${p.vy.toFixed(0)}`,
+    `style ${w.style.pts.toFixed(0)} ${RANKS[rankOf(w.style.pts)]} · tokens ${w.style.tokens.map((x) => x.tok).join(' ') || '—'} · counter ${((p.counter ?? 0) * 1000).toFixed(0)}ms · sling ${((p.slingHold ?? 0) * 1000).toFixed(0)}ms aim ${(p.aim ?? 0).toFixed(2)}`,
   ];
-  ctx.save(); ctx.font = '12px ui-monospace, Menlo, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(20,16,12,0.72)'; ctx.fillRect(8, VIEW.h - 18 * lines.length - 14, 470, 18 * lines.length + 8);
+  ctx.save(); ctx.font = '12px ui-monospace, Menlo, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(20,16,12,0.72)'; ctx.fillRect(8, VIEW.h - 18 * lines.length - 14, 780, 18 * lines.length + 8);
   ctx.fillStyle = '#f1e6cf'; lines.forEach((l, i) => ctx.fillText(l, 16, VIEW.h - 18 * (lines.length - i) - 2)); ctx.restore();
 }
 /** The playtest notes, as a small table: kept in this browser, never sent. */
@@ -868,6 +885,10 @@ function controlsPanel(note = '') {
     if (k === 'full') { toggleFullscreen(); setTimeout(() => controlsPanel(), 300); }
     applyPagePrefs();
     if (k === 'life') P.life = P.life === 1 ? 0.5 : P.life === 0.5 ? 0 : 1;
+    if (k === 'bits') P.bits = P.bits === 1 ? 0.4 : 1;
+    if (k === 'slow') P.slow = !P.slow;
+    if (k === 'numbers') P.numbers = !P.numbers;
+    if (k === 'style') P.style = !P.style;
     savePrefs(P); controlsPanel();
     ui.querySelector<HTMLButtonElement>(`[data-pref="${k}"]`)?.focus();
   }));
@@ -1082,7 +1103,8 @@ function frame(now: number) {
     acc = 0; pro.out -= dt; fade = Math.min(1, 1 - pro.out / 1.2);
     if (pro.out <= 0) endPrologue();
   } else if (screen === 'play') {
-    acc += dt;
+    acc += slowmo > 0 ? dt * DEFENCE.perfect.rate : dt;
+    slowmo = Math.max(0, slowmo - dt);
     if (pro && !pro.run.awake && (padHeld.size || gpHeld.size)) pro.run.wake();
     while (acc >= DT) {
       const inp = (pro && !pro.run.awake) || (trial && trial.run.count > 0) ? ASLEEP : input();
@@ -1165,6 +1187,7 @@ function draw(t: number) {
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
   drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
+  if (juice.prefs.style && !trial) styleMeter();
   if (arrival && !leaving && screen !== 'title') drawArrival(ctx, arrival.card, arrival.t, arrival.life);
   if (juice.prefs.timer && screen !== 'title') speedClock();
   if (vignette) { drawVignette(ctx, vignette.e, vignette.t, vignette.fresh, VIEW.w); if (vignette.t > (vignette.fresh ? VIGNETTE.fresh : VIGNETTE.show)) vignette = null; }
@@ -1210,6 +1233,23 @@ function drawTrialHud(r: TrialRun, done: number, gap: number | null, stage: stri
   ctx.restore();
 }
 const clock = (t: number) => `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+/** The style rank, low on the right while Sprig is fighting: its name and how far toward the next. */
+let styleShown = 0;
+function styleMeter() {
+  const st = world.style, r = rankOf(st.pts);
+  styleShown = st.pts > 0 ? Math.min(1, styleShown + 0.08) : Math.max(0, styleShown - 0.03);
+  if (styleShown <= 0) return;
+  const next = STYLE.need[r + 1], into = next === undefined ? 1 : (st.pts - STYLE.need[r]) / (next - STYLE.need[r]);
+  const x = VIEW.w - 236, y = VIEW.h - 64;
+  ctx.save(); ctx.globalAlpha = styleShown;
+  ctx.textAlign = 'right'; ctx.font = `italic ${18 + r * 2}px Palatino, Georgia, serif`;
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(239,228,204,0.85)'; ctx.fillStyle = r >= 4 ? '#7a2a14' : '#3a2212';
+  ctx.strokeText(RANKS[r], VIEW.w - 24, y); ctx.fillText(RANKS[r], VIEW.w - 24, y);
+  ctx.fillStyle = 'rgba(239,228,204,0.7)'; ctx.fillRect(x, y + 10, 212, 6);
+  ctx.fillStyle = '#5a3a1e'; ctx.fillRect(x, y + 10, 212 * Math.max(0, Math.min(1, into)), 6);
+  ctx.strokeStyle = '#3a2212'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 10.5, 212, 6);
+  ctx.restore();
+}
 function speedClock() {
   ctx.save(); ctx.textAlign = 'center'; ctx.font = 'bold 22px ui-monospace, Menlo, monospace';
   ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(239,228,204,0.9)'; ctx.fillStyle = '#3a2212';
