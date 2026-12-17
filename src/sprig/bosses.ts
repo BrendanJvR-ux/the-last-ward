@@ -174,7 +174,8 @@ function drawGnarl(ctx: C, b: Boss, t: number) {
   // his front arm, when it is down in the bank, is drawn with the ground (it runs off to where it struck)
   limbs(ctx, st === 'stuck' ? arm(-1, st === 'stuck' ? 0.4 : upL) : [...arm(-1, st === 'fallen' ? 0.9 : st === 'rise' ? 1.1 : upL), ...arm(1, upR)], R, true);
   // the numbered doors grown into his back (bark over their hinges), the ones still held
-  if (b.kind === 'gnarl') for (let i = b.doors ?? 0; i < GNARL.doors; i++) gnarlDoorShape(ctx, -30 - i * 9, -116 + i * 26, 18, 26, GNARL.numbers[i], -0.15 + i * 0.08);
+  // (while his arm is stuck, the next of them hangs from it instead, so it is not drawn here twice)
+  if (b.kind === 'gnarl') for (let i = (b.doors ?? 0) + (gnarlDoor(b) ? 1 : 0); i < GNARL.doors; i++) gnarlDoorShape(ctx, -30 - i * 9, -116 + i * 26, 18, 26, GNARL.numbers[i], -0.15 + i * 0.08);
   if (st === 'fallen') {
     // the tears: sap running from the knot-hole eyes
     ctx.fillStyle = 'rgba(150,190,210,0.85)';
