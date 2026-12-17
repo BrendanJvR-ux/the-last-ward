@@ -40,6 +40,7 @@ describe('Sprig: moving', () => {
         if (off && left < 0) left = t;
         const press = left >= 0 && t >= left + delay && t < left + delay + 0.05;
         step(w, { ...none, right: true, jump: press }, DT);
+        if (w.events.some((e) => e.kind === 'wallJump')) return false; // off the far wall of the gap: not a late jump from the edge
         if (w.player.vy < -P.jumpV * 0.5) return true;
         if (left >= 0 && w.player.onGround) return false; // landed below: a jump from here is not a late one
       }

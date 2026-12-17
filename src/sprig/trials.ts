@@ -260,11 +260,11 @@ export function drawResultCard(ctx: C, r: { kind: TrialKind; seed: number; won: 
 
 // ── Ghosts: a best run's inputs, replayed in a second world beside the live one ──
 
-/** Inputs packed as bits (left, right, jump, dash, down, lash, up: everything that moves Sprig) and run-length coded: [bits, steps, bits, steps, ...]. */
+/** Inputs packed as bits (left, right, jump, dash, down, lash, up, grapple: everything that moves Sprig) and run-length coded: [bits, steps, bits, steps, ...]. */
 export class GhostTape {
   data: number[] = [];
   push(i: Input) {
-    const b = (i.left ? 1 : 0) | (i.right ? 2 : 0) | (i.jump ? 4 : 0) | (i.dash ? 8 : 0) | (i.down ? 16 : 0) | (i.lash ? 32 : 0) | (i.up ? 64 : 0), n = this.data.length;
+    const b = (i.left ? 1 : 0) | (i.right ? 2 : 0) | (i.jump ? 4 : 0) | (i.dash ? 8 : 0) | (i.down ? 16 : 0) | (i.lash ? 32 : 0) | (i.up ? 64 : 0) | (i.grapple ? 128 : 0), n = this.data.length;
     if (n && this.data[n - 2] === b && this.data[n - 1] < 60000) this.data[n - 1]++;
     else this.data.push(b, 1);
   }
@@ -276,7 +276,7 @@ export class GhostPlayer {
     if (this.i >= this.data.length) return null;
     const b = this.data[this.i];
     if (--this.left <= 0) { this.i += 2; this.left = this.data[this.i + 1] ?? 0; }
-    return { ...NONE, left: !!(b & 1), right: !!(b & 2), jump: !!(b & 4), dash: !!(b & 8), down: !!(b & 16), lash: !!(b & 32), up: !!(b & 64) };
+    return { ...NONE, left: !!(b & 1), right: !!(b & 2), jump: !!(b & 4), dash: !!(b & 8), down: !!(b & 16), lash: !!(b & 32), up: !!(b & 64), grapple: !!(b & 128) };
   }
 }
 const GHOST_KEY = 'sprig.ghosts';

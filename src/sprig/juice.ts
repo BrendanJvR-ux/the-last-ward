@@ -129,6 +129,8 @@ export class Juice {
   /** React to what the world did this step. */
   events(w: World) {
     const p = w.player;
+    // sliding down a wall: a little bark dust from where his hands drag
+    if (p.wall && !p.onGround && p.vy > 100 && this.rnd() < 0.25) this.add('dust', p.wall > 0 ? p.x + p.w : p.x, p.y + 10, -p.wall * 20, -20, 0.3, 2.5);
     for (const e of w.events) {
       switch (e.kind) {
         case 'jump': this.squash(0.2); this.puff(p.x + p.w / 2, p.y + p.h, 4, 14, 40); break;
@@ -168,6 +170,12 @@ export class Juice {
           this.add('ring', e.x, e.y, 0, 0, 0.36, 40 + 40 * k);
           break;
         }
+        case 'grapple': if (e.id !== 'miss') for (let i = 0; i < 4; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 120, -this.rnd() * 80, 0.25, 2.5); break;
+        case 'yank': this.chips(e.x, e.y + 10, 3, 0); this.hitStop(0.03); break;
+        case 'zipped': this.puff(e.x, e.y + 20, 5, 16, 40); this.squash(0.15); break;
+        case 'latch': this.shake(0.2); this.puff(e.x, e.y + 40, 10, 40, 80); this.leaves(e.x, e.y, 5, '#6f7d43'); break;
+        case 'wallJump': this.puff(e.x, e.y + 10, 5, 8, 60); this.squash(0.18); break;
+        case 'hookRun': this.cheer = 1.2; for (let i = 0; i < 18; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 60, e.y + this.rnd() * 120, (this.rnd() - 0.5) * 200, -this.rnd() * 220, 1, 3 + this.rnd() * 3); break;
         case 'perfect': {
           // an ink ring out from him, and leaves thrown wide
           this.add('ring', e.x, e.y + 10, 0, 0, 0.5, 70); this.add('ring', e.x, e.y + 10, 0, 0, 0.3, 36);

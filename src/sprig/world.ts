@@ -198,7 +198,7 @@ export interface Player extends Rect {
   /** The last firm ground he stood on, a step in from its edge: where a fall into a pit puts him back. */
   safe?: { x: number; y: number };
   /** Swinging on a vine from an anchor: which one, the vine's length, its angle from straight down and how fast that turns. */
-  swing?: { a: number; len: number; ang: number; av: number } | null;
+  swing?: { a: number; len: number; ang: number; av: number; /** Caught with the grapple (held on R, reeled in to the vine's length). */ by?: 'grapple' } | null;
   /** Seconds since a skid began (for the dust and the pose), 0 when not skidding. */
   skidT?: number;
   /** Thrown up by a pad or off a vine: letting go of jump does not cut this rise short. */
@@ -230,11 +230,22 @@ export interface Player extends Rect {
   perfectDone?: boolean; counter?: number;
   /** The sling: seconds held since the press, the aim (-1 up to 1 down), and the air shot spent. */
   slingHold?: number; aim?: number; seedHop?: boolean;
+  /** The grapple: where its line is fastened (for drawing), the zip toward something heavy, and the wait after. */
+  hook?: { x: number; y: number; t: number; kind: HookTarget['kind'] } | null;
+  zip?: { t: number; x: number; y: number; foe?: number; boss?: boolean } | null;
+  grappleCd?: number;
+  /** Walls: the side he is against (-1, 1, 0), a moment's grace after leaving it, the side of the last wall jump
+   *  (the next must be off the other side, or after landing), and a moment after a wall jump when pushing back is ignored. */
+  wall?: -1 | 0 | 1; wallT?: number; wallDir?: -1 | 1; lastWall?: -1 | 0 | 1; wallLock?: number;
 }
 /** A giant protea on the ground: land on it from above and it flings Sprig up. t counts since it last fired. */
 export interface Bloom { x: number; y: number; w: number; t: number }
 /** A knot in a branch that Sprig's vine can catch and swing from. */
 export interface Anchor { x: number; y: number }
+/** A latch over a bramble gate: hook it with the grapple and the gate is hauled up. */
+export interface Latch { x: number; y: number; gate: string; pulled: boolean }
+/** An optional line of knots to cross without touching the ground, ending at a ring. */
+export interface HookRun { anchors: number[]; ring: Rect; state: 'idle' | 'on' | 'done'; sap: number }
 /** A seed platform grown by Sprig: a ledge that grows in, lasts a few seconds, then wilts away. */
 export interface Sprout { x: number; y: number; w: number; t: number }
 /** A root socket at a gap's edge, where a living bridge can grow out across it (dir: which way), len long. cd: wait before it grows again. */
@@ -258,7 +269,7 @@ export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number
 /** A word rising from where something happened ("+8 sap"). */
 export interface Float { x: number; y: number; text: string; t: number; gold?: boolean }
 export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean; root?: boolean; dash?: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean; root?: boolean; dash?: boolean; grapple?: boolean }
 /** A spell going off where it was cast, for the drawing: how far it has spread, and for how long. */
 export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
@@ -339,6 +350,8 @@ export interface World {
   chain: { n: number; t: number; best: number };
   /** Named combos and the style meter (style.ts). */
   style: StyleState;
+  latches: Latch[];
+  hookRun: HookRun | null;
   /** The stage's own creeps brought down, out of how many there were. */
   kills: number; foesTotal: number;
   leaves: Leaf[];
@@ -370,9 +383,9 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce' | 'perfect' | 'parry' | 'combo' | 'aimed'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string; /** Damage dealt, for the optional numbers. */ v?: number }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce' | 'perfect' | 'parry' | 'combo' | 'aimed' | 'grapple' | 'zipped' | 'yank' | 'latch' | 'wallJump' | 'hookRun' | 'hookFail'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string; /** Damage dealt, for the optional numbers. */ v?: number }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
-  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean; dash?: boolean };
+  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean; dash?: boolean; grapple?: boolean };
 }
 
 /** A world with nothing in it yet: the areas fill it in. */
@@ -381,7 +394,7 @@ export function blankWorld(stats: Stats, areaId: AreaId, theme: Theme, width: nu
     tier: 1, hurt: 1, turrets: [], lockT: 0, objective: null,
     stats, areaId, theme, ladders: [], exits: [], npcs: [], items: [], gates: [], decor: [], exitTo: null, talkTo: null, doorHere: null, wantCollars: false,
     width, height: 720, solids: [], movers: [], thorns: [], foes: [], foeShots: [], boss: null, waves: [], spikes: [], secrets: [], seeds: [], drops: [], floats: [], casts: [],
-    chain: { n: 0, t: 0, best: 0 }, style: newStyle(), kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
+    chain: { n: 0, t: 0, best: 0 }, style: newStyle(), latches: [], hookRun: null, kills: 0, foesTotal: 0, leaves: [], checkpoints: [], blooms: [], anchors: [], sprouts: [], crumbles: [], chase: null, gift: null, sockets: [], bridges: [], soils: [], goal: { x: -9999, y: -9999, w: 0, h: 0 },
     player: newPlayer(spawn, stats), spawn: { ...spawn }, from: spawn.x, state: 'play', time: 0, deaths: 0, events: [], held: { jump: false, lash: false, sling: false, interact: false, cast: false },
   };
 }
@@ -406,6 +419,11 @@ export const P = {
   bounce: { v: 1.35, held: 1.62 },
   /** The vine: how far it reaches to an anchor, the shortest and longest swing, a push from left/right, and the kick from letting go with a jump. */
   vine: { reach: 200, min: 70, max: 190, push: 2.6, damp: 0.25, kick: 240 },
+  /** The grapple (R): how far it reaches, how fast it reels a long line in to the vine's length, the yank on a light
+   *  creep, the zip to something heavy (and how close it stops), and the wait between throws. */
+  grapple: { reach: 300, reel: 520, yank: 520, yankUp: 300, zip: 820, zipMax: 0.55, stop: 18, cd: 0.3 },
+  /** Walls: the slide's top speed, the kick off one, and how long pushing back toward it is ignored after. */
+  wall: { slide: 150, kickX: 340, kickY: 0.9, lock: 0.16, grace: 0.1, minH: 60 },
   /** Seed platforms: how wide, how long they last, the wait between plantings, how many at once, and where a ground planting grows (ahead and up). */
   seed: { w: 70, life: 3.6, wilt: 0.8, cd: 0.8, keep: 2, ahead: 50, up: 70 },
   /** Living bridges: how fast they grow, how long they hold, and how fast they crumble from the root end once they wilt. */
@@ -706,7 +724,7 @@ export function newPlayer(at: { x: number; y: number }, st: Stats): Player {
 
 export function step(w: World, input: Input, dt: number) {
   w.events = [];
-  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast, root: !!input.root, down: !!input.down, dash: !!input.dash }; };
+  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast, root: !!input.root, down: !!input.down, dash: !!input.dash, grapple: !!input.grapple }; };
   if (w.state !== 'play') { hold(); return; }
   w.time += dt;
   const p = w.player, S = w.stats;
@@ -718,6 +736,7 @@ export function step(w: World, input: Input, dt: number) {
   const rootPressed = !!input.root && !w.held.root;
   const downPressed = !!input.down && !w.held.down;
   const dashPressed = !!input.dash && !w.held.dash;
+  const grapplePressed = !!input.grapple && !w.held.grapple;
   hold();
 
   // movers drift first, so a rider is carried with them
@@ -736,9 +755,17 @@ export function step(w: World, input: Input, dt: number) {
   if (p.riding) { p.x += p.riding.dx; if (p.riding.lift) p.y += p.riding.lift.dy; }
 
   // the vine: catch an anchor with the whip in mid-air, swing while it is held
-  const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  let want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  // just off a wall jump, pushing back toward the wall does nothing for a moment
+  p.wallLock = Math.max(0, (p.wallLock ?? 0) - dt);
+  if (p.wallLock > 0 && want === p.wallDir) want = 0;
   if (!p.swing && lashPressed && !input.down && grabVine(w, p)) lashPressed = false;
+  // the grapple: R throws a line at the best thing in reach (a knot, a creep, something heavy, a latch, a dropped leaf)
+  p.grappleCd = Math.max(0, (p.grappleCd ?? 0) - dt);
+  if (p.hook) { p.hook.t += dt; if (p.hook.t > 0.18 && !(p.swing?.by === 'grapple') && !p.zip) p.hook = null; }
+  if (grapplePressed && !p.swing && !p.zip && !p.burrow && !p.climbing && p.grappleCd === 0) throwGrapple(w, p, input);
   const swinging = !!p.swing && swingVine(w, p, input, want, jumpPressed, dt);
+  const zipping = !swinging && !!p.zip && zipStep(w, p, dt);
   // the living roots: seeds and bridges age, down on soft soil burrows, down held elsewhere raises bark
   ageRoots(w, dt);
   if (!swinging && !p.burrow && downPressed && S.burrow && p.onGround && onSoil(w, p) >= 0) startBurrow(w, p);
@@ -748,7 +775,7 @@ export function step(w: World, input: Input, dt: number) {
   const A0 = p.atk ? ATTACKS[p.atk.id] : null;
   const locked = !!A0 && !canCancel(A0, p.atk!.t, k);
   const groundSwing = locked && !A0!.air;
-  if (!swinging && !burrowing) {
+  if (!swinging && !burrowing && !zipping) {
   barkStep(w, p, input, dt);
   if (rootPressed) plantRoot(w, p);
   // the dash: a burst along the ground or through the air, with a dodge inside it
@@ -777,7 +804,18 @@ export function step(w: World, input: Input, dt: number) {
   p.lockJump = locked ? (p.lockJump || (jumpPressed && !p.onGround)) : false;
   p.coyote = p.onGround ? P.coyote : Math.max(0, p.coyote - dt);
   if (p.onGround) p.airJumps = S.doubleJump ? 1 : 0;
-  if (p.jumpBuf > 0 && p.coyote > 0 && !p.bark && !locked) {
+  // a wall jump: against a wall in the air (or just off it), kick away from it; the next must be off the other side
+  const Wl = P.wall;
+  p.wallT = p.wall && !p.onGround ? Wl.grace : Math.max(0, (p.wallT ?? 0) - dt);
+  if (p.onGround) p.lastWall = 0;
+  if (p.jumpBuf > 0 && p.coyote === 0 && !p.onGround && p.wallT > 0 && p.wallDir && p.wallDir !== p.lastWall && !p.bark && !locked && !p.climbing) {
+    const d = p.wallDir;
+    p.vx = -d * Wl.kickX; p.vy = -S.jumpV * Wl.kickY; p.face = (-d) as 1 | -1;
+    p.jumpBuf = 0; p.wallT = 0; p.wall = 0; p.lastWall = d; p.wallLock = Wl.lock; p.airDash = false; p.lockJump = false;
+    if (p.dash) p.dash = null;
+    if (p.atk) endAttack(p);
+    w.events.push({ kind: 'wallJump', x: p.x + (d > 0 ? p.w : 0), y: p.y + p.h / 2, n: d });
+  } else if (p.jumpBuf > 0 && p.coyote > 0 && !p.bark && !locked) {
     // out of a dash the jump keeps only a little extra speed, so dashing never stretches a gap by much
     if (p.dash) { p.vx = p.dash.dir * Math.min(Math.abs(p.vx), S.runMax * 1.1); p.dash = null; }
     p.vy = -S.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null; p.draw = 0;
@@ -817,10 +855,14 @@ export function step(w: World, input: Input, dt: number) {
   else if (p.dash?.air) p.vy = 0;
   else if (plunging) p.vy = st === 'startup' ? 0 : COMBAT.plunge.v;
   else p.vy = Math.min(P.fallMax, p.vy + grav * dt);
+  // pressed against a wall while falling: a slow slide down it
+  if (p.wall && want === p.wall && !p.onGround && p.vy > Wl.slide && !p.dash && !plunging) p.vy = Wl.slide;
   const wasGround = p.onGround, prevFeet = p.y + p.h, landV = p.vy;
   if (p.climbing) { p.y += p.vy * dt; p.onGround = false; if (p.y + p.h >= ladder!.y + ladder!.h && input.down) p.climbing = false; }
   else moveBody(w, p, dt, true);
   if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y, n: Math.round(landV) });
+  p.wall = p.onGround || p.climbing ? 0 : wallSide(w, p);
+  if (p.wall) p.wallDir = p.wall;
   if (p.onGround) { p.airAtk = 0; p.bounces = 0; p.skyLift = 0; p.airDash = false; p.seedHop = false; }
   if (plunging && p.onGround && !wasGround) plungeLand(w, p);
   bloomBounce(w, p, prevFeet, input.jump);
@@ -828,6 +870,7 @@ export function step(w: World, input: Input, dt: number) {
   p.stride = p.onGround && Math.abs(p.vx) > 20 ? p.stride + Math.abs(p.vx) * dt * 0.06 : p.onGround ? 0 : p.stride;
   }
   for (const b of w.blooms) b.t += dt;
+  hookRunStep(w, p);
 
   styleStep(w.style, dt);
   // the root whip (or whichever close weapon he carries): the attack state machine, with its numbers in combat.ts
@@ -962,7 +1005,7 @@ export function step(w: World, input: Input, dt: number) {
     if (lance && barked) { w.events.push({ kind: 'block', x: lance.x, y: lance.y }); lance = undefined; }
     if (thorn || lance || wave || spiked) {
       const from = spiked ? spiked.x : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
-      p.hp -= w.hurt; p.invuln = S.invuln; p.atk = null; p.lashT = 0; p.draw = 0; p.dash = null; p.abuf = null; p.counter = 0; p.slingHold = 0;
+      p.hp -= w.hurt; p.invuln = S.invuln; p.atk = null; p.lashT = 0; p.draw = 0; p.dash = null; p.abuf = null; p.counter = 0; p.slingHold = 0; p.zip = null;
       styleHurt(w.style);
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y, id: thorn ? 'thorn' : undefined });
@@ -1824,6 +1867,142 @@ function barkStep(w: World, p: Player, input: Input, dt: number) {
 }
 
 /** The nearest anchor the vine can reach: above Sprig, and within reach. */
+/** Which side a wall of solid ground touches Sprig (tall enough to push off; ledges and arena brambles are not walls). */
+export function wallSide(w: World, p: Player): -1 | 0 | 1 {
+  const m = P.wall.minH * 0.5;
+  for (const s of w.solids) {
+    if (s.kind !== 'ground' || s.h < P.wall.minH) continue;
+    if (p.y + p.h - 6 <= s.y || p.y + 6 >= s.y + s.h) continue;
+    // most of him alongside it
+    if (Math.min(p.y + p.h, s.y + s.h) - Math.max(p.y, s.y) < m) continue;
+    if (Math.abs(p.x + p.w - s.x) < 1.5) return 1;
+    if (Math.abs(s.x + s.w - p.x) < 1.5) return -1;
+  }
+  return 0;
+}
+
+export type HookTarget =
+  | { kind: 'anchor'; x: number; y: number; i: number }
+  | { kind: 'foe'; x: number; y: number; f: Foe; heavy: boolean }
+  | { kind: 'boss'; x: number; y: number }
+  | { kind: 'turret'; x: number; y: number; id: number }
+  | { kind: 'latch'; x: number; y: number; i: number }
+  | { kind: 'drop'; x: number; y: number; d: Drop };
+
+/** Nothing of solid ground between two points (sampled every 16 px). */
+function clearLine(w: World, x0: number, y0: number, x1: number, y1: number) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 16);
+  for (let i = 1; i < n; i++) {
+    const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
+    if (w.solids.some((s) => s.kind === 'ground' && x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h)) return false;
+  }
+  return true;
+}
+
+/** What the grapple would catch now: the nearest thing in reach ahead of him (with Up held, knots above count for more). */
+export function grappleTarget(w: World, p: Player, up = false): HookTarget | null {
+  const G = P.grapple, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  const all: { t: HookTarget; score: number }[] = [];
+  const consider = (t: HookTarget, mul: number, behind = 24) => {
+    const dx = t.x - cx, dy = t.y - cy, d = Math.hypot(dx, dy);
+    if (d > G.reach || dx * p.face < -behind) return;
+    all.push({ t, score: d * mul });
+  };
+  if (w.stats.vine) w.anchors.forEach((a, i) => { if (a.y < cy - 20) consider({ kind: 'anchor', x: a.x, y: a.y, i }, up ? 0.6 : 1.1, 80); });
+  w.latches.forEach((l, i) => { if (!l.pulled) consider({ kind: 'latch', x: l.x, y: l.y, i }, 0.9); });
+  for (const f of w.foes) if (f.deadT === 0) consider({ kind: 'foe', x: f.x + f.w / 2, y: f.y + f.h / 2, f, heavy: (WEIGHT[f.kind] ?? 0) > 0 }, up ? 1.2 : 0.85);
+  const b = w.boss;
+  if (b && b.state !== 'asleep' && b.state !== 'fallen') consider({ kind: 'boss', x: b.x + b.w / 2, y: b.y + b.h * 0.4 }, 1);
+  for (const tw of w.turrets) if (!tw.broken) consider({ kind: 'turret', x: tw.x + tw.w / 2, y: tw.y + tw.h / 2, id: tw.id }, 1);
+  for (const d of w.drops) if (d.t > 0.3) consider({ kind: 'drop', x: d.x + d.w / 2, y: d.y + d.h / 2, d }, 1.3, 200);
+  all.sort((a, b2) => a.score - b2.score);
+  for (const { t } of all) if (clearLine(w, cx, cy, t.x, t.y)) return t;
+  return null;
+}
+
+/** R: throw the line. A knot swings him (reeled in to the vine's length); a light creep is yanked to him; something
+ *  heavy (a warden, a bulb, a boss, a tower) pulls him to it instead; a latch hauls its bramble gate up; a dropped leaf
+ *  or nectar is pulled in. With nothing in reach the line is thrown and comes back empty. */
+function throwGrapple(w: World, p: Player, input: Input) {
+  const G = P.grapple, t = grappleTarget(w, p, !!input.up), cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+  p.grappleCd = G.cd;
+  if (!t) {
+    p.hook = { x: cx + p.face * G.reach * 0.7, y: cy - 40, t: 0, kind: 'drop' };
+    w.events.push({ kind: 'grapple', x: cx, y: cy, id: 'miss' });
+    return;
+  }
+  if (p.atk) endAttack(p);
+  p.dash = null; p.draw = 0;
+  p.hook = { x: t.x, y: t.y, t: 0, kind: t.kind };
+  w.events.push({ kind: 'grapple', x: t.x, y: t.y, id: t.kind });
+  if (t.kind === 'anchor') {
+    const len = Math.max(P.vine.min, Math.hypot(cx - t.x, cy - t.y)), ang = Math.atan2(cx - t.x, cy - t.y);
+    const av = (p.vx * Math.cos(ang) - p.vy * Math.sin(ang)) / len;
+    p.swing = { a: t.i, len, ang, av, by: 'grapple' }; p.lashT = 0; p.airDash = false; p.onGround = false; p.riding = null;
+    if (w.hookRun && w.hookRun.state === 'idle' && w.hookRun.anchors[0] === t.i) w.hookRun.state = 'on';
+  } else if (t.kind === 'foe' && !t.heavy) {
+    const f = t.f;
+    f.vx = Math.sign(cx - (f.x + f.w / 2)) * G.yank; f.vy = -G.yankUp; f.onGround = false; f.hurtT = Math.max(f.hurtT, 0.6);
+    w.events.push({ kind: 'yank', x: f.x + f.w / 2, y: f.y, foe: f.kind });
+    token(w, 'hook');
+  } else if (t.kind === 'latch') {
+    const l = w.latches[t.i]; l.pulled = true;
+    const g = w.gates.find((q) => q.id === l.gate);
+    if (g && !g.broken) { g.broken = true; w.events.push({ kind: 'gate', x: g.x, y: g.y, id: g.id }); }
+    w.events.push({ kind: 'latch', x: l.x, y: l.y, id: l.gate });
+    w.floats.push({ x: l.x, y: l.y - 16, text: 'the latch gives: the bramble is hauled up', t: 0, gold: true });
+  } else if (t.kind === 'drop') {
+    const d = t.d; d.x = cx - d.w / 2; d.y = cy - d.h / 2; d.t = 0.26;
+  } else {
+    // something heavy: he is pulled to it
+    p.zip = { t: 0, x: t.x, y: t.y, foe: t.kind === 'foe' ? t.f.id : undefined, boss: t.kind === 'boss' };
+    p.onGround = false; p.riding = null;
+    token(w, 'hook');
+  }
+}
+
+/** The line of knots: begun by hooking its first, lost by touching the ground, won at the ring past its last. */
+function hookRunStep(w: World, p: Player) {
+  const r = w.hookRun;
+  if (!r || r.state !== 'on') return;
+  if (p.onGround || p.climbing) {
+    r.state = 'idle';
+    w.events.push({ kind: 'hookFail', x: p.x, y: p.y });
+    w.floats.push({ x: p.x + p.w / 2, y: p.y - 14, text: 'touched the ground: hook the first knot to try again', t: 0 });
+  } else if (overlap(p, r.ring)) {
+    r.state = 'done';
+    w.events.push({ kind: 'hookRun', x: r.ring.x + r.ring.w / 2, y: r.ring.y, sap: r.sap });
+    w.floats.push({ x: r.ring.x + r.ring.w / 2, y: r.ring.y - 10, text: 'across without touching the ground!', t: 0, gold: true });
+  }
+}
+
+/** Pulled along the line to something heavy: straight at it, no gravity, until he arrives (or meets a wall, or it takes too long). */
+function zipStep(w: World, p: Player, dt: number): boolean {
+  const z = p.zip!, G = P.grapple;
+  z.t += dt;
+  // follow it if it moves
+  const f = z.foe !== undefined ? w.foes.find((q) => q.id === z.foe && q.deadT === 0) : undefined;
+  if (f) { z.x = f.x + f.w / 2; z.y = f.y + f.h / 2; }
+  else if (z.boss && w.boss) { z.x = w.boss.x + w.boss.w / 2; z.y = w.boss.y + w.boss.h * 0.4; }
+  const cx = p.x + p.w / 2, cy = p.y + p.h / 2, dx = z.x - cx, dy = z.y - cy, d = Math.hypot(dx, dy) || 1;
+  const half = f ? f.w / 2 + p.w / 2 : z.boss && w.boss ? w.boss.w / 2 + p.w / 2 : p.w;
+  const done = () => {
+    p.zip = null; p.hook = null;
+    // something heavy stops him dead: a little bounce back off it, and a hop, ready to strike
+    p.vx = (dx > 0 ? -1 : 1) * 60; p.vy = Math.min(p.vy * 0.3, -200); p.airDash = false; p.airAtk = 0; p.launch = true;
+    w.events.push({ kind: 'zipped', x: cx, y: cy });
+    return false;
+  };
+  if (Math.abs(dx) < half + G.stop || d < G.stop || z.t > G.zipMax || (z.foe !== undefined && !f)) return done();
+  p.vx = (dx / d) * G.zip; p.vy = (dy / d) * G.zip;
+  if (p.hook) { p.hook.x = z.x; p.hook.y = z.y; p.hook.t = 0; }
+  const ox = p.x, oy = p.y;
+  moveBody(w, p, dt, true);
+  if (Math.hypot(p.x - ox, p.y - oy) < G.zip * dt * 0.3) return done(); // stopped by a wall or the ground
+  p.face = dx > 0 ? 1 : -1;
+  return true;
+}
+
 export function vineTarget(w: World, p: Player): number {
   if (!w.stats.vine || p.onGround || p.climbing) return -1;
   const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
@@ -1848,8 +2027,9 @@ function grabVine(w: World, p: Player): boolean {
 /** One step of the swing; false once he has let go (or struck something), leaving his speed with him. */
 function swingVine(w: World, p: Player, input: Input, want: number, jumpPressed: boolean, dt: number): boolean {
   const sw = p.swing!, a = w.anchors[sw.a], V = P.vine;
-  const letGo = () => { p.swing = null; p.launch = true; p.airJumps = w.stats.doubleJump ? 1 : 0; w.events.push({ kind: 'unvine', x: p.x, y: p.y }); };
-  if (!input.lash || jumpPressed) {
+  const letGo = () => { p.swing = null; p.hook = null; p.launch = true; p.airJumps = w.stats.doubleJump ? 1 : 0; w.events.push({ kind: 'unvine', x: p.x, y: p.y }); };
+  if (sw.by === 'grapple' && sw.len > V.max) sw.len = Math.max(V.max, sw.len - P.grapple.reel * dt);
+  if (!(sw.by === 'grapple' ? input.grapple : input.lash) || jumpPressed) {
     if (jumpPressed) { p.vy = Math.min(p.vy, 0) - V.kick; w.events.push({ kind: 'jump', x: p.x, y: p.y }); }
     letGo(); return false;
   }

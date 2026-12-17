@@ -1,11 +1,11 @@
 // Gamepads, through the browser's Gamepad API: polled once a frame, in the standard layout.
 //   Left stick or d-pad: run and climb (down burrows and, held, raises bark).
 //   A (bottom): jump   X (left): whip   B (right): sling   Y (top): spell
-//   RB: root ability   LB: talk / use   RT or LT: dash   Start: pause   Back / Select: journal
+//   RB: root ability   LB: talk / use   RT: dash   LT: grapple   Start: pause   Back / Select: journal
 // In the menus the d-pad moves between buttons and A presses the one in focus; B goes back.
 import type { Action } from './controls';
 
-export const BUTTONS: Partial<Record<number, Action>> = { 0: 'jump', 2: 'lash', 1: 'sling', 3: 'cast', 5: 'root', 4: 'use', 6: 'dash', 7: 'dash', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+export const BUTTONS: Partial<Record<number, Action>> = { 0: 'jump', 2: 'lash', 1: 'sling', 3: 'cast', 5: 'root', 4: 'use', 6: 'grapple', 7: 'dash', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const DEAD = 0.35;
 
 export interface PadFrame { held: Set<Action>; pressed: Set<'start' | 'back' | 'a' | 'b' | 'up' | 'down' | 'left' | 'right'>; connected: boolean }

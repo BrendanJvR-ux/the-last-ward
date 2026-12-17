@@ -1,7 +1,7 @@
 // Sprig's controls: which keys do what, chosen by the player and kept in the browser. Pure apart from load/save.
 // Each action has two slots (a key and a spare). Escape always pauses and closes panels, and cannot be taken.
 
-export type Action = 'left' | 'right' | 'jump' | 'up' | 'down' | 'dash' | 'lash' | 'sling' | 'cast' | 'root' | 'use' | 'journal' | 'pause' | 'sound';
+export type Action = 'left' | 'right' | 'jump' | 'up' | 'down' | 'dash' | 'grapple' | 'lash' | 'sling' | 'cast' | 'root' | 'use' | 'journal' | 'pause' | 'sound';
 export type Bindings = Record<Action, [string | null, string | null]>;
 
 /** The actions in the order the Controls panel lists them, with what each is called there. */
@@ -12,6 +12,7 @@ export const ACTIONS: { id: Action; name: string }[] = [
   { id: 'up', name: 'Climb up, aim up' },
   { id: 'down', name: 'Climb down, aim down' },
   { id: 'dash', name: 'Dash, dodge' },
+  { id: 'grapple', name: 'Grapple (hold to swing)' },
   { id: 'lash', name: 'Close weapon (hold to draw)' },
   { id: 'sling', name: 'Ranged weapon' },
   { id: 'cast', name: 'Cast spell' },
@@ -24,7 +25,7 @@ export const ACTIONS: { id: Action; name: string }[] = [
 
 export function defaultBindings(): Bindings {
   return {
-    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['Space', 'KeyZ'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], dash: ['ShiftLeft', 'ShiftRight'],
+    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['Space', 'KeyZ'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], dash: ['ShiftLeft', 'ShiftRight'], grapple: ['KeyR', 'KeyO'],
     lash: ['KeyX', 'KeyJ'], sling: ['KeyC', 'KeyK'], cast: ['KeyV', 'KeyL'], root: ['KeyF', 'KeyI'], use: ['KeyE', 'Enter'],
     journal: ['KeyQ', 'Tab'], pause: ['KeyP', null], sound: ['KeyM', null],
   };

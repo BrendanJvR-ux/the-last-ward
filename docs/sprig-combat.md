@@ -105,8 +105,16 @@ The working checklist for the combat, movement and presentation brief. Each item
 
 ## Phase 3: signature mechanics
 
-- [ ] Grapple (R): swing points, pulling foes and pulling Sprig to heavy ones, mechanisms, momentum on release.
-- [ ] Optional traversal challenges that never touch the ground.
+- [x] Grapple (R or O; LT on a pad; a touch button), reach 300 px, in line of sight, with a short wait after a miss:
+  - **knots:** he swings from them, even from the ground, reeled in to the vine's length while the button is held; letting go keeps his speed. Needs the vine, as before;
+  - **light creeps:** yanked to him and staggered;
+  - **heavy creeps and bosses:** pull him to them; he stops beside them with a little hop, ready to strike, and they never move;
+  - **latches:** the iron ring on a bramble gate hauls the gate up (the Long Tunnel's gate);
+  - **dropped leaves and nectar:** pulled in;
+  - it counts in combos (a "hook" token) and is recorded on ghost tapes.
+- [x] Wall slide and wall jump (moved here from Phase 1). Pushing into a tall wall in the air slows the fall; jump kicks him up and away and gives back the air dash. Kicks must alternate sides until he lands, so one wall can't be climbed but a narrow chimney can.
+- [x] Optional traversal challenge: a "line of knots" in 8 of the 14 chapters from Chapter 2 on. It is four knots over a gap or a floor, and a ring at the end; crossing without touching the ground gives sap (8 × chapter), once per chapter. A line is only placed where a simulated crossing in the real level gets through. Levels with no such spot have none: Mountain, Tunnel, Vlei, Pass, Light and Gorge, as well as the Old Wood.
+- [x] Hints the first time each comes up; grapple line, target corners, latch and ring art; sounds and particles for each.
 
 ## Phase 4: visual polish
 
@@ -177,7 +185,7 @@ The working checklist for the combat, movement and presentation brief. Each item
 
   Frames are in `renders/combat-phase1/`, which is not tracked. A hit taken during the check turned out to be the area's two acorn turrets, not the combat.
 - **Left for later phases:**
-  - wall slide and wall jump (Phase 3, with the grapple);
+  - wall slide and wall jump (done in Phase 3, with the grapple);
   - perfect dodge, parry and damage numbers (Phase 2).
 
 ### Phase 2 (17 December 2026)
@@ -208,4 +216,22 @@ The working checklist for the combat, movement and presentation brief. Each item
 
   Frames are in `renders/combat-phase2/`.
 - **Fixed during the check:** the first parried lance arced back and fell short of the lancer. Parried shots now fly at the nearest foe ahead and allow for the drop.
+
+### Phase 3 (17 December 2026)
+
+- **Unit tests.** `tests/sprig-grapple.test.ts` has 18 tests. They cover:
+  - targeting: the nearest thing ahead, nothing behind or out of reach, nothing through ground, knots only with the vine, Up preferring a knot;
+  - a knot swing from the ground, the reel-in, and momentum kept on release;
+  - a yank on a light creep; a zip to a heavy creep and to a boss, stopping beside it and never moving it;
+  - a latch opening its gate; a leaf pulled in; a miss and its wait;
+  - the line of knots starting, failing on the ground and won at the ring; every placed line crossable; saves keeping crossed lines;
+  - wall detection (not ledges or short blocks), the slide, the kick and the alternating rule, and a chimney climb;
+  - the default keys, the pad's LT, and ghost tapes keeping the grapple.
+- **Existing tests:** one coyote-time test now ignores wall jumps (the pit's far wall was kicking him out). Full suite: 312 passing.
+- **Balance duel** (`DUEL=1 N=3`, casual): every boss 3/3, in 8–43 s, the same as Phase 2.
+- **Browser** (`sprig.html?debug`, the Winelands): crossed the line of knots in 2.4 s, then got the banner and +48 sap, and `hookRuns` was saved. Frames are in `renders/combat-phase3/`.
+- **Changed during the work:**
+  - the first placement rule (by measured clearance) put lines where a ledge caught Sprig mid-flight;
+  - lines are now only placed after a simulated crossing in the real level gets through. It costs at most 28 ms on entering a level;
+  - a zip into a heavy creep used to slide him into it, so he now stops with a small bounce back.
 

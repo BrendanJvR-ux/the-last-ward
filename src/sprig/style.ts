@@ -7,7 +7,7 @@
 // extra sap for creeps felled while it holds. Nothing here is needed to finish the game.
 import type { AttackId } from './combat';
 
-export type Token = AttackId | 'seed' | 'aimed' | 'dash' | 'bounce' | 'parry' | 'perfect' | 'spell';
+export type Token = AttackId | 'seed' | 'aimed' | 'dash' | 'bounce' | 'parry' | 'perfect' | 'spell' | 'hook';
 export type ComboId = 'bramble' | 'uproot' | 'autumn' | 'harvest' | 'seedThorn' | 'woodpecker' | 'briar' | 'crushing' | 'thornstorm' | 'lastLeaf' | 'wildGrowth' | 'rootWalker';
 export interface ComboDef { id: ComboId; name: string; /** Each step: a token, or any of several. */ seq: (Token | Token[])[]; input: string; text: string; worth: number }
 
@@ -34,7 +34,7 @@ export const STYLE = {
   need: [0, 40, 110, 210, 340, 500],
   cap: 620,
   /** What one token is worth, before the repeat fade. */
-  worth: { lash1: 6, lash2: 8, lash3: 12, rise: 12, sweep: 10, pierce: 16, retreat: 10, air: 9, sky: 12, plunge: 14, seed: 6, aimed: 12, dash: 2, bounce: 14, parry: 30, perfect: 30, spell: 12 } as Record<Token, number>,
+  worth: { lash1: 6, lash2: 8, lash3: 12, rise: 12, sweep: 10, pierce: 16, retreat: 10, air: 9, sky: 12, plunge: 14, seed: 6, aimed: 12, dash: 2, bounce: 14, parry: 30, perfect: 30, spell: 12, hook: 8 } as Record<Token, number>,
   /** Each use of the same token among the last few takes this share of its worth off again. */
   fade: 0.55, window: 6,
   /** Fighting stops: after `idle` seconds the meter drains at `drain` points a second. A hurt drops a whole rank. */

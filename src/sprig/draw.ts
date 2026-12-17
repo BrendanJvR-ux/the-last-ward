@@ -12,7 +12,7 @@ import { blightInk, blightMeter } from './blight';
 import { ATTACKS, PARRYABLE, SLING, pace, total, pierceAt, type AttackDef } from './combat';
 import { wearInk, type Style } from './feats';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
-import { arenaWalls, vineTarget, bridgeSpan, slingShot, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
+import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -313,7 +313,11 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   if ((w.player.slingHold ?? 0) >= SLING.aim.hold) aimArc(ctx, w, t);
   for (const d of w.drops) dropInk(ctx, d, t);
   for (const c of w.casts) castInk(ctx, c);
+  for (const l of w.latches) if (!l.pulled) latchInk(ctx, l.x, l.y, t);
+  if (w.hookRun) hookRing(ctx, w.hookRun, t);
   if (w.player.swing) vineLine(ctx, w.player, w.anchors[w.player.swing.a], t);
+  else if (w.player.hook) grappleLine(ctx, w.player, w.player.hook);
+  else if (!w.player.burrow && !w.player.climbing) grappleMark(ctx, w, t);
   if (overlays.ghost) { ctx.save(); ctx.globalAlpha = 0.35; drawSprig(ctx, { ...overlays.ghost, invuln: 0 }, t, w.stats); ctx.restore(); }
   drawSprig(ctx, w.player, t, w.stats, fx?.look);
   if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t);
@@ -332,6 +336,57 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   lightOver(ctx, w.theme, w.player.x + w.player.w / 2 - camX, w.player.y + w.player.h / 2 - camY, SEE.w, SEE.h);
   drawMotes(ctx, w.theme, camX, camY, t, SEE.w, SEE.h, life, w.night);
   drawFringe(ctx, w, camX, camY, t, SEE.w, SEE.h, life);
+  ctx.restore();
+}
+
+/** The grapple's line, thrown out taut from his hand to what it caught (or out and back, empty), with a thorn hook. */
+function grappleLine(ctx: C, p: Player, h: NonNullable<Player['hook']>) {
+  const hx = p.x + p.w / 2 + p.face * 6, hy = p.y + 10;
+  const k = h.kind === 'drop' && !p.zip ? Math.max(0, 1 - h.t / 0.18) : 1; // a miss comes back
+  const ex = hx + (h.x - hx) * k, ey = hy + (h.y - hy) * k;
+  ctx.save(); ctx.lineCap = 'round';
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ex, ey); ctx.stroke();
+  ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ex, ey); ctx.stroke();
+  const a = Math.atan2(ey - hy, ex - hx);
+  ctx.translate(ex, ey); ctx.rotate(a); ctx.strokeStyle = INK; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-8, -5); ctx.quadraticCurveTo(2, -2, 0, 0); ctx.quadraticCurveTo(2, 2, -8, 5); ctx.stroke();
+  ctx.restore();
+}
+
+/** What the grapple would catch now, marked faintly with four ink corners (knots, latches and dropped things only:
+ *  creeps are plain enough already). */
+function grappleMark(ctx: C, w: World, t: number) {
+  const g = grappleTarget(w, w.player);
+  if (!g || g.kind === 'foe' || g.kind === 'boss' || g.kind === 'turret') return;
+  const r = 14 + Math.sin(t * 5) * 1.5;
+  ctx.save(); ctx.strokeStyle = INK; ctx.globalAlpha = 0.55; ctx.lineWidth = 1.6; ctx.translate(g.x, g.y);
+  for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(r, r - 6); ctx.lineTo(r, r); ctx.lineTo(r - 6, r); ctx.stroke(); }
+  ctx.restore();
+}
+
+/** A latch on a bramble gate: an iron ring on a peg, swinging a little. */
+function latchInk(ctx: C, x: number, y: number, t: number) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = INK; ctx.fillRect(-3, -6, 6, 8);
+  ctx.rotate(Math.sin(t * 1.7) * 0.12);
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 12, 9, 0, 6.28); ctx.stroke();
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 12, 9, 0.4, 2.2); ctx.stroke();
+  ctx.restore();
+}
+
+/** The ring at the end of a line of knots: a hoop of woven twig, gold once crossed, glowing while a run is under way. */
+function hookRing(ctx: C, r: NonNullable<World['hookRun']>, t: number) {
+  const cx = r.ring.x + r.ring.w / 2, cy = r.ring.y + r.ring.h / 2, rx = r.ring.w / 2, ry = r.ring.h / 2;
+  ctx.save();
+  if (r.state === 'on') { ctx.globalAlpha = 0.25 + Math.sin(t * 8) * 0.1; ctx.fillStyle = GOLD; ctx.beginPath(); ctx.ellipse(cx, cy, rx + 8, ry + 8, 0, 0, 6.28); ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.28); ctx.stroke();
+  ctx.strokeStyle = r.state === 'done' ? GOLD : '#7a5a34'; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(cx, cy, rx - 2, ry - 2, 0, i * 2.1 + t * 0.2, i * 2.1 + t * 0.2 + 1.6); ctx.stroke(); }
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.26 + 0.3, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = r.state === 'done' ? GOLD : '#7d9440';
+    ctx.beginPath(); ctx.ellipse(5, 0, 6, 2.4, 0, 0, 6.28); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.7; ctx.stroke(); ctx.restore();
+  }
   ctx.restore();
 }
 

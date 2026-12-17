@@ -258,7 +258,7 @@ labelKeys();
 // on a ladder, Up climbs rather than jumps
 const input = (): Input => {
   const climbing = world.player.climbing;
-  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || gpHeld.has('jump') || jumpCodes(binds, climbing, juice.prefs.upJump).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root'), dash: held('dash') };
+  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || gpHeld.has('jump') || jumpCodes(binds, climbing, juice.prefs.upJump).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root'), dash: held('dash'), grapple: held('grapple') };
 };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
@@ -413,6 +413,18 @@ function onEvents(w: World) {
         break;
       }
       case 'dash': sfx.noise(0.14, 1700, 0.07); sfx.tone(420, 260, 0.1, 'triangle', 0.03); break;
+      case 'grapple': sfx.noise(0.1, e.id === 'miss' ? 1200 : 2600, 0.06); sfx.tone(e.id === 'miss' ? 300 : 520, e.id === 'miss' ? 200 : 700, 0.12, 'triangle', 0.04); break;
+      case 'yank': sfx.tone(260, 160, 0.14, 'square', 0.04); sfx.noise(0.08, 900, 0.08); break;
+      case 'zipped': sfx.noise(0.08, 1400, 0.06); break;
+      case 'latch': sfx.tone(180, 120, 0.3, 'square', 0.04); sfx.noise(0.3, 600, 0.12); break;
+      case 'wallJump': sfx.tone(340, 640, 0.12, 'triangle', 0.07); sfx.noise(0.05, 1800, 0.05); break;
+      case 'hookFail': sfx.tone(300, 200, 0.2, 'triangle', 0.04); break;
+      case 'hookRun': {
+        sfx.chord([523, 659, 784, 1047]);
+        if (!trial && !save.hookRuns.includes(save.area)) { save.hookRuns.push(save.area); addSap(e.sap ?? 0); banner = { text: `Across the knots without touching the ground · +${e.sap} sap`, t: 2.6 }; persist(); }
+        else banner = { text: 'Across the knots again', t: 1.6 };
+        break;
+      }
       case 'perfect': if (juice.prefs.slow) slowmo = DEFENCE.perfect.slow; sfx.tone(880, 440, 0.4, 'sine', 0.07); sfx.noise(0.25, 5200, 0.04); break;
       case 'parry': sfx.tone(1200, 1500, 0.08, 'square', 0.04); sfx.tone(600, 900, 0.16, 'triangle', 0.06); sfx.noise(0.05, 5000, 0.08); break;
       case 'combo': if (juice.prefs.style) { sfx.chord([392, 494, 587]); w.floats.push({ x: e.x, y: e.y - 26, text: COMBOS.find((c) => c.id === e.id)?.name ?? '', t: 0, gold: true }); } break;
@@ -539,7 +551,7 @@ function titlePanel() {
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
       <button data-go="controls">Controls<small>choose your own keys</small></button>
     </nav>
-    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'dash'))} dash · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb and aim · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell${save.bosses.includes('pincushion') ? ` · ${esc(keysFor(binds, 'root'))} roots` : ''} · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
+    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'dash'))} dash · ${esc(keysFor(binds, 'grapple'))} grapple · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb and aim · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell${save.bosses.includes('pincushion') ? ` · ${esc(keysFor(binds, 'root'))} roots` : ''} · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
   </section>`;
   wire(); portraits();
 }
@@ -788,6 +800,11 @@ function teach(w: World) {
   const L = keysFor(binds, 'lash'), foe = w.foes.find((f) => f.deadT === 0 && Math.abs(f.x + f.w / 2 - cx) < 320 && Math.abs(f.y - p.y) < 160);
   if (foe) once('combo', `${L} three times is a chain that ends in a heavy blow · ${keysFor(binds, 'up')} or ${keysFor(binds, 'down')} with ${L} aims it`);
   else if (taught.has('combo') && w.foes.some((f) => f.deadT === 0 && Math.abs(f.x - cx) < 600)) once('draw', `Hold ${L} to draw the whip back, let go for a Piercing Vine · ${keysFor(binds, 'dash')} dashes through what is thrown`);
+  const G = keysFor(binds, 'grapple');
+  if (taught.has('combo') && w.foes.some((f) => f.deadT === 0 && Math.abs(f.x - cx) < 300)) once('grapple', `${G} throws the grapple: it yanks a light creep to you, or pulls you to a heavy one`);
+  if (w.latches.some((l) => !l.pulled && Math.abs(l.x - cx) < 420)) once('latch', `A latch on the bramble: ${G} hauls the gate up`);
+  if (w.hookRun && w.hookRun.state !== 'done' && S.vine && Math.abs(w.anchors[w.hookRun.anchors[0]].x - cx) < 400) once('hookRun', `A line of knots: hold ${G} to swing from each to the next, and reach the ring without touching the ground`);
+  if (p.wall && !p.onGround) once('wall', `Against a wall in the air: ${keysFor(binds, 'jump')} kicks off it (the next kick must be off the other side)`);
   if (w.foeShots.some((l) => !l.ref && PARRYABLE.has(l.kind ?? 'lance') && Math.abs(l.x - cx) < 360)) once('parry', `A gold glint can be lashed back with ${L} as it arrives · ${keysFor(binds, 'dash')} through it at the last moment is a perfect dodge`);
   if (taught.has('combo') && w.foes.some((f) => f.deadT === 0 && Math.abs(f.x - cx) < 700 && Math.abs(f.x - cx) > 300)) once('aim', `Hold ${keysFor(binds, 'sling')} to aim the sling (${keysFor(binds, 'up')} and ${keysFor(binds, 'down')} tilt it), let go to loose a harder seed`);
   if (!p.onGround && p.vy > 200 && taught.has('draw')) once('plunge', `In the air, ${keysFor(binds, 'down')} with ${L} dives: strike a foe to bounce off it`);
@@ -860,7 +877,7 @@ function controlsPanel(note = '') {
     <div class="binds">${ACTIONS.map(({ id, name }) => `<div class="bind"><span>${esc(name)}</span>${slot(id, 0)}${slot(id, 1)}</div>`).join('')}</div>
     <h2>Comfort</h2>
     <div class="binds">${comfortRows(juice.prefs)}</div>
-    <p class="taken">Gamepad: ${pads.name ? `connected (${esc(pads.name.slice(0, 40))})` : 'none found (press a button on it)'}. Stick or d-pad to run and climb · A jump · X whip · B sling · Y spell · RT or LT dash · RB roots · LB use · Start pause · Back journal.</p>
+    <p class="taken">Gamepad: ${pads.name ? `connected (${esc(pads.name.slice(0, 40))})` : 'none found (press a button on it)'}. Stick or d-pad to run and climb · A jump · X whip · B sling · Y spell · RT dash · LT grapple · RB roots · LB use · Start pause · Back journal.</p>
     <h2>Your save</h2>
     <nav class="row"><button data-export>Save a copy to a file</button><label class="file">Load a copy… <input type="file" accept=".json,application/json" data-import></label><button data-restore class="quiet">Restore the backup</button></nav>
     <h2>Playtest notes</h2>

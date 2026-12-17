@@ -6,7 +6,7 @@
 // Past the Old Wood, the Mountain Road climbs the fynbos slopes under Table Mountain, where the hadedas feed.
 // Last of all, beyond the downs, the long road runs out to the Winelands: vineyards under the fold mountains,
 // a white-gabled homestead, and the Old Vine at the end of the rows.
-import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoadHome, tierScale, type TurretKind, type World, type Solid, type FoeKind, type Foe } from './world';
+import { newWorld, blankWorld, makeFoe, newPlayer, newBoss, makeTurret, openRoadHome, tierScale, step, grappleTarget, type TurretKind, type World, type Solid, type FoeKind, type Foe, type HookRun, type Anchor, type Input } from './world';
 import { tierOf, levelOpen, LEVELS, AREA_NAME, ngpScale, type Stats, type Save, type AreaId } from './rpg';
 import { ARENA, type Decor, type BossKind, type Theme } from './world';
 import { chapterOf, tokenIds } from './story';
@@ -76,6 +76,42 @@ export const TOKEN_X: Partial<Record<AreaId, number[]>> = {
  * and from Chapter 5 a thorn bed over soft soil (jump it, burrow under it, or walk through it in bark).
  * Levels built by hand keep the pads and knots they have. Nothing here is ever needed to finish a level.
  */
+/**
+ * Can this line of knots be crossed? Played out on a copy of the level's ground, pads, platforms and planks (no creeps): from the floor before
+ * the first knot, hold the grapple, swing forward, let go a little past the bottom of each swing and hook the next,
+ * then fly on into the ring. The same simple play a person would use; a line it cannot cross is not placed.
+ */
+export function crossable(w: World, run: HookRun, anchors: Anchor[]): boolean {
+  const t = blankWorld({ ...w.stats, vine: true }, w.areaId, w.theme, w.width, w.spawn);
+  t.height = w.height; t.solids = w.solids; t.anchors = anchors; t.hookRun = { ...run, state: 'idle' };
+  // what else in the level can catch or throw him (copied, since stepping changes them)
+  t.blooms = structuredClone(w.blooms); t.movers = structuredClone(w.movers); t.crumbles = structuredClone(w.crumbles);
+  t.ladders = w.ladders; t.thorns = w.thorns;
+  const a0 = anchors[run.anchors[0]], DT = 1 / 120, none: Input = { left: false, right: false, jump: false, lash: false };
+  const p = t.player = newPlayer({ x: a0.x - 150, y: a0.y + 40 }, t.stats);
+  for (let i = 0; i < 60; i++) step(t, none, DT);
+  if (!p.onGround) return false;
+  let k = 0, held = false;
+  for (let i = 0; i < 720 && t.hookRun!.state !== 'done'; i++) {
+    const inp: Input = { ...none, right: true };
+    const sw = p.swing;
+    if (sw) {
+      inp.grapple = true; inp.up = true;
+      if (sw.ang > 0.55 && sw.av > 0 && sw.len <= 200) { inp.grapple = false; k = run.anchors.indexOf(sw.a) + 1; held = false; }
+    } else if (!p.zip && k < run.anchors.length) {
+      const g = grappleTarget(t, p, true);
+      if (g?.kind === 'anchor' && g.i === run.anchors[k] && !held) { inp.grapple = true; inp.up = true; held = true; } else held = false;
+    }
+    step(t, inp, DT);
+    if (k > 0 && t.hookRun!.state === 'idle') return false;
+  }
+  return t.hookRun!.state === 'done';
+}
+
+/** The optional line of knots: how many, how far apart and how high over the floor, where the ring sits past the
+ *  last (its top and bottom above the floor; it only counts during a run, which touching the ground ends), and the sap
+ *  for crossing it the first time. */
+export const HOOK_RUN = { knots: 4, gap: 250, high: 260, ring: 210, ringW: 100, ringTop: 260, ringBottom: 60, sap: 8 };
 export function rootCourse(w: World, chapter: number) {
   const arena = w.boss?.arena;
   const away = (x0: number, x1: number) => !arena || x1 < arena.x0 - 140 || x0 > arena.x1 + 140;
@@ -98,6 +134,34 @@ export function rootCourse(w: World, chapter: number) {
       if (!f || f.y - l.y < 120 || f.y - l.y > 300 || !away(x, x + 56)) continue;
       if (w.checkpoints.some((c) => Math.abs(c.x - x) < 90)) continue;
       w.blooms.push({ x, y: f.y - 30, w: 56, t: 9 });
+      break;
+    }
+  }
+  // from Chapter 2 (when the vine and the grapple's knots open up): an optional line of knots high over the longest
+  // clear stretch of floor, to cross without touching the ground, ending at a ring
+  if (chapter >= 2 && !w.hookRun) {
+    const H = HOOK_RUN, len = (H.knots - 1) * H.gap + H.ring + 40;
+    const lo = w.spawn.x + 300, hi = (arena ? arena.x0 - 200 : w.width - 300) - len;
+    const free = (x: number, y: number, r: number) => !w.solids.some((q) => x + r > q.x && x - r < q.x + q.w && y + r > q.y && y - r < q.y + q.h)
+      && !w.anchors.some((a) => Math.hypot(a.x - x, a.y - y) < 90) && !w.exits.some((e) => Math.abs(e.x - x) < 200);
+    for (let start = lo; start <= hi; start += 50) {
+      const xs = Array.from({ length: H.knots }, (_, i) => start + i * H.gap), ringX = xs[H.knots - 1] + H.ring;
+      // measured from the highest floor under the line
+      const under = floors.filter((f) => f.x < ringX + 40 && f.x + f.w > start - 40);
+      if (!under.length) continue;
+      const top = Math.min(...under.map((f) => f.y)), y = top - H.high;
+      if (!xs.every((x) => free(x, y, 55)) || !free(ringX, top - (H.ringTop + H.ringBottom) / 2, 60)) continue;
+      // no solid ground across any swing (a vine's length below each knot, a good way either side) or between the knots
+      // (ledges let him pass up through them)
+      const body = (x: number, yy: number) => !w.solids.some((q) => q.kind === 'ground' && x + 16 > q.x && x - 16 < q.x + q.w && yy + 28 > q.y && yy - 28 < q.y + q.h);
+      const arcs = xs.every((x) => { for (let a = -1; a <= 1.01; a += 0.1) if (!body(x + Math.sin(a) * 200, y + Math.cos(a) * 200)) return false; return true; });
+      const lines = xs.every((x, i) => i === 0 || Array.from({ length: 12 }, (_, k) => k / 12).every((f) => body(xs[i - 1] + (x - xs[i - 1]) * f, y + 150 * (1 - f))));
+      if (!arcs || !lines) continue;
+      const first = w.anchors.length, anchors = [...w.anchors, ...xs.map((x) => ({ x, y }))];
+      const run: HookRun = { anchors: xs.map((_, i) => first + i), ring: { x: ringX - H.ringW / 2, y: top - H.ringTop, w: H.ringW, h: H.ringTop - H.ringBottom }, state: 'idle', sap: H.sap * chapter };
+      // only a line that can really be crossed (ledges and the like can catch a flight between knots)
+      if (!crossable(w, run, anchors)) continue;
+      w.anchors = anchors; w.hookRun = run;
       break;
     }
   }
@@ -436,6 +500,8 @@ export function enterArea(stats: Stats, area: AreaId, entry: string, save: Save,
   placeSecrets(w, area, save.secrets ?? []);
   for (const it of w.items) if (save.sails.includes(it.id) || save.eggs.includes(it.id) || save.chests.includes(it.id)) it.got = true;
   for (const g of w.gates) if (save.gates.includes(g.id)) g.broken = true;
+  // a latch on each standing bramble gate, low enough for the grapple to reach from the ground
+  for (const g of w.gates) if (!g.broken) w.latches.push({ x: g.x + g.w / 2, y: Math.max(g.y + 24, g.y + g.h - 250), gate: g.id, pulled: false });
   if (area === 'downs' && save.bossBeaten) w.boss = null;
   if (w.boss && save.bosses.includes(w.boss.kind)) { openRoadHome(w, w.boss.arena); w.boss = null; }
   w.wantCollars = save.quests.collars === 'active';
