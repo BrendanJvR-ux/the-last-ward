@@ -107,10 +107,14 @@ describe('a boss in every wild place', () => {
     for (const [area, kind] of WHERE) {
       const w = inArena(area), b = w.boss!, leaves = w.leaves.length;
       b.state = 'winded'; b.t = 0; b.hp = 1;
+      // Old Gnarl's last third is his last door: two already freed
+      if (kind === 'gnarl') b.doors = 2;
       w.player.x = b.x - w.player.w - 4; w.player.face = 1; w.player.y = b.arena.floor - w.player.h;
       let fell = false;
       for (let i = 0; i < 40 && !fell; i++) {
         w.player.lashCd = 0; w.player.lashT = 0; b.state = 'winded'; b.t = 0;
+        // Old Gnarl falls only to the last door, loose by his arm stuck in the bank
+        if (kind === 'gnarl') { b.state = 'stuck'; b.dir = -1; b.strikeX = b.x - 90; }
         step(w, { ...none, lash: true }, DT); for (let j = 0; j < 30; j++) { step(w, none, DT); fell ||= w.events.some((e) => e.kind === 'bossFell' && e.id === kind); }
         w.player.x = b.x - w.player.w - 4;
       }

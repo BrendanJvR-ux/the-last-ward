@@ -5,6 +5,8 @@
 import { INK } from '../ink';
 import type { World } from './world';
 import { Stir } from './stir';
+/** The squash spring is stepped no coarser than this (seconds). */
+const SQ_STEP = 1 / 120;
 
 type C = CanvasRenderingContext2D;
 
@@ -255,7 +257,13 @@ export class Juice {
     const kd = Math.exp(-dt * 16); this.kickV.x *= kd; this.kickV.y *= kd;
     this.hurtGlow = Math.max(0, this.hurtGlow - dt * 2.2);
     // squash and stretch: a damped spring back to round
-    this.sq.v += (-this.sq.s * 260 - this.sq.v * 18) * dt; this.sq.s += this.sq.v * dt;
+    // (in small steps: one long frame, a hidden tab or a slow machine, must not let it run away)
+    for (let left = dt; left > 1e-6; left -= SQ_STEP) {
+      const h = Math.min(SQ_STEP, left);
+      this.sq.v += (-this.sq.s * 260 - this.sq.v * 18) * h; this.sq.s += this.sq.v * h;
+    }
+    if (!Number.isFinite(this.sq.s) || !Number.isFinite(this.sq.v)) { this.sq.s = 0; this.sq.v = 0; }
+    this.sq.s = Math.max(-0.5, Math.min(0.5, this.sq.s));
     const air = !p.onGround && !p.climbing;
     const stretch = this.sq.s + (air && !p.swing ? Math.max(-0.08, Math.min(0.1, -p.vy / 6000)) : 0);
     // idle: standing still on the ground, doing nothing

@@ -16,7 +16,7 @@ function tick(w: World, run: Prologue, inp: Input) {
  * A player who knows the way: runs right, jumps the hop and the gaps, and at the ravine jumps, plants the seed at the
  * top of the jump, lands on it and jumps again. useSeed = false tries the ravine with a plain jump.
  */
-function playThrough(useSeed = true, secs = 40) {
+function playThrough(useSeed = true, secs = 40, useKnot = false) {
   const w = prologueWorld(statsOf(newSave())), run = new Prologue(keys);
   run.wake();
   let seeded = false, onSeed = false, t = 0;
@@ -27,8 +27,16 @@ function playThrough(useSeed = true, secs = 40) {
     const feet = p.y + p.h, tops = [...w.solids.filter((q) => q.kind === 'ground'), ...w.crumbles.filter((k) => k.t < 0)];
     const under = (x: number) => tops.some((q) => x >= q.x && x <= q.x + q.w && q.y >= feet - 2 && q.y <= feet + 40);
     const wall = w.solids.some((q) => q.kind === 'ground' && q.x >= front - 2 && q.x - front < 22 && q.y < feet - 4);
-    if (p.onGround && (wall || !under(front + 12))) inp.jump = true;
-    if (!p.onGround && p.vy < 0) inp.jump = true; // hold for full height
+    // a bramble across the path: whip it (a press at a time)
+    const bramble = w.gates.some((g) => !g.broken && g.x >= front - 4 && g.x - front < 60);
+    if (bramble) { inp.right = false; inp.lash = !w.held.lash; }
+    else if (p.onGround && (wall || !under(front + 12))) inp.jump = true;
+    // the knot over the ravine: jump at the lip, throw the grapple near the top, hold, and let go past the bottom of the swing
+    if (useKnot) {
+      if (p.swing) { inp.grapple = true; inp.jump = false; if (p.swing.ang > 0.5 && p.swing.av > 0) inp.grapple = false; }
+      else if (!p.onGround && p.x > r0 - 200 && p.x < r0 + 60 && !p.hook) inp.grapple = !w.held.grapple;
+    }
+    if (!p.onGround && p.vy < 0 && !p.swing) inp.jump = true; // hold for full height (not on a swing: jump lets go)
     if (useSeed && !seeded && w.stats.seeds && !p.onGround && p.x > r0 - 40 && p.vy > -60) { inp.root = true; seeded = true; }
     if (seeded && !onSeed && p.onGround && p.x > r0 && p.x < PRO.ravine[1]) { inp.jump = true; onSeed = true; }
     tick(w, run, inp);
@@ -48,7 +56,21 @@ describe('the prologue', () => {
     expect(t).toBeGreaterThan(15);
   });
 
-  it('a plain jump falls short at the ravine: the seed is needed', () => {
+  it('the Root Whip is needed for the bramble, and the first levy stands before it', () => {
+    const w = prologueWorld(statsOf(newSave()));
+    expect(w.gates[0]).toMatchObject({ x: PRO.bramble, broken: false });
+    expect(w.foes[0].kind).toBe('levy');
+    expect(w.foes[0].x).toBeLessThan(PRO.bramble);
+  });
+
+  it('the ravine can also be swung across on the hunters’ hook-knot with the grapple, before the vine is learned', () => {
+    const { w } = playThrough(false, 45, true);
+    expect(w.stats.vine).toBe(false);
+    expect(w.anchors.some((a) => a.free)).toBe(true);
+    expect(w.exitTo).toEqual({ to: 'green', entry: 'start' });
+  });
+
+  it('a plain jump falls short at the ravine: the seed (or the knot) is needed', () => {
     const { w } = playThrough(false, 30);
     expect(w.exitTo).toBeNull();
     expect(w.player.x).toBeLessThan(PRO.ravine[1]);

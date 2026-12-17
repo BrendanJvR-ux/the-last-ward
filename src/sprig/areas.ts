@@ -296,6 +296,8 @@ function build(area: AreaId, stats: Stats): World {
         { x: 1290, y: 520, w: 80, h: 80, to: 'tunnel', entry: 'shaft', label: 'climb down the well', door: true },
         // the Waystone: the road to every level that is open
         { x: 2160, y: 480, w: 60, h: 120, to: 'green', entry: 'start', label: 'read the Waystone: the roads', door: true, waystone: true },
+        // the training yard, through the gate past the well
+        { x: 1680, y: 500, w: 60, h: 100, to: 'green', entry: 'start', label: 'the training yard: practise', door: true, yard: true },
       );
       w.npcs.push({ id: 'miller', x: 420, y: G, face: 1 }, { id: 'heron', x: 700, y: G, face: -1 }, { id: 'wizard', x: 1020, y: G, face: -1 }, { id: 'child', x: 1480, y: G, face: -1 }, { id: 'gander', x: 1820, y: G, face: -1 });
       w.decor.push(
@@ -309,6 +311,7 @@ function build(area: AreaId, stats: Stats): World {
         { kind: 'sign', x: 2250, y: G, text: ['the Downs →', 'Goosebridge →'] },
         { kind: 'waystone', x: 2190, y: G },
         { kind: 'sign', x: 120, y: G, text: ['← the Old Wood'] },
+        { kind: 'sign', x: 1710, y: G, text: ['Training yard'] },
         { kind: 'tree', x: 40, y: G, h: 1.2 },
         { kind: 'tree', x: 2140, y: G, h: 0.9 },
       );

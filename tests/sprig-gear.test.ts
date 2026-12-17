@@ -81,8 +81,9 @@ describe('spells', () => {
 });
 
 describe('quest rewards', () => {
-  const pays = (q: QuestId, ready: (s: Save) => void, who: 'miller' | 'gander' | 'wizard' | 'hadeda') => {
+  const pays = (q: QuestId, ready: (s: Save) => void, who: 'miller' | 'gander' | 'wizard' | 'hadeda', before?: (s: Save) => void) => {
     const s = at(3, 0);
+    before?.(s);
     talk(s, who).choices[0].act!(s);
     ready(s);
     const sap = s.sap;
@@ -97,6 +98,7 @@ describe('quest rewards', () => {
   };
   it('the Miller pays leaves and sap', () => pays('sails', (s) => s.sails.push('a', 'b', 'c', 'd'), 'miller'));
   it('Gander pays leaves and sap', () => pays('collars', (s) => { s.collars = 5; }, 'gander'));
-  it('the wizard pays leaves and sap', () => pays('hunt', (s) => { s.bossBeaten = true; }, 'wizard'));
+  // the wizard sets the Hunt-Master only once the Downs are open (before that, he points to the next chapter)
+  it('the wizard pays leaves and sap', () => pays('hunt', (s) => { s.bossBeaten = true; }, 'wizard', (s) => { s.bosses.push('gnarl', 'pincushion', 'burrow', 'wight'); }));
   it('Mevrou Hadeda pays leaves and sap', () => pays('eggs', (s) => s.eggs.push('a', 'b', 'c'), 'hadeda'));
 });

@@ -198,7 +198,7 @@ function castleSil(ctx: C) {
 function paintStage(ctx: C, w: World) {
   const R = rng(11);
   paintDecor(ctx, w.decor, w.theme);
-  for (const s of w.solids) s.y < 0 ? rock(ctx, s, R) : s.kind === 'ground' ? earth(ctx, s, R, w.theme) : ledge(ctx, s, R);
+  for (const s of w.solids) s.y < 0 ? rock(ctx, s, R) : s.kind === 'ground' ? earth(ctx, s, R, w.theme) : s.door ? fallenDoor(ctx, s) : ledge(ctx, s, R);
   for (const t of w.thorns) thornBed(ctx, t, R);
   for (const l of w.ladders) ladderInk(ctx, l);
   // signposts and scenery at the start
@@ -233,6 +233,32 @@ function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
     else { ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(x, s.y - 9, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(x, s.y); ctx.lineTo(x, s.y - 7); ctx.stroke(); }
   }
 }
+/** A training dummy's stake: a post driven into the ground behind it (the mover's is a sledge on runners). */
+function dummyStand(ctx: C, f: Foe) {
+  const cx = f.x + f.w / 2, base = f.y + f.h;
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.fillStyle = '#9a7a50';
+  if (f.dummy === 'mover') { ctx.beginPath(); ctx.rect(f.x - 6, base - 6, f.w + 12, 6); ctx.fill(); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.rect(cx - 4, f.y - 10, 8, f.h + 10); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
+/** A straw target pinned to a dummy, so it reads as practice and not a creep. */
+function dummyMark(ctx: C, f: Foe) {
+  const cx = f.x + f.w / 2, cy = f.y + f.h * 0.45;
+  ctx.save(); ctx.lineWidth = 1.4;
+  for (const [r, c] of [[9, '#e8d8a8'], [6, '#c0503a'], [3, '#e8d8a8']] as [number, string][]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+/** A numbered door freed from Old Gnarl, lying on its side across two stumps of root: something to stand on. */
+function fallenDoor(ctx: C, s: Solid) {
+  ctx.save();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.fillStyle = '#5a4030';
+  for (const x of [s.x + 14, s.x + s.w - 22]) { ctx.beginPath(); ctx.rect(x, s.y + s.h, 8, 104 - s.h); ctx.fill(); ctx.stroke(); }
+  ctx.fillStyle = '#7a8a6a'; ctx.beginPath(); ctx.rect(s.x, s.y, s.w, s.h); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); for (let i = 1; i < 4; i++) { ctx.moveTo(s.x + (s.w * i) / 4, s.y + 2); ctx.lineTo(s.x + (s.w * i) / 4, s.y + s.h - 2); } ctx.lineWidth = 0.8; ctx.stroke();
+  ctx.fillStyle = GOLD; ctx.font = '700 11px Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(String(s.door), s.x + s.w / 2, s.y + s.h - 3);
+  ctx.restore();
+}
 function ledge(ctx: C, s: Solid, R: () => number) {
   const top = () => { ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + s.w, s.y); ctx.lineTo(s.x + s.w - 10, s.y + s.h); ctx.lineTo(s.x + 10, s.y + s.h); ctx.closePath(); };
   ctx.fillStyle = '#d8c7a8'; top(); ctx.fill(); hatch(ctx, top, [s.x, s.y, s.w, s.h], 0.8, 2.2, 0.45, INK, R);
@@ -263,7 +289,7 @@ function sign(ctx: C, x: number, y: number, text: string) {
 /** Things drawn into the world that are not of it: a ghost of a best run. */
 /** How much the last frame drew and culled (for the budget check). */
 export const cullStats = { drawn: 0, skipped: 0 };
-export const overlays: { ghost: Player | null; style: Style | null; contrast: boolean; lifeCap: number } = { ghost: null, style: null, contrast: false, lifeCap: 1 };
+export const overlays: { ghost: Player | null; style: Style | null; contrast: boolean; lifeCap: number; goTo: { x: number; y: number; dir: -1 | 0 | 1; text: string } | null } = { ghost: null, style: null, contrast: false, lifeCap: 1, goTo: null };
 export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void; stir?: Stir }
 
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
@@ -303,7 +329,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
   for (const tw of vis(w.turrets)) drawTurret(ctx, tw, t);
   for (const l of vis(w.leaves)) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
-  for (const f of vis(w.foes)) drawFoe(ctx, f);
+  for (const f of vis(w.foes)) { if (f.dummy) dummyStand(ctx, f); drawFoe(ctx, f); if (f.dummy) dummyMark(ctx, f); }
   if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); if (w.boss.kind === 'huntmaster') drawHuntMaster(ctx, w.boss, t); else drawBoss(ctx, w.boss, t); }
   for (const wv of w.waves) shockwave(ctx, wv);
   for (const k of w.spikes) drawSpike(ctx, k.x, k.floor, k.t, SPIKE.tele, SPIKE.up);
@@ -326,6 +352,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t, !!fx && overlays.style.cloth !== 'classic' && w.stats.form !== 'little');
   if (w.stats.blight >= 25 && !w.player.burrow) blightInk(ctx, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.stats.blight, t);
   fx?.draw(ctx);
+  if (overlays.goTo) goToMark(ctx, overlays.goTo, t);
   for (const fl of w.floats) {
     ctx.save(); ctx.globalAlpha = Math.max(0, 1 - fl.t / 1.4);
     ctx.font = 'italic 600 15px Palatino, Georgia, serif'; ctx.textAlign = 'center';
@@ -816,6 +843,20 @@ function liveGrass(ctx: C, w: World, camX: number, stir: Stir, life: number) {
     }
   }
   ctx.stroke(); ctx.restore();
+}
+
+/** The way on: a bobbing gold-edged arrow with the chapter's name, over the exit or the Waystone. */
+function goToMark(ctx: C, g: NonNullable<typeof overlays.goTo>, t: number) {
+  const bob = Math.sin(t * 3) * 5, x = g.x, y = g.y + bob;
+  ctx.save(); ctx.lineJoin = 'round';
+  ctx.font = 'italic 600 15px Palatino, Georgia, serif'; ctx.textAlign = 'center';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(239,228,204,0.95)'; ctx.strokeText(g.text, x, y - 26);
+  ctx.fillStyle = INK; ctx.fillText(g.text, x, y - 26);
+  ctx.translate(x, y);
+  if (g.dir) ctx.rotate(g.dir < 0 ? Math.PI / 2 : -Math.PI / 2);
+  ctx.beginPath(); ctx.moveTo(-9, -8); ctx.lineTo(9, -8); ctx.lineTo(9, 2); ctx.lineTo(15, 2); ctx.lineTo(0, 16); ctx.lineTo(-15, 2); ctx.lineTo(-9, 2); ctx.closePath();
+  ctx.fillStyle = GOLD; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.restore();
 }
 
 /** The scarf's tail as cloth: a ribbon thinning to a frayed end, through the cloth's points (in his own space). */

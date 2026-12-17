@@ -130,10 +130,42 @@ The working checklist for the combat, movement and presentation brief. Each item
 
 ## Phase 5: campaign polish
 
-- [ ] Playable hunt opening; New Adventure on the title; objective fixes (Hunt-Master quest against Old Gnarl).
-- [ ] Old Gnarl encounter rework: the doors in the fight, shockwaves to jump, stuck arms.
-- [ ] Storybook sequences for Chapter 1; story pages in the journal.
-- [ ] Training ground in Hollow Green; combat section of the journal.
+- [x] **The opening escape** (`prologue.ts`). The prologue was already a playable run from the hunt, skippable and replayable from the journal. It now also teaches the new moves in order:
+  - running and jumping;
+  - the Root Whip, on a levy the hunt left behind and on a bramble wall across the path (two lashes);
+  - the grapple, on a hunters' hook-knot over the ravine, which works before Sprig has the vine.
+
+  Captions name the keys as the player has bound them. The run ends in Hollow Green as before. It follows the brief's order (chase, jumps, whip and a first foe, grapple escape) but is not timed to its exact 15, 45, 90 and 120-second beats.
+- [x] **The title** reads **New Adventure** when there is no save yet, and **Continue** otherwise.
+- [x] **Objectives.**
+  - The first objective is the first chapter. In Hollow Green the HUD names the next chapter and which way to go ("west from the mill" for the Old Wood, the Waystone after that), and a gold arrow marks the way.
+  - The wizard no longer hands out the Hunt-Master quest until the Downs are open. Before then he points to the next chapter and calls the Hunt-Master "a fight for later", so the two objectives no longer clash.
+  - The Waystone is kept as it was.
+- [x] **Old Gnarl** (`world.ts`, drawn in `bosses.ts`).
+  - He **rises** out of the millrace, with roots and branches bursting from the ground, and can't be hurt until he is up.
+  - His **slam** is telegraphed: the arm goes up and shakes while a crack marks where it will land. Then shockwaves run both ways (jumpable).
+  - The **arm sticks** in the bank for 2.6 s (2.1 s when he is angry). He is open to blows, and the numbered door on his back (11, 12, 13) hangs loose beside the arm, glowing.
+  - **Whipping the door frees it.** Each door freed is a third of him; other blows can't carry him past the next door. The door falls and becomes a ledge to stand on, and the fight moves on: his roots tear free, then his canopy comes down.
+  - **The third door ends it**: he sits down hard, his eyes close and he weeps. His defeat line now says so.
+- [x] **Storybook** (`storybook.ts`).
+  - Chapter 1 opens with six moving pictures: the loaf knocking, the Miller's knife, the trout and the brass number, Mistress Heron turning it over, Sprig knowing the lane, and the night of the flood. Then a title card.
+  - Every caption is the chapter's own sentence, unchanged (a test checks this).
+  - Any key, click or pad button skips it. It plays once, on first coming home to Hollow Green, and can be watched again from the journal's Story pages.
+- [x] **Story told in order.**
+  - Each chapter's pages are split into an opening and a conclusion. Before its boss is down only the opening shows, with a note that the rest is written as you play. A few seconds after the boss falls, the closing pages open ("how it ended").
+  - The journal has a **Story pages** section: every chapter read so far, as much of it as has been played, and the storybooks to watch again.
+- [x] **Training yard** (`yard.ts`), through a gate in Hollow Green.
+  - Four dummies: a post, an armoured one that turns its shield to Sprig, a light one to launch, and one that paces.
+  - A slow bramble tower for parries and perfect dodges, and two knots over a gap for the grapple.
+  - Dummies take blows but never fall or strike back, and Sprig's hearts are kept full.
+  - A board shows damage per second (over 5 s, and the best), the total, the longest chain, perfect dodges, parries, the last combinations landed and the last ten buttons pressed, with seven drills that tick off.
+  - Backspace sets it all back. Walking west leaves.
+- [x] **Combat section of the journal.**
+  - Every attack with its input, damage multiplier, effects (launches, trips, finisher and so on) and purpose, beside a small looping picture of Sprig doing it.
+  - Every combination, hidden until first landed, then shown with its input, style worth, times landed and mastery out of 10.
+  - Defence (dash, perfect dodge, parry, grapple).
+  - Landing a combination for the first time names it in a banner and pays 10 sap. The count is saved (`Save.combos`), and old saves gain the field empty.
+- **Not done:** illustrated move diagrams beyond the looping pictures; storybooks for the other chapters; "unlock requirements" for attacks (they are all Sprig's from the start, which the journal says).
 
 ## Phase 6: quality assurance
 
@@ -256,3 +288,25 @@ The working checklist for the combat, movement and presentation brief. Each item
 - **Browser** (`sprig.html?debug`, the Downs): checked the scarf at a run and at rest, the ready stance by a levy, the grass after a pulse, and the camera lean-in on a combo (1.06, back to 1 within half a second). The combo was fired into the feel layer directly, because scripting the chain timing through the page kept dropping the third press; the combo logic itself has its own tests from Phase 2. No console errors. Frames are in `renders/combat-phase4/`.
 - **Changed during the check:** at rest the cloth first hung straight down his chest, so it now drapes toward his back. It was also thinned and shortened to match the drawn scarf.
 
+
+### Phase 5 (17 December 2026)
+
+- **Unit tests.**
+  - `tests/sprig-gnarl.test.ts` has 6 tests: the rise, untouchable; the slam's telegraph, waves both ways and stuck arm; jumping a wave; blows capped at the next door; freeing a door (a third of him, a ledge, the next phase); the third door, with the weeping and the road home.
+  - `tests/sprig-phase5.test.ts` has 15 tests:
+    - every chapter split into an opening and a conclusion, with the Chapter 1 opening not telling the ending;
+    - storybook captions word for word from the chapter, and only from its opening, with the scenes in order and an end;
+    - old saves gaining `books` and `combos`, and a bad `combos` field set right;
+    - the next-chapter goal on a new adventure, and the yard gate in Hollow Green;
+    - the yard's dummies, tower and knots; dummies never falling or leaving their place; the mover pacing and the armoured shield turning;
+    - the yard's counts, drills and input history.
+  - `tests/sprig-feel.test.ts` gained one: the squash spring settles at 10 fps (see below).
+- **Existing tests changed for the new rules:** the bosses' "brought down" test now frees Gnarl's last door; the wizard's reward test opens the Downs first; the prologue bot lashes the bramble and can take the knot.
+- **Full suite:** 349 passing. `tsc` is clean and the build passes.
+- **Balance duel** (`DUEL=1 N=3`, casual): every boss 3/3. The reworked Gnarl fell in 11–12 s, and since blows alone can't finish him, the bot was freeing doors. Every other boss took 8–43 s, as before.
+- **Browser** (`sprig.html?debug`, from cleared storage): the title read New Adventure. The storybook played on arriving in Hollow Green and was checked scene by scene. The yard counted damage, damage per second and keys. Gnarl's rise, slam telegraph, stuck arm with its loose door, and weeping were each checked. Frames are in `renders/combat-phase5/`. For the frames, the boss and yard states were set through the debug hooks (`__bookAt`, `__startYard`); the fight logic itself is covered by the tests above.
+- **Found and fixed during the check:**
+  - The squash-and-stretch spring was stepped once per frame. With frames of 0.1 s it is unstable, and it blew up until Sprig was drawn off the screen. This happens whenever frames slow below about 10 fps (a hidden tab, a slow machine), and the bug dates from Phase 1. It now steps at 1/120 s and is clamped, and a test holds it.
+  - The storybook first ran on the frame clock, so slow frames dragged it. It now runs by wall-clock time.
+  - Two pictures were redrawn: in "Sprig knew that lane" he was cropped at the bottom, and in the flood he floated above the hill.
+  - The yard board was moved down, clear of the arrival banner.

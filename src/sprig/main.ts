@@ -11,7 +11,9 @@ import { ACTIONS, loadBindings, saveBindings, defaultBindings, bind, unbind, cod
 import { hadedaPortrait } from './cape';
 import { Juice, loadPrefs, savePrefs, type Prefs } from './juice';
 import { arrivalCard, leavingLine, type Arrival } from './arrive';
-import { CHAPTERS, chapterOf, tokenIds, type Chapter } from './story';
+import { CHAPTERS, chapterOf, tokenIds, nextChapter, campaignGoal, openingOf, conclusionOf, type Chapter } from './story';
+import { yardWorld, YardLog } from './yard';
+import { BOOKS, BOOK_ONE, drawBook, bookLength, type Book, type SprigPainter } from './storybook';
 import { Prologue, prologueWorld, dawn } from './prologue';
 import { MoodTracker } from './mood';
 import { GhostTape, GhostPlayer, loadGhost, saveGhost, floorFor, byScore, TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
@@ -117,6 +119,62 @@ const LEAVE = 0.6, ARRIVE = 5.5;
 let reading: Chapter | null = null, readBack: 'play' | 'levels' = 'play';
 /** Whether this visit has named the first place yet. */
 let greeted = false;
+/** A storybook sequence playing over everything (the world waits), and what follows it. */
+let book: { b: Book; t: number; t0: number; then: () => void } | null = null;
+function playBook(b: Book, then: () => void = () => {}) {
+  book = { b, t: 0, t0: performance.now(), then }; keys.clear();
+  if (!save.books.includes(b.id) && !pro && !trial) { save.books.push(b.id); persist(); }
+}
+function endBook() { if (!book) return; const then = book.then; book = null; keys.clear(); then(); }
+/** Sprig in a storybook picture: his own drawing, at a scale, feet at (x, y). */
+const bookSprig: SprigPainter = (g, x, y, scale, face, t) => {
+  const st = statsOf(save);
+  const p = { x: 0, y: 0, w: st.body.w, h: st.body.h, vx: 0, vy: 0, onGround: true, face, invuln: 0, lashT: 0, slingT: 9, stride: 0 } as unknown as Player;
+  g.save(); g.translate(x, y); g.scale(scale, scale); g.translate(-st.body.w / 2, -st.body.h); drawSprig(g, p, t, st); g.restore();
+  return st.body.h * scale;
+};
+/** The training yard, while Sprig is in it: what it keeps count of. The save is his own (combinations found here count). */
+let yard: { log: YardLog } | null = null;
+function startYard() {
+  yard = { log: new YardLog() };
+  world = yardWorld(statsOf(save)); layers = buildLayers(world); snapCamera();
+  fade = 1; keys.clear(); arrival = null;
+  banner = { text: 'The training yard. Nothing here is lost; Backspace sets it all back.', t: 4 };
+}
+function resetYard() {
+  if (!yard) return;
+  yard.log = new YardLog();
+  world = yardWorld(statsOf(save)); layers = buildLayers(world); snapCamera(); keys.clear();
+  banner = { text: 'The yard is set back.', t: 1.5 };
+}
+/** The yard's board: damage per second, the longest chain, what was landed, the last buttons, and the drills. */
+function yardBoard() {
+  if (!yard) return;
+  const L = yard.log, x = VIEW.w - 300, y = 140;
+  ctx.save();
+  ctx.fillStyle = 'rgba(244,236,220,0.92)'; ctx.strokeStyle = '#3a2212'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(x, y, 284, 360, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#3a2212'; ctx.textAlign = 'left';
+  ctx.font = '600 16px Palatino, Georgia, serif'; ctx.fillText('The training yard', x + 14, y + 24);
+  ctx.font = '13px Palatino, Georgia, serif';
+  const rows = [
+    `Damage per second: ${L.dps().toFixed(1)}  (best ${L.best.toFixed(1)})`,
+    `Total: ${Math.round(L.total)} · longest chain: ${L.bestChain || '-'}`,
+    `Perfect dodges: ${L.perfect} · parries: ${L.parry}`,
+    `Landed: ${L.combos.slice(0, 3).join(', ') || '-'}`,
+    `Pressed: ${L.presses.slice(0, 8).reverse().join(' ') || '-'}`,
+  ];
+  rows.forEach((r, i) => ctx.fillText(r, x + 14, y + 50 + i * 20, 258));
+  ctx.font = '600 13px Palatino, Georgia, serif'; ctx.fillText('Drills', x + 14, y + 160);
+  ctx.font = '13px Palatino, Georgia, serif';
+  L.drills.forEach((d, i) => { ctx.fillStyle = d.done ? '#6a7a3a' : '#3a2212'; ctx.fillText(`${d.done ? '✓' : '○'} ${d.text}`, x + 14, y + 182 + i * 20, 258); });
+  ctx.fillStyle = 'rgba(58,34,18,0.7)'; ctx.font = 'italic 12px Palatino, Georgia, serif';
+  ctx.fillText('Backspace sets it all back · walk west to leave', x + 14, y + 346);
+  ctx.restore();
+}
+/** A chapter's closing pages, due a moment after its boss falls. */
+let endPages: { c: Chapter; t: number } | null = null;
+let readingEnd = false;
 
 // ── the prologue: played with a throwaway save, so the player's own is never touched ──
 const PROLOGUE_KEY = 'sprig.prologue';
@@ -211,7 +269,7 @@ async function endTrial(abandon = false) {
 const freshSave = () => save.visited.length <= 1 && !save.met.length && !save.bosses.length && save.level <= 1;
 function startPrologue(first: boolean) {
   pro = {
-    run: new Prologue({ move: `${keysFor(binds, 'left')} / ${keysFor(binds, 'right')}`, jump: keysFor(binds, 'jump'), root: keysFor(binds, 'root') }),
+    run: new Prologue({ move: `${keysFor(binds, 'left')} / ${keysFor(binds, 'right')}`, jump: keysFor(binds, 'jump'), root: keysFor(binds, 'root'), lash: keysFor(binds, 'lash'), grapple: keysFor(binds, 'grapple') }),
     first, out: 0, back: { save, world, layers, screen: first ? 'title' : backTo },
   };
   save = newSave();
@@ -263,6 +321,8 @@ const input = (): Input => {
 };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
+  // any key skips a storybook sequence
+  if (book) { e.preventDefault(); if (book.t > 0.3) endBook(); return; }
   // any key clears a defeat card (the key still does its work)
   if (vignette && vignette.t > 0.15) vignette = null;
   // the Controls panel, waiting for a key: Escape cancels, Backspace or Delete clears the slot, anything else is taken
@@ -284,6 +344,8 @@ window.addEventListener('keydown', (e) => {
   if (screen === 'talk' && /^Digit[1-4]$/.test(e.code)) { ui.querySelectorAll<HTMLButtonElement>('[data-choice]')[Number(e.code.slice(5)) - 1]?.click(); return; }
   if (screen !== 'play' && screen !== 'paused') return; // the panels take their own keys (Tab, Enter)
   if (screen === 'play' && is('journal', e.code)) { e.preventDefault(); backTo = 'play'; show('journal'); return; }
+  if (yard && screen === 'play' && e.code === 'Backspace') { e.preventDefault(); resetYard(); return; }
+  if (yard && screen === 'play') { const a = ACTIONS.find((x) => is(x.id, e.code)); if (a && !['pause', 'journal', 'sound'].includes(a.id)) yard.log.press(keyName(e.code)); }
   keys.add(e.code);
   if (pro && !pro.run.awake && screen === 'play') pro.run.wake();
   if ((pro || (trial && screen === 'play')) && (is('pause', e.code) || e.code === 'Escape') && skipNow()) return;
@@ -298,7 +360,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-act]')) {
   const up = (ev: Event) => { ev.preventDefault(); padHeld.delete(act); };
   b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
 }
-canvas.addEventListener('pointerdown', () => { sound.unlock(); sfx.unlock(); if (screen === 'paused') show('play'); });
+canvas.addEventListener('pointerdown', () => { sound.unlock(); sfx.unlock(); if (book) { if (book.t > 0.3) endBook(); return; } if (screen === 'paused') show('play'); });
 // touch screens: a journal button (the keyboard uses Q or Tab); a second tap closes it again
 document.querySelector<HTMLButtonElement>('[data-journal]')?.addEventListener('pointerdown', (ev) => {
   ev.preventDefault(); sound.unlock(); sfx.unlock();
@@ -332,6 +394,7 @@ function startRun() {
 }
 /** Walk out of one area into the next: a short fade, and the new place comes in where the way leads. */
 function travel(to: AreaId, entry: string) {
+  yard = null;
   const hp = world.player.hp, from = save.area;
   if (to !== from) { splitT = 0; metrics.arrived(to, save.visited.includes(to)); }
   save.area = to; save.entry = entry;
@@ -445,7 +508,13 @@ function onEvents(w: World) {
       }
       case 'perfect': if (juice.prefs.slow) slowmo = DEFENCE.perfect.slow; sfx.tone(880, 440, 0.4, 'sine', 0.07); sfx.noise(0.25, 5200, 0.04); break;
       case 'parry': sfx.tone(1200, 1500, 0.08, 'square', 0.04); sfx.tone(600, 900, 0.16, 'triangle', 0.06); sfx.noise(0.05, 5000, 0.08); break;
-      case 'combo': if (juice.prefs.style) { sfx.chord([392, 494, 587]); w.floats.push({ x: e.x, y: e.y - 26, text: COMBOS.find((c) => c.id === e.id)?.name ?? '', t: 0, gold: true }); } break;
+      case 'combo': if (e.id && !pro && !trial) {
+          // found for the first time: named in the journal, and a little sap for the finding
+          const first = !save.combos[e.id];
+          save.combos[e.id] = (save.combos[e.id] ?? 0) + 1;
+          if (first) { const name = COMBOS.find((c) => c.id === e.id)?.name ?? ''; banner = { text: `A new combination: ${name} · written in the journal · +${COMBO_FIND} sap`, t: 3 }; addSap(COMBO_FIND); }
+        }
+        if (juice.prefs.style) { sfx.chord([392, 494, 587]); w.floats.push({ x: e.x, y: e.y - 26, text: COMBOS.find((c) => c.id === e.id)?.name ?? '', t: 0, gold: true }); } break;
       case 'aimed': sfx.noise(0.16, 1100, 0.09); sfx.tone(380, 760, 0.16, 'triangle', 0.06); break;
       case 'drawn': sfx.tone(660, 990, 0.12, 'triangle', 0.05); break;
       case 'plunge': sfx.tone(80, 40, 0.4, 'sine', 0.14); sfx.noise(0.3, 400, 0.14); break;
@@ -458,6 +527,7 @@ function onEvents(w: World) {
       case 'bossHit': sfx.tone(220, 120, 0.14, 'square', 0.06); sfx.noise(0.06, 900, 0.12); break;
       case 'bossFell': { const k = (e.id as BossKind) ?? 'huntmaster'; if (k === 'huntmaster') save.bossBeaten = true; else if (!save.bosses.includes(k)) save.bosses.push(k); if (k === 'keeper' && !trial) save.bestTime = save.bestTime === null ? save.playTime : Math.min(save.bestTime, save.playTime);
         persist(); blight(BLIGHT.boss);
+        { const ch = chapterOf(save.area); if (ch && !trial && !pro && conclusionOf(ch).length) endPages = { c: ch, t: 4.2 }; }
         // the level is cleared: the road home opens, and the next level with it
         const next = LEVELS[LEVELS.indexOf(save.area) + 1];
         banner = { text: k === 'huntmaster' ? BOSSES[k].fall : k === 'keeper' ? `${BOSSES[k].fall} Fourteen houses rise at low tide. ${ENDING_LINE[bandOf(save.corruption)]}` : `${BOSSES[k].fall} The road home is open${next ? `, and Chapter ${tierOf(next)} with it` : ''}.`, t: 5 }; } sfx.tone(180, 60, 1.2, 'sawtooth', 0.06); setTimeout(() => sfx.chord([392, 494, 587, 784]), 700); addSap(e.sap ?? Math.round(SAP.huntmaster * mul)); break;
@@ -486,6 +556,7 @@ function onEvents(w: World) {
         banner = { text: o && o.got >= o.need ? `${ch?.token.many ?? 'Done'}: ${o.need} of ${o.need}. The way to ${ch ? BOSSES[LEVEL_BOSS[save.area]!].name : 'the boss'} is open.` : `${ch?.token.done ?? 'Found'} (${o?.got ?? 1} of ${o?.need ?? 1})`, t: 3 };
         sfx.chord(o && o.got >= o.need ? [392, 523, 659, 784] : [523, 659]); break;
       }
+      case 'yard': if (screen === 'play' && !yard && !pro && !trial) { sfx.chord([330, 440]); startYard(); } break;
       case 'waystone': if (screen === 'play') { sfx.chord([392, 523]); backTo = 'play'; show('levels'); } break;
       case 'hadeda': // the hadeda's call: a loud, falling ha-ha-haaa as it takes off
         if (e.id && !pro && !trial && !save.secrets.includes(hadedaId(e.id as AreaId))) { save.secrets.push(hadedaId(e.id as AreaId)); persist(); }
@@ -561,7 +632,7 @@ function titlePanel() {
     ${sapBar()}
     <p class="purse"><span class="leaf"></span> ${save.leaves} Gilded Leaves · ${esc(AREA_NAME[save.area])}</p>
     <nav class="col">
-      <button data-go="play" class="primary" autofocus>${save.visited.length > 1 || save.met.length ? 'Continue' : 'Begin'}</button>
+      <button data-go="play" class="primary" autofocus>${freshSave() ? 'New Adventure' : 'Continue'}</button>
       <button data-go="journal">Journal<small>quests, and the places you have found</small></button>
       <button data-go="levels">Chapters<small>the Waystone: set out on any open chapter</small></button>
       <button data-go="feats">Feats and wardrobe<small>${earned(featCtx()).length} of ${FEATS.length} earned</small></button>
@@ -633,11 +704,13 @@ function journalPanel() {
         <p class="taken">Sails ${save.sails.length} of 4 · Eggs ${save.eggs.length} of 3 · Collars ${save.collars} · Gates broken ${save.gates.length} · Bosses felled ${save.bosses.length + (save.bossBeaten ? 1 : 0)} of ${LEVELS.length}</p></div>
       <div><h2>Places found</h2><div class="map">${cells}</div></div>
     </div>
-    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button>${save.bosses.includes('keeper') ? `<button data-ngp class="quiet">New Game Plus${save.ngp ? ` (now ${save.ngp + 1})` : ''}</button>` : ''}<button data-found class="quiet">Discoveries (${save.secrets.length})</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
+    <nav class="row"><button data-go="${backTo === 'play' ? 'play' : 'title'}" autofocus>Close</button><button data-prologue class="quiet">Replay the prologue</button>${save.bosses.includes('keeper') ? `<button data-ngp class="quiet">New Game Plus${save.ngp ? ` (now ${save.ngp + 1})` : ''}</button>` : ''}<button data-pages class="quiet">Story pages (${save.read.length})</button><button data-combat class="quiet">Combat</button><button data-found class="quiet">Discoveries (${save.secrets.length})</button><button data-endings class="quiet">Unfortunate Endings (${loadEndings().length} of ${ENDINGS.length})</button></nav>
   </section>`;
   wire();
   ui.querySelector('[data-prologue]')?.addEventListener('click', () => startPrologue(false));
   ui.querySelector('[data-endings]')?.addEventListener('click', endingsPanel);
+  ui.querySelector('[data-pages]')?.addEventListener('click', pagesPanel);
+  ui.querySelector('[data-combat]')?.addEventListener('click', () => combatPanel());
   ui.querySelector('[data-found]')?.addEventListener('click', foundPanel);
   ui.querySelector('[data-ngp]')?.addEventListener('click', (e) => {
     const b = e.currentTarget as HTMLButtonElement;
@@ -981,12 +1054,24 @@ function levelsPanel() {
 }
 /** A chapter's pages: its title, the story, what must be done, and how the boss is fought. */
 function storyPanel() {
-  const c = reading ?? CHAPTERS[0];
+  const c = reading ?? CHAPTERS[0], end = readingEnd;
   if (!save.read.includes(c.n)) { save.read.push(c.n); persist(); }
+  // before the boss is down only the opening is told; after, the whole chapter (or, just after the fight, how it ended)
+  const done = levelCleared(save, c.area), pages = end ? conclusionOf(c) : done ? c.prose : openingOf(c);
+  if (end) {
+    ui.innerHTML = `<section class="panel wide story">
+    <p class="eyebrow">Chapter ${c.n} of ${CHAPTERS.length} \u00b7 how it ended</p>
+    <h1>${esc(c.title)}</h1>
+    <div class="pages">${pages.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+    <nav class="row"><button class="primary" data-close autofocus>Back to ${esc(AREA_NAME[c.area])}</button></nav>
+  </section>`;
+    ui.querySelector<HTMLButtonElement>('[data-close]')!.addEventListener('click', () => { reading = null; readingEnd = false; show('play'); });
+    return;
+  }
   ui.innerHTML = `<section class="panel wide story">
     <p class="eyebrow">Chapter ${c.n} of ${CHAPTERS.length} \u00b7 ${esc(AREA_NAME[c.area])}</p>
     <h1>${esc(c.title)}</h1>
-    <div class="pages">${c.prose.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+    <div class="pages">${pages.map((p) => `<p>${esc(p)}</p>`).join('')}${done ? '' : '<p class="taken">The rest of the chapter is written as you play it.</p>'}</div>
     <dl class="aims">
       <dt>The chapter asks</dt><dd>${esc(c.objective)}</dd>
       <dt>The boss</dt><dd>${esc(c.boss)}</dd>
@@ -995,6 +1080,68 @@ function storyPanel() {
     <nav class="row"><button class="primary" data-close autofocus>${readBack === 'play' ? 'Begin the chapter' : 'Back to the Waystone'}</button></nav>
   </section>`;
   ui.querySelector<HTMLButtonElement>('[data-close]')!.addEventListener('click', () => { const back = readBack; reading = null; show(back === 'levels' ? 'levels' : 'play'); });
+}
+/** The journal's story pages: each chapter read so far, as much of it as has been played, and the storybooks to watch again. */
+function pagesPanel() {
+  const read = CHAPTERS.filter((c) => save.read.includes(c.n));
+  const books = Object.values(BOOKS).filter((b) => save.books.includes(b.id));
+  ui.innerHTML = `<section class="panel wide story">
+    <h1>Story pages</h1>
+    ${books.length ? `<p>${books.map((b) => `<button data-book="${b.id}" class="quiet">Watch: ${esc(b.title)}</button>`).join(' ')}</p>` : ''}
+    ${read.length ? read.map((c) => { const done = levelCleared(save, c.area), pages = done ? c.prose : openingOf(c);
+      return `<details><summary>Chapter ${c.n}: ${esc(c.title)}${done ? '' : ' (still being written)'}</summary><div class="pages">${pages.map((p) => `<p>${esc(p)}</p>`).join('')}</div></details>`; }).join('') : '<p class="taken">No pages yet: they are written as Sprig sets out on each chapter.</p>'}
+    <nav class="row"><button data-back autofocus>Back to the journal</button></nav>
+  </section>`;
+  ui.querySelector('[data-back]')!.addEventListener('click', () => show('journal'));
+  ui.querySelectorAll<HTMLButtonElement>('[data-book]').forEach((b) => b.addEventListener('click', () => { const bk = BOOKS[b.dataset.book!]; ui.hidden = true; playBook(bk, () => { ui.hidden = false; pagesPanel(); }); }));
+}
+/** Landing a combination for the first time pays this much sap; this many landings is mastery. */
+const COMBO_FIND = 10, MASTERY = 10;
+/**
+ * The journal's combat section: every attack, with its input, its weight, what it does and what it is for, and a
+ * small moving picture of Sprig doing it; then the combinations, hidden until first landed, with mastery.
+ */
+function combatPanel() {
+  const S = statsOf(save);
+  const effects = (a: (typeof ATTACKS)[AttackId]) => [a.launch ? 'launches' : '', a.low ? 'low: trips' : '', a.above ? 'from above: gets past shields' : '', a.hop ? 'hops back' : '', a.hang ? 'hangs in the air' : '', a.weight === 2 ? 'finisher' : a.weight === 1 ? 'heavy' : ''].filter(Boolean).join(' · ');
+  const atkRow = (a: (typeof ATTACKS)[AttackId]) => `<li class="atk"><canvas data-demo="${a.id}" width="96" height="96"></canvas><div><b>${esc(a.name)}</b> <span class="keycap">${esc(a.input)}</span> <small>×${a.mul} damage${effects(a) ? ` · ${esc(effects(a))}` : ''}</small><p>${esc(a.text)}</p></div></li>`;
+  const comboRow = (c: (typeof COMBOS)[number]) => {
+    const n = save.combos[c.id] ?? 0;
+    if (!n) return `<li class="combo unknown"><b>? ? ?</b> <small>not yet found · worth ${c.worth} style</small><p class="taken">${esc(c.text.split(':')[0].replace(/[A-Z][a-z]+ [A-Z][a-z]+/g, '…'))}</p></li>`;
+    const m = Math.min(MASTERY, n);
+    return `<li class="combo"><b>${esc(c.name)}</b> <span class="keycap">${esc(c.input)}</span> <small>worth ${c.worth} style · landed ${n}×</small><p>${esc(c.text)}</p><span class="mastery" title="mastery">${'●'.repeat(m)}${'○'.repeat(MASTERY - m)}${n >= MASTERY ? ' mastered' : ''}</span></li>`;
+  };
+  const found = COMBOS.filter((c) => save.combos[c.id]).length;
+  ui.innerHTML = `<section class="panel wide combat">
+    <h1>Combat</h1>
+    <p class="taken">All of these are Sprig’s from the start. Combinations are found by landing them, and named here when you do.</p>
+    <h2>Attacks</h2><ul class="atks">${(Object.values(ATTACKS)).map(atkRow).join('')}</ul>
+    <h2>Combinations (${found} of ${COMBOS.length} found)</h2><ul class="combos">${COMBOS.map(comboRow).join('')}</ul>
+    <h2>Defence</h2><ul class="atks">
+      <li><div><b>Dash</b> <span class="keycap">${esc(keysFor(binds, 'dash'))}</span><p>A burst along the ground or once in the air, untouchable for a moment.</p></div></li>
+      <li><div><b>Perfect dodge</b><p>Dash at the last moment before something hits: the world slows and your next blow strikes harder.</p></div></li>
+      <li><div><b>Parry</b><p>Lash a thrown thing as it reaches you (the ones that glint gold): it flies back at whoever threw it.</p></div></li>
+      <li><div><b>Grapple</b> <span class="keycap">${esc(keysFor(binds, 'grapple'))}</span><p>Yanks a light creep to you, pulls you to a heavy one, swings you from a knot.</p></div></li>
+    </ul>
+    <nav class="row"><button data-back autofocus>Back to the journal</button></nav>
+  </section>`;
+  ui.querySelector('[data-back]')!.addEventListener('click', () => show('journal'));
+  // the moving pictures: each attack on a loop, drawn with Sprig's own drawing
+  const demos = [...ui.querySelectorAll<HTMLCanvasElement>('canvas[data-demo]')];
+  const t0 = performance.now();
+  const tick = () => {
+    if (!demos[0]?.isConnected) return;
+    const now = (performance.now() - t0) / 1000;
+    for (const c of demos) {
+      const g = c.getContext('2d')!, A = ATTACKS[c.dataset.demo as AttackId], len = (A.startup + A.active + A.recovery) * pace(S.main);
+      const loop = len + 0.5, at = now % loop;
+      const p = { x: 0, y: 0, w: S.body.w, h: S.body.h, vx: 0, vy: 0, onGround: !A.air, face: 1, invuln: 0, lashT: 0, slingT: 9, stride: 0, atk: at < len ? { id: A.id, t: at, hit: [], draw: A.id === 'pierce' ? 1 : 0, y0: 0 } : null } as unknown as Player;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+      g.save(); g.translate(26, 84 - (A.air ? 14 : 0)); g.scale(0.9, 0.9); g.translate(-S.body.w / 2, -S.body.h); drawSprig(g, p, now, S); g.restore();
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 /** Buttons that just move between panels. */
 function wire() {
@@ -1129,7 +1276,17 @@ function frame(now: number) {
   if (dt > 0) fps = fps * 0.95 + (1 / dt) * 0.05;
   gamepad();
   metrics.tick(dt);
-  if (screen === 'play' && leaving) {
+  if (book) {
+    // by the clock on the wall, so a slow frame never drags the telling
+    acc = 0; book.t = (performance.now() - book.t0) / 1000;
+    if ((padHeld.size || gpHeld.size) && book.t > 0.6) endBook();
+    else if (book.t >= bookLength(book.b)) endBook();
+  } else if (screen === 'play' && endPages && (endPages.t -= dt) <= 0) {
+    reading = endPages.c; readingEnd = true; readBack = 'play'; endPages = null; show('story');
+  } else if (screen === 'play' && !pro && !trial && !yard && !leaving && save.area === 'green' && !save.books.includes(BOOK_ONE.id) && !save.read.includes(1) && !save.bosses.includes('gnarl')) {
+    // first home in Hollow Green: the knock in the Miller's bread
+    playBook(BOOK_ONE);
+  } else if (screen === 'play' && leaving) {
     acc = 0; leaving.t -= dt; fade = Math.min(1, 1 - leaving.t / LEAVE);
     if (leaving.t <= 0) { const l = leaving; leaving = null; travel(l.to, l.entry); if (l.heal) world.player.hp = world.stats.hearts; }
   } else if (screen === 'play' && juice.stop > 0) {
@@ -1145,6 +1302,7 @@ function frame(now: number) {
     while (acc >= DT) {
       const inp = (pro && !pro.run.awake) || (trial && trial.run.count > 0) ? ASLEEP : input();
       step(world, inp, DT); onEvents(world); acc -= DT;
+      if (yard) { yard.log.observe(world, DT); world.player.hp = world.stats.hearts; }
       if (!pro && !trial) { if (inp.left || inp.right || inp.jump) metrics.moved(performance.now() / 1000); if (world.events.length) metrics.events(save.area, world.events); }
       if (trial && trialStep(inp)) break;
       if (pro) {
@@ -1188,6 +1346,10 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 function draw(t: number) {
+  if (book) { ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0); drawBook(ctx, book.b, book.t, VIEW.w, VIEW.h, bookSprig, `Chapter ${CHAPTERS.find((c) => c.area === 'wood')!.n} of ${CHAPTERS.length}`); return; }
+  // in Hollow Green, a sign over the way to the campaign's next chapter
+  const nc = screen === 'play' && !pro && !trial && !yard && save.area === 'green' ? nextChapter(save) : undefined;
+  overlays.goTo = nc ? (nc.area === 'wood' ? { x: 70, y: 420, dir: -1, text: `Chapter ${nc.n}: the Old Wood` } : { x: 2190, y: 400, dir: 0, text: `Chapter ${nc.n}: the Waystone` }) : null;
   ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0);
   const sh = screen === 'play' ? juice.offset(t) : { x: 0, y: 0 };
   // the camera leans in on a finisher (about the blow, kept off the screen's edges), then eases back
@@ -1230,8 +1392,9 @@ function draw(t: number) {
   }
   const { into, need } = sapProgress(save);
   const active = (Object.keys(QUESTS) as QuestId[]).find((q) => save.quests[q] === 'active');
-  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : undefined });
+  drawHud(ctx, world, banner, { level: save.level, into, need, purse: save.leaves, area: tierOf(save.area) ? `Chapter ${tierOf(save.area)} · ${AREA_NAME[save.area]}` : AREA_NAME[save.area], goal: world.objective && !(world.boss === null && levelCleared(save, save.area)) ? `${world.objective.what} ${world.objective.got} / ${world.objective.need}` : undefined, quest: yard ? undefined : active ? `${QUESTS[active].name}: ${QUESTS[active].goal(save)}` : !pro && !trial ? campaignGoal(save, save.area) ?? undefined : undefined });
   if (juice.prefs.style && !trial) styleMeter();
+  yardBoard();
   if (arrival && !leaving && screen !== 'title') drawArrival(ctx, arrival.card, arrival.t, arrival.life);
   if (juice.prefs.timer && screen !== 'title') speedClock();
   if (vignette) { drawVignette(ctx, vignette.e, vignette.t, vignette.fresh, VIEW.w); if (vignette.t > (vignette.fresh ? VIGNETTE.fresh : VIGNETTE.show)) vignette = null; }
@@ -1321,7 +1484,7 @@ requestAnimationFrame(frame);
 
 // debug hooks for checking in a browser
 Object.assign(window, {
-  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __cam: () => ({ x: camX, y: camY, zoom: ZOOM }), __show: show, __keys: keys, __travel: travel,
+  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __cam: () => ({ x: camX, y: camY, zoom: ZOOM }), __show: show, __keys: keys, __travel: travel, __bookAt: (t: number) => { if (book) book.t0 = performance.now() - t * 1000; }, __yard: () => yard, __startYard: startYard,
   /** Step the game by hand (for checking while the page is in the background), then draw. */
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {

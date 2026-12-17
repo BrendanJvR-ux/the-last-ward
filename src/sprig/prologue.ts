@@ -4,7 +4,7 @@
 // the bank into Hollow Green at dawn.
 // It is played with a throwaway save (see main.ts), so it never touches the player's own. Nothing here can kill him:
 // a fall or a bite puts him back on firm ground a little way back.
-import { blankWorld, P, type World, type Crumble } from './world';
+import { blankWorld, makeFoe, P, type World, type Crumble } from './world';
 import type { Stats } from './rpg';
 
 const G = 620;
@@ -13,11 +13,14 @@ export const PRO = {
   width: 5400, spawn: 160,
   /** Past here the horn sounds and the hound is loosed. */
   horn: 520,
+  /** The first creep (a hunt levy, left behind) and the bramble across the path that the Root Whip must break. */
+  levy: 1000, bramble: 1190,
   /** Two old root-bridges whose planks fall once trodden on: the first level, the second at the high bank. */
   bridges: [[2000, 2600, G - 20], [3300, 3700, G - 50]] as const,
   gift: 3850,
-  /** The ravine: too wide for a plain jump, easy with a seed. */
+  /** The ravine: too wide for a plain jump, easy with a seed, or swung across on the hunters' hook-knot. */
   ravine: [4000, 4300] as const,
+  knot: { x: 4140, y: G - 250 },
   /** Walking off the end of the bank here ends the prologue. */
   end: 5200,
 };
@@ -51,6 +54,11 @@ export function prologueWorld(stats: Stats): World {
     ledge(1000, G - 150, 110), // a branch to try a jump on, never needed
   );
   w.crumbles = planks();
+  // the Root Whip's first work: a levy the hunt left behind, and a bramble grown across the path (two lashes)
+  const levy = makeFoe(1, 'levy', PRO.levy, G - 40, 860, PRO.bramble - 30); levy.dir = -1; w.foes.push(levy);
+  w.gates.push({ id: 'pro_bramble', x: PRO.bramble, y: G - 40 - 150, w: 30, h: 150, hp: 2, broken: false, need: 0.5 });
+  // the hunters' hook-knot over the ravine, for the grapple
+  w.anchors.push({ x: PRO.knot.x, y: PRO.knot.y, free: true });
   w.gift = { x: PRO.gift, y: G, got: false, gives: 'seeds' };
   w.chase = { x: -900, speed: 0, on: false, edge: r0, fall: r1 - 70, leapT: 0, gone: false, caught: 0 };
   w.exits.push({ x: PRO.end + 10, y: 560, w: 300, h: 400, to: 'green', entry: 'start', label: 'Hollow Green' });
@@ -77,7 +85,7 @@ export class Prologue {
   private said = new Set<string>();
   private queue: string[] = [];
 
-  constructor(private keys: { move: string; jump: string; root: string }) {
+  constructor(private keys: { move: string; jump: string; root: string; lash?: string; grapple?: string }) {
     this.say('Night in the Old Wood. Sprig had walked away from the hunt, and he was nearly home.');
   }
 
@@ -106,6 +114,9 @@ export class Prologue {
       w.events.push({ kind: 'horn', x: p.x, y: p.y });
       this.say('Far behind him, a horn. The hunt had not let him go.');
     }
+    if (p.x > PRO.levy - 260) { this.say('A levy of the hunt, left behind to watch the path. Behind him, bramble.'); this.prompt = `${this.keys.lash ?? 'X'} to lash the Root Whip`; }
+    if (w.gates[0]?.broken && p.x > PRO.bramble) { this.say('The bramble gave. The whip had not forgotten him.', 'whip'); if (this.prompt?.includes('Root Whip')) this.prompt = null; }
+    if (p.x > PRO.ravine[0] - 260) { this.say('A hunters’ hook-knot hung over the ravine, where they cross with ropes.'); if (!w.stats.seeds || this.prompt?.includes('seed')) this.prompt = `${this.keys.grapple ?? 'R'} throws the grapple at the knot: hold it to swing${w.stats.seeds ? `, or ${this.keys.root} plants a seed` : ''}`; }
     if (p.x > PRO.bridges[0][0] - 40) this.say('The old root-bridge groaned under him.');
     if (p.x > PRO.bridges[1][0] - 40) this.say('Another bridge, older still. He did not slow down.');
     if (w.gift?.got) this.say('A root-walker’s seed, warm in his hand. Old magic, the kind that grows.');

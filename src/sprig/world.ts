@@ -9,6 +9,8 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export interface Solid extends Rect {
   /** Ground blocks are solid on every side; ledges only hold you up from above (jump up through them). */
   kind: 'ground' | 'ledge';
+  /** A numbered door freed from Old Gnarl, lying where it fell as a ledge (drawn as a door; its number). */
+  door?: number;
 }
 /** A platform that drifts back and forth; it carries whoever stands on it. */
 export interface Mover extends Rect {
@@ -55,7 +57,9 @@ export const tierScale = (tier: number) => ({ hp: 1 + 0.5 * (Math.min(tier, 6) -
 export const bossLeaves = (kind: BossKind, tier: number) => BOSSES[kind].leaves + 3 * Math.max(0, tier - 1);
 
 /** A boss, waiting in its arena: the Hunt-Master on the downs, and one in each of the other wild places. */
-export type BossState = 'asleep' | 'stalk' | 'spear' | 'crouch' | 'leap' | 'horn' | 'winded' | 'fallen';
+export type BossState = 'asleep' | 'stalk' | 'spear' | 'crouch' | 'leap' | 'horn' | 'winded' | 'fallen'
+  /** Old Gnarl's: rising out of the channel; the telegraphed arm slam; the arm stuck in the bank. */
+  | 'rise' | 'slam' | 'stuck';
 export interface Boss {
   kind: BossKind;
   /** Where it waits, to set it back there if Sprig falls in the fight. */
@@ -79,6 +83,23 @@ export interface Boss {
   phase?: number; phaseT?: number;
   /** Seconds to its next root spike, and to the next thing falling from the canopy. */
   spikeT?: number; rainT?: number;
+  /** Old Gnarl: the numbered doors freed from his back so far, and where his arm comes down. */
+  doors?: number; strikeX?: number;
+}
+/**
+ * Old Gnarl's fight, as the chapter tells it: he rises out of the channel with roots and branches breaking the ground;
+ * he slams an arm down (it is raised and shaking first) sending shockwaves both ways to jump; the arm sticks in the
+ * bank, and the numbered door on his back swings loose beside it: whip the door to free it. Each door freed is a third
+ * of him (his other wounds cannot carry him past the next door), lies where it falls as a ledge to stand on, and moves
+ * the fight on (the roots tear free, then the canopy comes down). The third door, and he sits down and weeps.
+ */
+export const GNARL = { rise: 1.8, tele: 0.8, reach: 170, stuck: 2.6, stuckAngry: 2.1, doors: 3, door: { w: 48, h: 74 }, numbers: [11, 12, 13] };
+/** Where the loose door hangs while his arm is stuck: between his front and where the arm came down. */
+export function gnarlDoor(b: Boss): Rect | null {
+  if (b.kind !== 'gnarl' || b.state !== 'stuck' || b.strikeX === undefined) return null;
+  const front = b.dir > 0 ? b.x + b.w : b.x, a = Math.min(front, b.strikeX), z = Math.max(front, b.strikeX);
+  const x = Math.min(a, (a + z) / 2 - GNARL.door.w / 2);
+  return { x, y: b.arena.floor - GNARL.door.h - 6, w: Math.max(GNARL.door.w, z - x), h: GNARL.door.h };
 }
 /**
  * The set-piece bosses change as they weaken: at each threshold (a share of their hearts) they roar, and from then on
@@ -109,8 +130,8 @@ export interface BossKindDef {
 export const BOSSES: Record<BossKind, BossKindDef> = {
   huntmaster: { name: 'The Hunt-Master', w: 44, h: 96, hp: 46, speed: 80, round: ['stalk', 'spear', 'stalk', 'leap', 'horn'], shot: 'spear', shots: 2, summon: 'hound', summons: 1, leaves: 10, sap: SAP.huntmaster,
     wake: 'The Hunt-Master bars the gate!', fall: 'The Hunt-Master falls! The gate is open.' },
-  gnarl: { name: 'Old Gnarl', w: 64, h: 118, hp: 40, speed: 55, round: ['stalk', 'leap', 'stalk', 'spear', 'horn'], shot: 'acorn', shots: 3, summon: 'runner', summons: 1, leaves: 8, sap: 35,
-    wake: 'Old Gnarl wakes among the oaks!', fall: 'Old Gnarl falls, and the wood is quiet.' },
+  gnarl: { name: 'Old Gnarl', w: 64, h: 118, hp: 40, speed: 55, round: ['stalk', 'slam', 'stalk', 'spear', 'slam', 'horn'], shot: 'acorn', shots: 3, summon: 'runner', summons: 1, leaves: 8, sap: 35,
+    wake: 'Old Gnarl rises out of the millrace, roots and all!', fall: 'Old Gnarl sits down hard in the sawdust, and very quietly begins to weep.' },
   burrow: { name: 'The Burrow Mother', w: 84, h: 72, hp: 34, speed: 40, round: ['stalk', 'spear', 'stalk', 'horn'], shot: 'seed', shots: 3, summon: 'bud', summons: 2, leaves: 8, sap: 30,
     wake: 'The Burrow Mother stirs in the dark!', fall: 'The Burrow Mother withers. The way to the barrows is clear.' },
   wight: { name: 'The Barrow-Wight', w: 40, h: 104, hp: 42, speed: 88, round: ['stalk', 'spear', 'leap', 'stalk', 'horn'], shot: 'wisp', shots: 3, summon: 'levy', summons: 1, leaves: 10, sap: 40,
@@ -165,6 +186,8 @@ export interface Foe {
   mother?: number;
   /** Hits taken in the air since it last stood (each lifts it less). */
   juggle?: number;
+  /** A training-yard dummy: it never strikes back or falls, only stands (or paces) and takes the blows. */
+  dummy?: 'post' | 'armour' | 'launch' | 'mover';
   spawned?: number;
 }
 export interface Player extends Rect {
@@ -241,7 +264,8 @@ export interface Player extends Rect {
 /** A giant protea on the ground: land on it from above and it flings Sprig up. t counts since it last fired. */
 export interface Bloom { x: number; y: number; w: number; t: number }
 /** A knot in a branch that Sprig's vine can catch and swing from. */
-export interface Anchor { x: number; y: number }
+/** A knot to swing from. free: a hunter's hook-knot the grapple can catch before the vine is learned (the prologue). */
+export interface Anchor { x: number; y: number; free?: boolean }
 /** A latch over a bramble gate: hook it with the grapple and the gate is hauled up. */
 export interface Latch { x: number; y: number; gate: string; pulled: boolean }
 /** An optional line of knots to cross without touching the ground, ending at a ring. */
@@ -283,7 +307,9 @@ export interface Exit extends Rect { to: AreaId; entry: string; label?: string; 
   /** The road home, open once a level's boss is down. */
   home?: boolean;
   /** The Waystone: it opens the list of levels instead of leading anywhere. */
-  waystone?: boolean }
+  waystone?: boolean
+  /** The training yard behind the Inkwell: it opens the yard instead of leading anywhere. */
+  yard?: boolean }
 export type NpcId = 'wizard' | 'miller' | 'heron' | 'gander' | 'child' | 'hadeda' | 'nell';
 export interface Npc { id: NpcId; x: number; y: number; face: 1 | -1 }
 /** A sail or an egg lying somewhere, or a chest that holds a sail. */
@@ -383,7 +409,7 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce' | 'perfect' | 'parry' | 'combo' | 'aimed' | 'grapple' | 'zipped' | 'yank' | 'latch' | 'wallJump' | 'hookRun' | 'hookFail'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string; /** Damage dealt, for the optional numbers. */ v?: number }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce' | 'perfect' | 'parry' | 'combo' | 'aimed' | 'grapple' | 'zipped' | 'yank' | 'latch' | 'wallJump' | 'hookRun' | 'hookFail' | 'door' | 'stuck' | 'yard'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string; /** Damage dealt, for the optional numbers. */ v?: number }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
   held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean; dash?: boolean; grapple?: boolean };
 }
@@ -691,7 +717,8 @@ function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fro
     f.onGround = false;
   }
   w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y, id: o.id, n: o.weight === undefined ? 0 : ATTACKS[o.id as AttackId]?.weight ?? 0, v: dmg });
-  if (f.hp <= 0) fell(w, f);
+  if (f.dummy) f.hp = Math.max(f.hp, 1);
+  else if (f.hp <= 0) fell(w, f);
   return true;
 }
 
@@ -1098,6 +1125,7 @@ export function step(w: World, input: Input, dt: number) {
     if (!ex.door) { p.x = ex.x + ex.w / 2 < p.x + p.w / 2 ? ex.x + ex.w : ex.x - p.w; p.vx = 0; }
     if (w.lockT === 0) { w.floats.push({ x: p.x + p.w / 2, y: p.y - 16, text: ex.locked, t: 0 }); w.events.push({ kind: 'locked', x: p.x, y: p.y, id: ex.to }); w.lockT = 2.5; }
   } else if (ex && ex.waystone) { w.events.push({ kind: 'waystone', x: p.x, y: p.y }); }
+  else if (ex && ex.yard) { w.events.push({ kind: 'yard', x: p.x, y: p.y }); }
   else if (ex && !w.exitTo) { w.exitTo = { to: ex.to, entry: ex.entry }; w.events.push({ kind: 'exit', x: p.x, y: p.y, id: ex.to }); }
 
   // leaves, lanterns, the gate
@@ -1254,6 +1282,8 @@ function meleeHits(w: World, p: Player, A: AttackDef, a: NonNullable<Player['atk
     a.hit.push(-100 - tw.id); hitTurret(w, tw, dmg); struck = true;
   }
   const b = w.boss;
+  const door = b ? gnarlDoor(b) : null;
+  if (b && door && !a.hit.includes(-3) && overlap(box, door)) { a.hit.push(-3, -1); freeDoor(w, b); struck = true; }
   if (b && b.state !== 'asleep' && b.state !== 'fallen' && !a.hit.includes(-1) && overlap(box, b)) {
     a.hit.push(-1);
     const open = (b.phaseT ?? 0) <= 0;
@@ -1410,6 +1440,18 @@ function stepFoe(w: World, f: Foe, dt: number) {
   f.leapCd = Math.max(0, f.leapCd - dt);
   const p = w.player;
   f.actT += dt;
+  if (f.dummy) {
+    // a dummy: stands where it was set (the armoured one turns its shield to Sprig), or paces its stretch
+    if (f.onGround && f.hurtT === 0) {
+      if (f.dummy === 'mover') { if (f.x <= f.minX) f.dir = 1; else if (f.x + f.w >= f.maxX) f.dir = -1; f.vx = f.dir * 90; }
+      else { f.vx = 0; if (f.dummy === 'armour') f.dir = p.x + p.w / 2 > f.x + f.w / 2 ? 1 : -1; }
+    }
+    f.vy = Math.min(P.fallMax, f.vy + P.gravity * dt);
+    moveBody(w, f, dt, false);
+    if (f.x < f.minX - 30) { f.x = f.minX - 30; f.vx = 0; }
+    if (f.x + f.w > f.maxX + 30) { f.x = f.maxX + 30 - f.w; f.vx = 0; }
+    return;
+  }
   if (f.kind === 'bulb' && !f.asleep) bulbBuds(w, f, dt);
   if (f.hurtT === 0 && f.onGround) {
     let speed = P[f.kind].speed;
@@ -1465,12 +1507,35 @@ export function arenaWalls(b: Boss): Rect[] {
 }
 
 function hitBoss(w: World, b: Boss, dmg: number) {
-  const H = P.hunt, K = BOSSES[b.kind];
-  if ((b.phaseT ?? 0) > 0) { w.events.push({ kind: 'block', x: b.x + b.w / 2, y: b.y + 20 }); return; }
-  const weak = b.state === 'horn' || b.state === 'winded';
+  const H = P.hunt;
+  if ((b.phaseT ?? 0) > 0 || b.state === 'rise') { w.events.push({ kind: 'block', x: b.x + b.w / 2, y: b.y + 20 }); return; }
+  const weak = b.state === 'horn' || b.state === 'winded' || b.state === 'stuck';
   b.hp -= dmg * (weak ? H.weakMul : 1); b.hurtT = H.hurtT;
+  // Old Gnarl: blows wear him down only as far as the next door; the doors themselves must be freed
+  if (b.kind === 'gnarl') b.hp = Math.max(b.hp, b.maxHp * (1 - ((b.doors ?? 0) + 1) / GNARL.doors) + 0.5);
   w.events.push({ kind: 'bossHit', x: b.x + b.w / 2, y: b.y, v: dmg * (weak ? H.weakMul : 1) });
-  if (b.hp <= 0) {
+  bossDown(w, b);
+}
+/** Free the door hanging loose on Old Gnarl's stuck arm: a third of him, a ledge where it falls, and the fight moves on. */
+function freeDoor(w: World, b: Boss) {
+  const r = gnarlDoor(b);
+  if (!r) return;
+  const n = (b.doors ?? 0) + 1;
+  b.doors = n; b.hp = Math.max(0, b.maxHp * (1 - n / GNARL.doors) - 1e-6); // (just under: the phase turns on it) b.hurtT = P.hunt.hurtT;
+  w.events.push({ kind: 'door', x: r.x + r.w / 2, y: r.y, n, id: String(GNARL.numbers[n - 1]) });
+  w.floats.push({ x: r.x + r.w / 2, y: r.y - 10, text: `Door No. ${GNARL.numbers[n - 1]} is free!`, t: 0, gold: true });
+  // it lies where it lands: at one end of the arena, then the other, as a ledge to keep above his shockwaves
+  if (n < GNARL.doors) {
+    const a = b.arena, x = n === 1 ? a.x0 + 50 : a.x1 - 50 - 92;
+    w.solids.push({ kind: 'ledge', x, y: a.floor - 104, w: 92, h: 14, door: GNARL.numbers[n - 1] });
+  }
+  setBoss(b, 'winded'); b.t = P.hunt.winded * 0.4;
+  bossDown(w, b);
+}
+/** The boss is down when its hearts are gone: everything that follows. */
+function bossDown(w: World, b: Boss) {
+  const H = P.hunt, K = BOSSES[b.kind];
+  if (b.hp <= 0 && b.state !== 'fallen') {
     b.hp = 0; b.state = 'fallen'; b.t = 0; b.vx = 0; w.spikes = [];
     // what it called up runs off, and the Gilded Leaves it hoarded spill out
     for (const f of w.foes) if (f.deadT === 0 && !f.native && f.x > b.arena.x0 - 40 && f.x < b.arena.x1 + 40 && f.kind === K.summon) f.deadT = 0.0001;
@@ -1536,7 +1601,7 @@ function stepBoss(w: World, b: Boss, dt: number) {
       if (w.lockT === 0) { w.floats.push({ x: p.x + p.w / 2, y: p.y - 16, text: `First: ${o.what.toLowerCase()} ${o.got} of ${o.need}`, t: 0 }); w.lockT = 2.5; }
       return;
     }
-    if (inside) { b.closed = true; setBoss(b, 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y, id: b.kind }); }
+    if (inside) { b.closed = true; setBoss(b, b.kind === 'gnarl' ? 'rise' : 'stalk'); b.step = 0; w.events.push({ kind: 'arena', x: b.x, y: b.y, id: b.kind }); }
     return;
   }
   if (phaseStep(w, b, dt)) return;
@@ -1548,8 +1613,34 @@ function stepBoss(w: World, b: Boss, dt: number) {
     if (b.state === 'winded') { b.step = 0; setBoss(b, ROUND[0]); return; }
     b.step = (b.step + 1) % ROUND.length; setBoss(b, ROUND[b.step]);
   };
-  if (b.onGround && b.state !== 'leap') b.dir = dx > 0 ? 1 : -1;
+  if (b.onGround && b.state !== 'leap' && b.state !== 'slam' && b.state !== 'stuck') b.dir = dx > 0 ? 1 : -1;
   switch (b.state) {
+    case 'rise':
+      // up out of the channel: nothing can touch him yet
+      b.vx = 0;
+      if (b.t > GNARL.rise) { setBoss(b, 'stalk'); b.step = 0; }
+      break;
+    case 'slam': {
+      // the arm goes up and shakes (where it will land is marked on the ground), then comes down: waves both ways
+      b.vx = 0;
+      if (b.thrown === 0) {
+        const front = b.dir > 0 ? b.x + b.w : b.x, want = p.x + p.w / 2;
+        b.strikeX = Math.max(b.arena.x0 + 20, Math.min(b.arena.x1 - 20, b.dir > 0 ? Math.min(front + GNARL.reach, Math.max(front + 40, want)) : Math.max(front - GNARL.reach, Math.min(front - 40, want))));
+        b.thrown = 1;
+      }
+      if (b.t > GNARL.tele / (angry ? 1.15 : 1)) {
+        for (const d of [-1, 1] as const) w.waves.push({ x: b.strikeX! + d * 20, dir: d, t: 0, floor: b.arena.floor });
+        w.events.push({ kind: 'stomp', x: b.strikeX!, y: b.arena.floor });
+        const sx = b.strikeX; setBoss(b, 'stuck'); b.strikeX = sx;
+        w.events.push({ kind: 'stuck', x: sx!, y: b.arena.floor, n: (b.doors ?? 0) + 1 });
+      }
+      break;
+    }
+    case 'stuck':
+      // the arm is fast in the bank: he heaves at it, open to blows, and the door on his back hangs loose by it
+      b.vx = 0;
+      if (b.t > (angry ? GNARL.stuckAngry : GNARL.stuck)) next();
+      break;
     case 'stalk':
       b.vx = Math.abs(dx) > 110 ? b.dir * speed : 0;
       if (b.t > H.stalk / (angry ? H.angry.speed : 1)) next();
@@ -1908,7 +1999,7 @@ export function grappleTarget(w: World, p: Player, up = false): HookTarget | nul
     if (d > G.reach || dx * p.face < -behind) return;
     all.push({ t, score: d * mul });
   };
-  if (w.stats.vine) w.anchors.forEach((a, i) => { if (a.y < cy - 20) consider({ kind: 'anchor', x: a.x, y: a.y, i }, up ? 0.6 : 1.1, 80); });
+  w.anchors.forEach((a, i) => { if ((w.stats.vine || a.free) && a.y < cy - 20) consider({ kind: 'anchor', x: a.x, y: a.y, i }, up ? 0.6 : 1.1, 80); });
   w.latches.forEach((l, i) => { if (!l.pulled) consider({ kind: 'latch', x: l.x, y: l.y, i }, 0.9); });
   for (const f of w.foes) if (f.deadT === 0) consider({ kind: 'foe', x: f.x + f.w / 2, y: f.y + f.h / 2, f, heavy: (WEIGHT[f.kind] ?? 0) > 0 }, up ? 1.2 : 0.85);
   const b = w.boss;

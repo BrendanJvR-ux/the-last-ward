@@ -145,3 +145,15 @@ function standing(w: World): World {
   w.crumbles = []; w.movers = []; w.bridges = [];
   return w;
 }
+
+describe('squash and stretch', () => {
+  it('settles even when frames come slowly (a hidden tab, a slow machine)', () => {
+    const s = newSave(), w = enterArea(statsOf(s), 'green', 'start', s), j = new Juice({ ...loadPrefs(), camera: 1 });
+    w.events = [{ kind: 'land', x: w.player.x, y: w.player.y, n: 900 }];
+    j.events(w);
+    for (let i = 0; i < 200; i++) j.update(0.1, w, true);
+    expect(Number.isFinite(j.look.sx)).toBe(true);
+    expect(Math.abs(j.look.sx - 1)).toBeLessThan(0.05);
+    expect(Math.abs(j.look.sy - 1)).toBeLessThan(0.05);
+  });
+});

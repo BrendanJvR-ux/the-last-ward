@@ -52,6 +52,10 @@ export interface Save {
   secrets: string[];
   /** Chapters whose line of knots has been crossed without touching the ground (its sap is given once). */
   hookRuns: string[];
+  /** Storybook sequences watched (by id); they stay in the journal to watch again. */
+  books: string[];
+  /** Named combos landed, by id, and how many times (the combat journal's mastery). */
+  combos: Record<string, number>;
   /** New Game Plus: how many times the road has been begun again (each makes the wild tougher). */
   ngp: number;
   /** Seconds played on this save (the speedrun clock), not counting the prologue or the trials. */
@@ -127,7 +131,7 @@ export function newSave(): Save {
     equip: { main: 'whip', ranged: 'sling', charm: 'none', armour: 'none', spell: 'none' },
     pending: 0, runs: 0, bestTime: null,
     area: 'green', entry: 'start', visited: ['green'], quests: { sails: 'none', hunt: 'none', collars: 'none', eggs: 'none' },
-    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [], corruption: 0, secrets: [], hookRuns: [], ngp: 0, playTime: 0,
+    sails: [], eggs: [], collars: 0, chests: [], gates: [], bossBeaten: false, bosses: [], met: [], tokens: [], read: [], corruption: 0, secrets: [], hookRuns: [], books: [], combos: {}, ngp: 0, playTime: 0,
   };
 }
 
@@ -347,8 +351,9 @@ export function migrate(raw: Record<string, unknown>): Save {
   const out: Save = { ...base, ...s, owned: { ...base.owned, ...(s.owned ?? {}) }, equip: { ...base.equip, ...(s.equip ?? {}) }, quests: { ...base.quests, ...(s.quests ?? {}) } };
   if (v < 2) { out.corruption = 0; out.secrets = []; out.ngp = 0; out.playTime = 0; }
   // whatever the version, the fields must have the right shapes
-  for (const k of ['visited', 'sails', 'eggs', 'chests', 'gates', 'bosses', 'met', 'tokens', 'read', 'picks', 'secrets', 'hookRuns'] as const) if (!Array.isArray(out[k])) (out as unknown as Record<string, unknown>)[k] = [...(base[k] as unknown[])];
+  for (const k of ['visited', 'sails', 'eggs', 'chests', 'gates', 'bosses', 'met', 'tokens', 'read', 'picks', 'secrets', 'hookRuns', 'books'] as const) if (!Array.isArray(out[k])) (out as unknown as Record<string, unknown>)[k] = [...(base[k] as unknown[])];
   for (const k of ['level', 'sap', 'leaves', 'corruption', 'ngp', 'playTime', 'collars', 'pending', 'runs'] as const) if (typeof out[k] !== 'number' || !isFinite(out[k] as number)) (out as unknown as Record<string, unknown>)[k] = base[k];
+  if (!out.combos || typeof out.combos !== 'object' || Array.isArray(out.combos)) out.combos = {};
   out.corruption = Math.max(0, Math.min(100, out.corruption));
   out.version = Math.max(v, SAVE_VERSION);
   return out;

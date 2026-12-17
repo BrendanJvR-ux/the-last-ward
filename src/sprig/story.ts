@@ -2,7 +2,7 @@
 // Green as home between them. Each chapter has its pages (shown when Sprig first sets out on it), what he must
 // do there (three things to find or set right before the boss will face him), and how the boss is fought.
 // Pure: no drawing, no DOM.
-import type { AreaId } from './rpg';
+import { LEVELS, levelCleared, type AreaId, type Save } from './rpg';
 
 /** How a chapter's three objective pieces look where they lie. */
 export type TokenShape = 'door' | 'flag' | 'bulb' | 'bell' | 'lever' | 'wheel' | 'page' | 'stone' | 'post' | 'drop';
@@ -229,5 +229,21 @@ export const CHAPTERS: Chapter[] = [
 
 /** The chapter told in an area, if any. */
 export const chapterOf = (a: AreaId): Chapter | undefined => CHAPTERS.find((c) => c.area === a);
+/**
+ * How many of a chapter's paragraphs open it: shown before it is played. The rest (the boss, and how it ended) are
+ * shown once the boss is down, so nothing is told before it is played. The writing itself is unchanged.
+ */
+export const OPENS: Record<number, number> = { 1: 3, 2: 2, 3: 1, 4: 2, 5: 4, 6: 2, 7: 2, 8: 6, 9: 3, 10: 2, 11: 2, 12: 5, 13: 3, 14: 2, 15: 3 };
+export const openingOf = (c: Chapter) => c.prose.slice(0, OPENS[c.n] ?? 1);
+export const conclusionOf = (c: Chapter) => c.prose.slice(OPENS[c.n] ?? 1);
+/** The campaign's next chapter: the first whose boss is still standing (none once all are down). */
+export const nextChapter = (s: Save): Chapter | undefined => { const a = LEVELS.find((x) => !levelCleared(s, x)); return a ? chapterOf(a) : undefined; };
+/** Where the campaign points from here, for the HUD: nothing inside the chapter itself (its own objective shows). */
+export function campaignGoal(s: Save, here: AreaId): string | null {
+  const c = nextChapter(s);
+  if (!c || here === c.area) return null;
+  const way = here !== 'green' ? 'from Hollow Green' : c.area === 'wood' ? 'west from the mill' : 'read the Waystone by the signpost';
+  return `Chapter ${c.n}, ${c.title}: ${way}`;
+}
 /** The ids of a level's objective pieces. */
 export const tokenIds = (a: AreaId) => { const c = chapterOf(a); return c ? Array.from({ length: c.token.need }, (_, i) => `tok_${a}_${i + 1}`) : []; };

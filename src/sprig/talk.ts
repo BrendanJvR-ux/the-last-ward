@@ -1,5 +1,6 @@
 // What the people of Hollow Green say, and the quests they give: pure, so it can be tested.
-import { SAILS, COLLARS, EGGS, picksOf, completeQuest, rewardText, type Save } from './rpg';
+import { SAILS, COLLARS, EGGS, picksOf, completeQuest, rewardText, levelOpen, LEVELS, levelCleared, type Save } from './rpg';
+import { chapterOf } from './story';
 import type { NpcId } from './world';
 
 export interface Choice {
@@ -25,6 +26,20 @@ export function talk(s: Save, who: NpcId): Talk {
   switch (who) {
     case 'wizard': {
       const q = s.quests.hunt;
+      // the Hunt-Master is the fifth chapter's: until the Downs are open, the wizard points Sprig at the chapter in front of him
+      if (q === 'none' && !levelOpen(s, 'downs')) {
+        const next = LEVELS.find((a) => !levelCleared(s, a)) ?? 'wood', c = chapterOf(next)!;
+        return {
+          lines: [
+            first ? 'Ah, a little root-walker who left the hunt! Welcome to Hollow Green.' : 'Back again, little one.',
+            next === 'wood'
+              ? 'Did you hear the knocking in the Miller’s bread? It came up the millrace from the Old Wood. Old Gnarl is up to something in the channel. Go west, past the mill.'
+              : `The next road is ${c.title.replace(/^The /, 'the ')}. The Waystone by the signpost will take you.`,
+            'The Hunt-Master holds the castle gate far off on the Downs. That is a fight for later, when you are stronger.',
+          ],
+          choices: [bye],
+        };
+      }
       if (q === 'none') return {
         lines: [
           first ? 'Ah, a little root-walker who left the hunt! Welcome to Hollow Green.' : 'Back again, little one.',
@@ -148,7 +163,7 @@ export function talk(s: Save, who: NpcId): Talk {
 /** Who has something for Sprig: a new quest (!) or one ready to hand in (?). */
 export function marks(s: Save): Partial<Record<NpcId, '!' | '?'>> {
   const m: Partial<Record<NpcId, '!' | '?'>> = {};
-  if (s.quests.hunt === 'none') m.wizard = '!'; else if (s.quests.hunt === 'active' && s.bossBeaten) m.wizard = '?';
+  if (s.quests.hunt === 'none' && levelOpen(s, 'downs')) m.wizard = '!'; else if (s.quests.hunt === 'active' && s.bossBeaten) m.wizard = '?';
   if (s.quests.sails === 'none') m.miller = '!'; else if (s.quests.sails === 'active' && s.sails.length >= SAILS) m.miller = '?';
   if (s.quests.eggs === 'none') m.hadeda = '!'; else if (s.quests.eggs === 'active' && s.eggs.length >= EGGS) m.hadeda = '?';
   if (s.quests.collars === 'none') m.gander = '!'; else if (s.quests.collars === 'active' && s.collars >= COLLARS) m.gander = '?';

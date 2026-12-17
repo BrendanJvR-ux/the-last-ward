@@ -2,7 +2,7 @@
 // the Barrow-Wight (the Barrows) and the Old Pincushion (the Mountain Road). The Hunt-Master is drawn in draw.ts.
 // Each is drawn with its feet at the bottom centre of its box, facing the way it faces, posed by its state.
 import { INK, INK2, PAPER, GOLD, rng, limbs, eye, hatch, whorl, groundWash, enemyInk, figureFill, towerInk, inkFlame, type Seg } from '../ink';
-import { P as PHYS, TURRETS, type Boss, type FoeShot, type Turret, type Exit } from './world';
+import { P as PHYS, TURRETS, GNARL, gnarlDoor, type Boss, type FoeShot, type Turret, type Exit } from './world';
 import { vineLeaf, grapeBunch } from './winelands';
 import { drawBoss2, bossShot2 } from './bosses2';
 
@@ -57,9 +57,73 @@ function acorn(ctx: C, x: number, y: number, a: number, s = 1) {
 
 // ── Old Gnarl, the walking oak ─────────────────────────────────────────────
 
+/** A small numbered door, as on his back or hanging loose. */
+function gnarlDoorShape(ctx: C, x: number, y: number, w: number, h: number, n: number, rot = 0) {
+  ctx.save(); ctx.translate(x + w / 2, y); ctx.rotate(rot);
+  ctx.fillStyle = '#7a8a6a'; ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.rect(-w / 2, 0, w, h); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 0.7; ctx.beginPath(); ctx.rect(-w / 2 + 3, 3, w - 6, h * 0.42); ctx.rect(-w / 2 + 3, h * 0.5, w - 6, h * 0.45); ctx.stroke();
+  ctx.fillStyle = GOLD; ctx.font = `700 ${Math.max(8, w * 0.32)}px Palatino, Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(String(n), 0, h * 0.24);
+  ctx.beginPath(); ctx.arc(w / 2 - 4, h * 0.55, 1.4, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+/** Before Old Gnarl's body: the ground torn where he rises, where his arm will land, the arm stuck in the bank. */
+function gnarlGround(ctx: C, b: Boss, t: number) {
+  const floor = b.arena.floor, cx = b.x + b.w / 2;
+  ctx.save();
+  if (b.state === 'rise') {
+    // roots and branches burst out of the ground all round him, earth flying
+    const u = Math.min(1, b.t / GNARL.rise), R = rng(17);
+    ctx.strokeStyle = '#5a4030'; ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const rx = cx + (i - 4) * 34 + (R() - 0.5) * 10, hgt = (50 + R() * 90) * Math.min(1, u * 1.6 - i * 0.05), lean = (i - 4) * 8;
+      if (hgt <= 0) continue;
+      ctx.lineWidth = 3 + R() * 5; ctx.beginPath(); ctx.moveTo(rx, floor); ctx.quadraticCurveTo(rx + lean * 0.4, floor - hgt * 0.6, rx + lean + Math.sin(t * 6 + i) * 4, floor - hgt); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(90,64,40,0.7)';
+    for (let i = 0; i < 14; i++) { const a = -Math.PI * (0.1 + 0.8 * (i / 13)), r = 30 + u * 160 * ((i * 37) % 10) / 10; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, floor + Math.sin(a) * r * 0.8 + u * u * 90, 3 + (i % 3), 0, Math.PI * 2); ctx.fill(); }
+  }
+  if (b.state === 'slam' && b.strikeX !== undefined) {
+    // where it lands: a crack, darkening, with dust kicking up
+    const u = Math.min(1, b.t / GNARL.tele);
+    ctx.strokeStyle = `rgba(58,34,18,${0.3 + 0.6 * u})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(b.strikeX, floor + 2, 22 + u * 18, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); for (const d of [-1, 1]) { ctx.moveTo(b.strikeX + d * 10, floor + 1); ctx.lineTo(b.strikeX + d * (30 + u * 60), floor + 3); } ctx.stroke();
+  }
+  if (b.state === 'stuck' && b.strikeX !== undefined) {
+    // the arm runs from his shoulder down into the bank, with the loose door swinging from it
+    const sx = b.dir > 0 ? b.x + b.w - 14 : b.x + 14, sy = b.y + 18, heave = Math.sin(t * 9) * 3;
+    ctx.strokeStyle = '#6a5040'; ctx.lineCap = 'round'; ctx.lineWidth = 12;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo((sx + b.strikeX) / 2, sy - 30 + heave, b.strikeX, floor + 6); ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = 'rgba(90,64,40,0.8)'; ctx.beginPath(); ctx.ellipse(b.strikeX, floor, 26, 7, 0, 0, Math.PI * 2); ctx.fill();
+    const r = gnarlDoor(b);
+    if (r) {
+      const n = GNARL.numbers[b.doors ?? 0], dx = (r.x + r.w / 2 + sx) / 2 - GNARL.door.w / 2;
+      gnarlDoorShape(ctx, dx, r.y, GNARL.door.w, GNARL.door.h, n, Math.sin(t * 5) * 0.12);
+      // a gold glint: hit this
+      ctx.strokeStyle = `rgba(232,190,90,${0.5 + 0.5 * Math.sin(t * 8)})`; ctx.lineWidth = 2.5; ctx.strokeRect(dx - 4, r.y - 4, GNARL.door.w + 8, GNARL.door.h + 8);
+    }
+  }
+  ctx.restore();
+}
 function drawGnarl(ctx: C, b: Boss, t: number) {
   const R = rng(83), st = b.state, k = b.t;
-  ctx.save(); pose(ctx, b);
+  gnarlGround(ctx, b, t);
+  ctx.save();
+  if (st === 'rise') {
+    // up out of the millrace: from below the floor, swaying, the ground closing round his roots
+    const u = Math.min(1, k / GNARL.rise), up = 1 - (1 - u) * (1 - u) * (1 - u);
+    ctx.beginPath(); ctx.rect(b.x - 200, b.y - 400, b.w + 400, b.h + 400); ctx.clip();
+    ctx.translate(Math.sin(k * 14) * 3 * (1 - u), (1 - up) * (b.h + 20));
+  }
+  if (st === 'fallen') {
+    // he does not topple: he sits down hard where he stood, head bowed, and weeps
+    const u = Math.min(1, k / 0.6);
+    ctx.translate(b.x + b.w / 2, b.y + b.h); ctx.scale(1, 1 - 0.28 * u); ctx.translate(-(b.x + b.w / 2), -(b.y + b.h));
+  }
+  pose(ctx, st === 'fallen' ? { ...b, state: 'stalk' } : b);
   groundWash(ctx, 0, 2, 52, 8, b.onGround ? 0.5 : 0.15);
   const crouch = st === 'leap' && b.onGround ? Math.min(1, k / PHYS.hunt.crouch) * 16 : st === 'winded' ? 10 : 0;
   const walk = st === 'stalk' ? Math.sin(t * 6) * 9 : 0;
@@ -89,7 +153,7 @@ function drawGnarl(ctx: C, b: Boss, t: number) {
   ctx.strokeStyle = INK; ctx.lineWidth = 1.8; trunk(); ctx.stroke();
   whorl(ctx, -12, -56, 5, R, 0.5);
   // face: two knot-hole eyes that glow, a hollow mouth that opens to groan
-  const shut = st === 'winded';
+  const shut = st === 'winded' || st === 'fallen';
   for (const ex of [-6, 12]) {
     ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(ex, -96, 6, shut ? 1.6 : 5, 0, 0, Math.PI * 2); ctx.fill();
     if (!shut) { ctx.fillStyle = ph >= 2 ? '#e05a30' : '#e0b040'; ctx.beginPath(); ctx.arc(ex + 1.4, -96, 1.8, 0, Math.PI * 2); ctx.fill(); }
@@ -104,9 +168,18 @@ function drawGnarl(ctx: C, b: Boss, t: number) {
     const ex = side * (32 - up * 6), ey = -90 - up * 34, hx = side * (40 - up * 10) + (side > 0 && throwing > 0.5 ? 16 : 0), hy = -76 - up * 62;
     return [{ x1: sx, y1: sy, x2: ex, y2: ey, w: 7 }, { x1: ex, y1: ey, x2: hx, y2: hy, w: 4.5 }, { x1: hx, y1: hy, x2: hx + side * 8, y2: hy - 8, w: 2 }, { x1: hx, y1: hy, x2: hx + side * 2, y2: hy + 10, w: 2 }];
   };
-  const upR = st === 'horn' ? 1 : st === 'spear' ? (throwing < 0.5 ? 1 : 0.3) : st === 'leap' && !b.onGround ? 0.9 : Math.sin(t * 6) * 0.15 + 0.1;
+  const slamUp = st === 'slam' ? 1.3 + Math.sin(t * 40) * 0.08 : 0;
+  const upR = st === 'slam' ? slamUp : st === 'stuck' ? -0.6 : st === 'rise' ? 1.1 : st === 'fallen' ? -0.5 : st === 'horn' ? 1 : st === 'spear' ? (throwing < 0.5 ? 1 : 0.3) : st === 'leap' && !b.onGround ? 0.9 : Math.sin(t * 6) * 0.15 + 0.1;
   const upL = st === 'horn' ? 1 : st === 'leap' && !b.onGround ? 0.9 : st === 'winded' ? -0.3 : -Math.sin(t * 6) * 0.15 + 0.1;
-  limbs(ctx, [...arm(-1, upL), ...arm(1, upR)], R, true);
+  // his front arm, when it is down in the bank, is drawn with the ground (it runs off to where it struck)
+  limbs(ctx, st === 'stuck' ? arm(-1, st === 'stuck' ? 0.4 : upL) : [...arm(-1, st === 'fallen' ? 0.9 : st === 'rise' ? 1.1 : upL), ...arm(1, upR)], R, true);
+  // the numbered doors grown into his back (bark over their hinges), the ones still held
+  if (b.kind === 'gnarl') for (let i = b.doors ?? 0; i < GNARL.doors; i++) gnarlDoorShape(ctx, -30 - i * 9, -116 + i * 26, 18, 26, GNARL.numbers[i], -0.15 + i * 0.08);
+  if (st === 'fallen') {
+    // the tears: sap running from the knot-hole eyes
+    ctx.fillStyle = 'rgba(150,190,210,0.85)';
+    for (const ex of [-6, 12]) for (let j = 0; j < 3; j++) { const ty = -92 + ((k * 40 + j * 14) % 40); ctx.beginPath(); ctx.ellipse(ex, ty, 1.6, 2.6, 0, 0, Math.PI * 2); ctx.fill(); }
+  }
   if (st === 'spear' && throwing < 0.5) acorn(ctx, 40 - 10, -76 - 62, 0.3, 1.2);
   // the crown: a ragged canopy of oak leaves with acorns, shaking when it groans
   const shake = st === 'horn' || roaring ? Math.sin(t * 30) * (roaring ? 4 : 2) : 0;
@@ -176,7 +249,7 @@ function drawBurrow(ctx: C, b: Boss, t: number) {
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + t; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 4, -92 + Math.sin(a) * 2.4, 4, 2.4, a, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
   ctx.restore();
   // eyes, heavy-lidded, and a mouth that opens to spit seeds
-  const shut = st === 'winded';
+  const shut = st === 'winded' || st === 'fallen';
   eye(ctx, 2, -40 * swell, 6.4, 0.4, shut); eye(ctx, 22, -38 * swell, 7, 0.4, shut);
   const gape = st === 'spear' ? 4 + ((k % PHYS.hunt.spearGap) / PHYS.hunt.spearGap) * 6 : 1.6;
   ctx.fillStyle = '#2a170c'; ctx.beginPath(); ctx.ellipse(16, -20 * swell, 10, gape, 0.1, 0, Math.PI * 2); ctx.fill();
@@ -449,7 +522,7 @@ function drawOldVine(ctx: C, b: Boss, t: number) {
   // the head: a knotted burl where the canes spring out
   const head = () => { ctx.beginPath(); ctx.ellipse(0, -114, 22, 16, 0, 0, Math.PI * 2); };
   ctx.fillStyle = '#7a5e44'; head(); ctx.fill(); hatch(ctx, head, [-22, -130, 44, 32], 0.8, 2.4, 0.5, INK, R); ctx.strokeStyle = INK; ctx.lineWidth = 1.8; head(); ctx.stroke();
-  const shut = st === 'winded';
+  const shut = st === 'winded' || st === 'fallen';
   for (const ex of [-8, 9]) {
     ctx.fillStyle = INK; ctx.beginPath(); ctx.ellipse(ex, -116, 5, shut ? 1.4 : 4, 0, 0, Math.PI * 2); ctx.fill();
     if (!shut) { ctx.fillStyle = '#b07ab0'; ctx.beginPath(); ctx.arc(ex + 1, -116, 1.7, 0, Math.PI * 2); ctx.fill(); }

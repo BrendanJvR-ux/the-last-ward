@@ -149,8 +149,9 @@ describe('quests', () => {
     expect(s.picks).toContain('double');
   });
 
-  it('the Hunt: the wizard sends Sprig, and pays out once the Hunt-Master has fallen', () => {
+  it('the Hunt: the wizard sends Sprig (once the Downs are open), and pays out once the Hunt-Master has fallen', () => {
     const s = save();
+    s.bosses = ['gnarl', 'pincushion', 'burrow', 'wight'];
     talk(s, 'wizard').choices[0].act!(s);
     expect(s.quests.hunt).toBe('active');
     expect(talk(s, 'wizard').lines[0]).toMatch(/Barrow Lift/);
