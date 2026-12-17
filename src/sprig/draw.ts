@@ -10,7 +10,9 @@ import type { Look, Prefs } from './juice';
 import { secretInk } from './secrets';
 import { blightInk, blightMeter } from './blight';
 import { ATTACKS, PARRYABLE, SLING, pace, total, pierceAt, type AttackDef } from './combat';
-import { wearInk, type Style } from './feats';
+import { wearInk, SCARF, type Style } from './feats';
+import { newCloth, clothStep, type Cloth } from './cloth';
+import { grassy, type Stir } from './stir';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
@@ -262,7 +264,7 @@ function sign(ctx: C, x: number, y: number, text: string) {
 /** How much the last frame drew and culled (for the budget check). */
 export const cullStats = { drawn: 0, skipped: 0 };
 export const overlays: { ghost: Player | null; style: Style | null; contrast: boolean; lifeCap: number } = { ghost: null, style: null, contrast: false, lifeCap: 1 };
-export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void }
+export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void; stir?: Stir }
 
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
@@ -281,6 +283,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   const on = (x: number, wd = 0, m = 160) => x + wd > camX - m && x < camX + SEE.w + m;
   cullStats.drawn = 0; cullStats.skipped = 0;
   const vis = <T extends { x: number; w?: number }>(xs: T[]) => xs.filter((o) => { const v = on(o.x, o.w ?? 0); if (v) cullStats.drawn++; else cullStats.skipped++; return v; });
+  if (fx?.stir && grassy(w)) liveGrass(ctx, w, camX, fx.stir, life);
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
   for (const c of vis(w.checkpoints)) lanternPost(ctx, c.x, c.y, c.lit, t);
   const reach = vineTarget(w, w.player);
@@ -320,7 +323,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   else if (!w.player.burrow && !w.player.climbing) grappleMark(ctx, w, t);
   if (overlays.ghost) { ctx.save(); ctx.globalAlpha = 0.35; drawSprig(ctx, { ...overlays.ghost, invuln: 0 }, t, w.stats); ctx.restore(); }
   drawSprig(ctx, w.player, t, w.stats, fx?.look);
-  if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t);
+  if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t, !!fx && overlays.style.cloth !== 'classic' && w.stats.form !== 'little');
   if (w.stats.blight >= 25 && !w.player.burrow) blightInk(ctx, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.stats.blight, t);
   fx?.draw(ctx);
   for (const fl of w.floats) {
@@ -702,8 +705,10 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   const hop = cheer > 0 && p.onGround ? -Math.abs(Math.sin(cheer * 9)) * 7 : 0;
   ctx.translate(0, hop);
   // the body follows the blow: into a lunge, back from a rising crack or a retreat, low for a sweep, tucked in a dive
-  const poseLean = atk && ph ? attackLean(atk, ph) : drawn > 0 ? -0.12 * drawn : 0;
-  const crouch = atk?.id === 'sweep' && ph ? 0.86 + 0.14 * ph.rec : drawn > 0 ? 1 - 0.06 * drawn : 1;
+  // a reaction, when nothing else has hold of him: ready for a fight, a startled lean back, a proud chest
+  const react = !atk && !drawn && !p.swing && !hurt && p.onGround ? look?.react ?? null : null;
+  const poseLean = atk && ph ? attackLean(atk, ph) : drawn > 0 ? -0.12 * drawn : react === 'whoa' ? -0.26 : react === 'proud' ? -0.08 : react === 'ready' ? 0.07 : 0;
+  const crouch = atk?.id === 'sweep' && ph ? 0.86 + 0.14 * ph.rec : drawn > 0 ? 1 - 0.06 * drawn : react === 'ready' ? 0.93 : react === 'whoa' ? 0.96 : 1;
   const lean = (p.swing ? -p.swing.ang * 0.5 * p.face : hurt ? -0.22 : p.skidT ? 0.2 : p.dash ? 0.28 : p.onGround ? Math.min(1, Math.abs(p.vx) / S.runMax) * 0.07 : 0) + poseLean;
   ctx.scale(face * size * (look?.sx ?? 1), size * (look?.sy ?? 1) * crouch);
   ctx.rotate(lean);
@@ -741,6 +746,7 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   const hand = p.swing ? { x: 6, y: -52 } : whipping ? whipHand(atk!, ph!) : drawn > 0 ? { x: -6 - drawn * 4, y: -30 } : lash ? mainHand(S.main.id, lash)
     : shot ? (S.ranged.id === 'sling' ? (shot < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + shot * 8 }) : { x: 16, y: -33 })
     : p.climbing ? { x: 6, y: -48 + Math.sin(cl) * 6 } : hurt ? { x: 16, y: -42 } : casting ? { x: 11, y: -55 } : cheer > 0 ? { x: 12, y: -54 }
+      : react === 'whoa' ? { x: -2, y: -50 } : react === 'proud' ? { x: 7, y: -19 } : react === 'ready' ? { x: 15, y: -31 }
       : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
   segs.push({ x1: 4, y1: -28, x2: (4 + hand.x) / 2 + 2, y2: (hand.y - 28) / 2 - 2, w: 2.4 }, { x1: (4 + hand.x) / 2 + 2, y1: (hand.y - 28) / 2 - 2, x2: hand.x, y2: hand.y, w: 1.8 });
   limbs(ctx, segs, R, true);
@@ -756,8 +762,19 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
     const bag = () => { ctx.beginPath(); ctx.moveTo(-13, -19); ctx.lineTo(-4, -19); ctx.quadraticCurveTo(-3, -11, -8, -10); ctx.quadraticCurveTo(-14, -11, -13, -19); ctx.closePath(); };
     ctx.fillStyle = BARK; bag(); ctx.fill(); ctx.lineWidth = 0.9; bag(); ctx.stroke();
   }
-  // scarf, flying back
-  if (form !== 'little') {
+  // scarf: as cloth in the air (his own, in play), or the original drawn flutter
+  if (form !== 'little' && look && overlays.style?.cloth !== 'classic') {
+    ctx.strokeStyle = RED; ctx.lineCap = 'round'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.lineTo(6, -30); ctx.stroke();
+    const sxk = face * size * (look.sx ?? 1), syk = size * (look.sy ?? 1) * crouch, cs = Math.cos(lean), sn = Math.sin(lean);
+    const pinX = x + (-3 * cs + 31 * sn) * sxk, pinY = y + hop + (-3 * sn - 31 * cs) * syk;
+    let c = cloths.get(p);
+    if (!c) { c = newCloth(pinX, pinY); cloths.set(p, c); }
+    const dt = c.last < 0 ? 0 : Math.max(0, Math.min(0.05, t - c.last)); c.last = t;
+    clothStep(c, pinX, pinY, dt, t, -face);
+    const local = c.pts.map((q) => { const ux = (q.x - x) / sxk, uy = (q.y - y - hop) / syk; return { x: ux * cs + uy * sn, y: -ux * sn + uy * cs }; });
+    const worn = overlays.style?.scarf && overlays.style.scarf !== 'none' ? SCARF[overlays.style.scarf] : RED;
+    scarfTail(ctx, local, worn);
+  } else if (form !== 'little') {
     ctx.strokeStyle = RED; ctx.lineCap = 'round'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.lineTo(6, -30); ctx.stroke();
     const flap = Math.sin(t * 10) * 2 * (0.3 + stream);
     ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.bezierCurveTo(-9, -30 + flap, -13 - stream * 4, -26 - stream * 3, -18 - stream * 6, -28 - stream * 4 + flap); ctx.stroke();
@@ -780,6 +797,44 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   if (p.bark) barkShell(ctx, p.bark, t);
   ctx.restore();
 }
+
+/**
+ * Living blades along the top of the ground in view: they part around Sprig and are thrown flat by blows, then spring
+ * back (see stir.ts). A sparse row over the painted turf, in the level's ink.
+ */
+function liveGrass(ctx: C, w: World, camX: number, stir: Stir, life: number) {
+  const GAP = 13, ink = lifeOf(w.theme).ink, me = w.player;
+  ctx.save(); ctx.strokeStyle = `rgba(${ink},0.8)`; ctx.lineWidth = 1; ctx.lineCap = 'round'; ctx.beginPath();
+  for (const s of w.solids) {
+    if (s.kind !== 'ground' || s.y > 2000 || s.x > camX + SEE.w + 40 || s.x + s.w < camX - 40) continue;
+    const x0 = Math.max(s.x + 6, Math.floor((camX - 40) / GAP) * GAP), x1 = Math.min(s.x + s.w - 6, camX + SEE.w + 40);
+    for (let x = Math.ceil(x0 / GAP) * GAP; x < x1; x += GAP) {
+      const hsh = Math.abs(Math.sin(x * 12.9898 + s.y * 78.233) * 43758.5453) % 1;
+      if (hsh < 0.25) continue; // gaps, so it reads as tufts
+      const bx = x + (hsh - 0.5) * 8, h = 7 + hsh * 7, b = life ? stir.bendAt(bx, s.y, me) : 0, lean = (hsh - 0.5) * 3;
+      ctx.moveTo(bx, s.y + 1); ctx.quadraticCurveTo(bx + (lean + b) * 0.3, s.y - h * 0.55, bx + lean + b, s.y - h + Math.abs(b) * 0.35);
+    }
+  }
+  ctx.stroke(); ctx.restore();
+}
+
+/** The scarf's tail as cloth: a ribbon thinning to a frayed end, through the cloth's points (in his own space). */
+function scarfTail(ctx: C, pts: { x: number; y: number }[], colour: string) {
+  ctx.save(); ctx.strokeStyle = colour; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineWidth = 1.7 - (i / pts.length) * 0.9;
+    ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
+    const m = i + 1 < pts.length ? { x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2 } : pts[i];
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, m.x, m.y); ctx.stroke();
+  }
+  // a frayed end: two short threads
+  const a = pts[pts.length - 2], b = pts[pts.length - 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+  ctx.lineWidth = 0.6; ctx.beginPath();
+  for (const s of [-1, 1]) { ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + (dx / d) * 3 - (dy / d) * s * 1.4, b.y + (dy / d) * 3 + (dx / d) * s * 1.4); }
+  ctx.stroke(); ctx.restore();
+}
+/** Each Sprig's scarf cloth (the one in play; ghosts and portraits keep the drawn one). */
+const cloths = new WeakMap<Player, Cloth>();
 
 /** Armour over Sprig's middle: a moss cloak on the shoulders, a bark breastplate, or heartwood plate. */
 function armourInk(ctx: C, id: ArmourId, k: number) {

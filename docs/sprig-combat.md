@@ -118,8 +118,15 @@ The working checklist for the combat, movement and presentation brief. Each item
 
 ## Phase 4: visual polish
 
-- [ ] Scarf with cloth physics (the original look stays selectable in the wardrobe), more idle and reaction poses.
-- [ ] Environmental reactions to combat; camera emphasis on finishers; audio for surfaces and grapples.
+- [x] Scarf as cloth (`cloth.ts`): a short Verlet chain pinned at his neck. It drapes down his back at rest, streams behind at a run, flies up in a fall and swings across when he turns, in the colour of any feat scarf worn. The original drawn flutter stays in the wardrobe ("Scarf moves: flowing / classic"); ghosts and portraits keep the drawn one.
+- [x] Reaction poses, on top of the existing idle life (breathing, looking about, the butterfly, sleep):
+  - **ready:** feet set, hand up, near a creep or a boss that is up; he doesn't doze then;
+  - **whoa:** a startled lean back after a perfect dodge;
+  - **proud:** chest out, hand on hip, after a named combo (in place of the old arms-up cheer).
+- [x] The ground answering a fight (`stir.ts`): living grass blades in green levels. They part around Sprig and lean with him as he runs, and are thrown flat by heavy blows, plunges, hard landings, boss stomps and a boss's fall, then spring back. Heavy blows near a tree shake leaves out of it. Drawn still when background life is off.
+- [x] The camera leans in on finishers: a named combo 6%, a third chain hit 3.5%, a parry 5%, a long plunge 4%, a boss's fall 10%. It comes in quickly and eases out, is kept off the screen's edges, and is halved by the "less camera" comfort setting.
+- [x] Footsteps by surface (`surface.ts`): earth and grass, stone, wood (ledges, planks, rafts, bridges and rooms), wet ground and salt-pan sand, with landings louder. The grapple's line creaks as it reels in. (The grapple's other sounds came in Phase 3.)
+- [x] Debug overlay: grapple, wall, pose, zoom, surface and live grass pulses.
 
 ## Phase 5: campaign polish
 
@@ -234,4 +241,18 @@ The working checklist for the combat, movement and presentation brief. Each item
   - the first placement rule (by measured clearance) put lines where a ledge caught Sprig mid-flight;
   - lines are now only placed after a simulated crossing in the real level gets through. It costs at most 28 ms on entering a level;
   - a zip into a heavy creep used to slide him into it, so he now stops with a small bounce back.
+
+### Phase 4 (17 December 2026)
+
+- **Unit tests.** `tests/sprig-feel.test.ts` has 13 tests. They cover:
+  - the cloth hanging behind at rest with every link keeping its length, streaming and lifting at a run, swinging across on a turn, flying up in a fall, and being laid out afresh after a long jump;
+  - the wardrobe default (flowing) and the classic option;
+  - grass thrown out on both sides of a blow, settling and clearing, parting around Sprig, and only in green levels;
+  - the surface for five levels and for ledges;
+  - proud and the lean-in on a combo, both ending; the comfort setting halving the lean-in;
+  - whoa after a perfect dodge; ready near a creep, with no dozing;
+  - a plunge stirring the grass and shaking a tree.
+- **Full suite:** 325 passing. **Balance duel:** every boss 3/3, unchanged (this phase doesn't touch the simulation).
+- **Browser** (`sprig.html?debug`, the Downs): checked the scarf at a run and at rest, the ready stance by a levy, the grass after a pulse, and the camera lean-in on a combo (1.06, back to 1 within half a second). The combo was fired into the feel layer directly, because scripting the chain timing through the page kept dropping the third press; the combo logic itself has its own tests from Phase 2. No console errors. Frames are in `renders/combat-phase4/`.
+- **Changed during the check:** at rest the cloth first hung straight down his chest, so it now drapes toward his back. It was also thinned and shortened to match the drawn scarf.
 

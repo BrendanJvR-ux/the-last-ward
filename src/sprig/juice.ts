@@ -4,6 +4,7 @@
 // None of it changes gameplay: the world steps exactly the same with or without it.
 import { INK } from '../ink';
 import type { World } from './world';
+import { Stir } from './stir';
 
 type C = CanvasRenderingContext2D;
 
@@ -60,9 +61,13 @@ export interface Look {
   fly: { x: number; y: number; flap: number } | null;
   /** Seconds of celebrating left (arms up, a little hop). */
   cheer: number;
+  /** A reaction pose: ready for a fight near a creep, startled back after a perfect dodge, proud after a named combo. */
+  react?: 'ready' | 'whoa' | 'proud' | null;
 }
 
 const MAX = 260;
+/** Reaction poses: how close (px) a creep must be for the ready stance, and how long the others are held (s). */
+export const REACT = { ready: 300, whoa: 0.5, proud: 1.1 };
 
 export class Juice {
   prefs: Prefs;
@@ -79,7 +84,34 @@ export class Juice {
   private trail = 0;
   private drip = 0;
   private seed = 1;
-  look: Look = { sx: 1, sy: 1, idle: 0, face: 0, asleep: false, gentle: false, fly: null, cheer: 0 };
+  /** The grass answering blows and landings (drawn by draw.ts). */
+  stir = new Stir();
+  /** The camera leaning in on a finisher: how much closer (0.06 is six per cent), toward where, and for how long. */
+  private focus = { x: 0, y: 0, z: 0, t: 1, life: 1 };
+  emphasise(x: number, y: number, z: number, life: number) {
+    const now = this.zoom().k - 1;
+    if (z * this.prefs.camera <= now) return; // never cut a bigger one short
+    this.focus = { x, y, z: z * this.prefs.camera, t: 0, life };
+  }
+  /** The camera's lean-in now: a scale k about the world point (x, y). Quick in, slow out. */
+  zoom(): { k: number; x: number; y: number } {
+    const f = this.focus;
+    if (f.t >= f.life || f.z <= 0) return { k: 1, x: f.x, y: f.y };
+    const IN = 0.08, u = f.t < IN ? f.t / IN : 1 - (f.t - IN) / (f.life - IN), e = u * u * (3 - 2 * u);
+    return { k: 1 + f.z * e, x: f.x, y: f.y };
+  }
+  /** Leaves shaken down out of any tree near a heavy blow (the trees stand at their roots; the crowns are high above). */
+  private shakeTrees(w: World, x: number, n: number) {
+    for (const d of w.decor) if (d.kind === 'tree' && Math.abs(d.x - x) < 320) {
+      const h = d.h ?? 1;
+      for (let i = 0; i < n; i++) this.add('leaf', d.x + (this.rnd() - 0.5) * 120 * h, d.y - (120 + this.rnd() * 110) * h, (this.rnd() - 0.5) * 40, 10 + this.rnd() * 30, 3 + this.rnd() * 1.5, 3.5 + this.rnd() * 2, this.rnd() < 0.5 ? '#7d9440' : '#a39a4a');
+    }
+  }
+  /** Start a reaction pose for a while (a newer one replaces it). */
+  react(kind: 'whoa' | 'proud', secs: number) { this.reactKind = kind; this.reactT = secs; }
+  look: Look = { sx: 1, sy: 1, idle: 0, face: 0, asleep: false, gentle: false, fly: null, cheer: 0, react: null };
+  private reactKind: 'whoa' | 'proud' | null = null;
+  private reactT = 0;
   private cheer = 0;
 
   constructor(prefs: Prefs) { this.prefs = prefs; }
@@ -135,6 +167,7 @@ export class Juice {
       switch (e.kind) {
         case 'jump': this.squash(0.2); this.puff(p.x + p.w / 2, p.y + p.h, 4, 14, 40); break;
         case 'land': {
+          if ((e.n ?? 0) > 500) this.stir.add(p.x + p.w / 2, p.y + p.h, Math.min(1.2, ((e.n ?? 0) - 400) / 500));
           const hard = Math.min(1, Math.max(0, ((e.n ?? 0) - 250) / 700));
           this.squash(-0.12 - hard * 0.2); this.puff(p.x + p.w / 2, p.y + p.h, 4 + Math.round(hard * 8), 20, 60 + hard * 80);
           if (hard > 0.6) this.shake(0.12 * hard);
@@ -151,10 +184,11 @@ export class Juice {
           this.splat(e.x, e.y, [7, 11, 16][hv]); this.hitStop([0.04, 0.07, 0.09][hv]); this.shake([0.07, 0.13, 0.22][hv]);
           this.kick(dir * [2, 4, 7][hv], hv === 2 ? 3 : 1);
           if (hv) { this.chips(e.x, e.y + 8, 3 + hv * 3, dir); this.leaves(e.x, e.y, hv * 2, '#7d8a45'); }
-          if (hv === 2) this.add('ring', e.x, e.y + 14, 0, 0, 0.32, 26);
+          if (hv === 2) { this.add('ring', e.x, e.y + 14, 0, 0, 0.32, 26); this.emphasise(e.x, e.y, 0.035, 0.3); this.shakeTrees(w, e.x, 1); }
+          if (hv) this.stir.add(e.x, e.y + 24, 0.5 * hv);
           break;
         }
-        case 'bossHit': { const dir = Math.sign(e.x - (p.x + p.w / 2)) || p.face; this.splat(e.x, e.y, 12); this.hitStop(0.06); this.shake(0.18); this.kick(dir * 4, 1); this.chips(e.x, e.y + 20, 4, dir); break; }
+        case 'bossHit': { const dir = Math.sign(e.x - (p.x + p.w / 2)) || p.face; this.stir.add(e.x, e.y + 40, 0.6); this.splat(e.x, e.y, 12); this.hitStop(0.06); this.shake(0.18); this.kick(dir * 4, 1); this.chips(e.x, e.y + 20, 4, dir); break; }
         case 'lash': { const hv = e.n ?? 0; if (hv === 2) this.squash(-0.1); if (e.id === 'pierce') this.streak(p.x + p.w / 2 + p.face * 40, p.y + 18, 40, p.face, 2); break; }
         case 'dash':
           this.squash(0.14); this.streak(p.x + p.w / 2, p.y + p.h * 0.5, 34, e.n ?? p.face, 4);
@@ -168,6 +202,8 @@ export class Juice {
           this.puff(e.x, e.y, 10 + Math.round(8 * k), 60, 90); this.leaves(e.x, e.y - 6, 4 + Math.round(4 * k), '#7d8a45');
           for (let i = 0; i < 10; i++) { const a = Math.PI + (i / 9) * Math.PI, v = 160 + this.rnd() * 200; this.add('ink', e.x, e.y - 2, Math.cos(a) * v, Math.sin(a) * v * 0.6, 0.35, 2 + this.rnd() * 2); }
           this.add('ring', e.x, e.y, 0, 0, 0.36, 40 + 40 * k);
+          this.stir.add(e.x, e.y, 1.2 + k); this.shakeTrees(w, e.x, 2 + Math.round(3 * k));
+          if (k > 0.5) this.emphasise(e.x, e.y - 30, 0.04, 0.35);
           break;
         }
         case 'grapple': if (e.id !== 'miss') for (let i = 0; i < 4; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 120, -this.rnd() * 80, 0.25, 2.5); break;
@@ -176,23 +212,23 @@ export class Juice {
         case 'latch': this.shake(0.2); this.puff(e.x, e.y + 40, 10, 40, 80); this.leaves(e.x, e.y, 5, '#6f7d43'); break;
         case 'wallJump': this.puff(e.x, e.y + 10, 5, 8, 60); this.squash(0.18); break;
         case 'hookRun': this.cheer = 1.2; for (let i = 0; i < 18; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 60, e.y + this.rnd() * 120, (this.rnd() - 0.5) * 200, -this.rnd() * 220, 1, 3 + this.rnd() * 3); break;
-        case 'perfect': {
+        case 'perfect': { this.react('whoa', REACT.whoa);
           // an ink ring out from him, and leaves thrown wide
           this.add('ring', e.x, e.y + 10, 0, 0, 0.5, 70); this.add('ring', e.x, e.y + 10, 0, 0, 0.3, 36);
           this.leaves(e.x, e.y, 6, '#7d9440'); this.hitStop(0.05); break;
         }
-        case 'parry': {
+        case 'parry': { this.emphasise(e.x, e.y, 0.05, 0.4);
           for (let i = 0; i < 10; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 260, (this.rnd() - 0.5) * 200, 0.35, 3 + this.rnd() * 2);
           this.add('ring', e.x, e.y, 0, 0, 0.25, 18); this.hitStop(0.07); this.shake(0.1); this.kick(p.face * 3, 0); break;
         }
-        case 'combo': this.add('ring', e.x, e.y + 30, 0, 0, 0.4, 34); this.cheer = Math.max(this.cheer, 0.5); break;
+        case 'combo': this.add('ring', e.x, e.y + 30, 0, 0, 0.4, 34); this.react('proud', REACT.proud); this.emphasise(p.x + p.w / 2, p.y + p.h / 2, 0.06, 0.5); break;
         case 'aimed': this.streak(p.x + p.w / 2 + p.face * 20, p.y + 10, 30, p.face, 1); this.squash(-0.08); break;
         case 'thornBounce': this.squash(0.28); this.splat(e.x, e.y, 6); this.chips(e.x, e.y, 4, 0); this.hitStop(0.04); break;
         case 'drawn': for (let i = 0; i < 8; i++) this.add('spark', p.x + p.w / 2 - p.face * 10, p.y + 14, (this.rnd() - 0.5) * 90, -this.rnd() * 90, 0.45, 3); break;
         case 'block': this.add('spark', e.x, e.y, 0, -40, 0.25, 8); this.hitStop(0.03); break;
         case 'fell': this.splat(e.x, e.y, 10); this.leaves(e.x, e.y, 3, '#8a7056'); break;
         case 'hurt': this.hitStop(0.07); this.shake(0.35); this.squash(-0.15); this.leaves(p.x + p.w / 2, p.y + 10, 5); this.hurtGlow = 1; break;
-        case 'stomp': this.shake(0.4); this.puff(e.x, e.y, 14, 80, 120); break;
+        case 'stomp': this.shake(0.4); this.puff(e.x, e.y, 14, 80, 120); this.stir.add(e.x, e.y, 2); this.shakeTrees(w, e.x, 4); break;
         case 'die': this.leaves(e.x + p.w / 2, e.y + 10, 12); break;
         case 'sprout': this.leaves(e.x, e.y, 3, '#8a9a5a'); this.puff(e.x, e.y + 4, 3, 30, 20); break;
         case 'bridge': for (let i = 0; i < 6; i++) this.add('leaf', e.x + i * 12, e.y, 30 + this.rnd() * 60, -60 - this.rnd() * 60, 1.1, 4, '#7d9440'); this.shake(0.06); break;
@@ -204,7 +240,7 @@ export class Juice {
         case 'caught': this.shake(0.45); this.hitStop(0.08); this.hurtGlow = 1; for (let i = 0; i < 8; i++) this.add('leaf', e.x + 10, e.y + 20, (this.rnd() - 0.5) * 260, -100 - this.rnd() * 160, 1.2, 4, '#6f7d43'); break;
         case 'snap': this.shake(0.5); this.hitStop(0.09); break;
         case 'gift': this.cheer = 1.2; for (let i = 0; i < 16; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 30, e.y, (this.rnd() - 0.5) * 160, -this.rnd() * 200, 1, 3 + this.rnd() * 3); break;
-        case 'bossFell': this.cheer = 1.6; this.shake(0.5); for (let i = 0; i < 24; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 120, e.y - this.rnd() * 80, (this.rnd() - 0.5) * 200, -this.rnd() * 200, 1.2, 5 + this.rnd() * 4); break;
+        case 'bossFell': this.cheer = 1.6; this.shake(0.5); this.emphasise(e.x, e.y - 40, 0.1, 1.1); this.stir.add(e.x, e.y + 40, 2); this.shakeTrees(w, e.x, 5); for (let i = 0; i < 24; i++) this.add('spark', e.x + (this.rnd() - 0.5) * 120, e.y - this.rnd() * 80, (this.rnd() - 0.5) * 200, -this.rnd() * 200, 1.2, 5 + this.rnd() * 4); break;
         case 'leaf': for (let i = 0; i < 5; i++) this.add('spark', e.x, e.y, (this.rnd() - 0.5) * 120, -this.rnd() * 120, 0.5, 3); break;
         case 'lantern': this.cheer = 0.9; for (let i = 0; i < 8; i++) this.add('spark', e.x, e.y - 50, (this.rnd() - 0.5) * 60, -this.rnd() * 80, 1, 3); break;
         case 'gate': case 'tower': this.shake(0.25); this.puff(e.x + 20, e.y + 100, 12, 60, 100); break;
@@ -238,10 +274,19 @@ export class Juice {
       fly = { x: cx + Math.sin(k * 1.3) * 34 + (k < 1 ? (1 - k) * 160 : 0), y: cy - 16 + Math.sin(k * 2.7) * 12 - (k < 1 ? (1 - k) * 80 : 0), flap: k * 22 };
     }
     this.cheer = Math.max(0, this.cheer - dt);
+    this.reactT = Math.max(0, this.reactT - dt);
+    this.stir.step(dt); this.focus.t += dt;
+    if (this.reactT === 0) this.reactKind = null;
+    // ready: standing near a creep or a boss that is up, he sets his feet and brings his hands up (and does not doze)
+    const cx = p.x + p.w / 2;
+    const foeNear = w.foes.some((f) => f.deadT === 0 && Math.abs(f.x + f.w / 2 - cx) < REACT.ready && Math.abs(f.y - p.y) < 160)
+      || (!!w.boss && w.boss.state !== 'fallen' && Math.abs(w.boss.x + w.boss.w / 2 - cx) < REACT.ready * 1.6);
+    const ready = playing && foeNear && p.onGround && Math.abs(p.vx) < 30 && !p.atk;
+    if (ready) this.idle = Math.min(this.idle, 2.9);
     this.look = {
       sx: 1 - stretch * 0.6, sy: 1 + stretch + breath - (asleep ? 0.08 : 0) - (this.wake > 0 ? -0.06 : 0),
       idle: this.idle, face: lookPhase === 1 ? (-p.face as 1 | -1) : fly ? (fly.x > p.x + p.w / 2 ? 1 : -1) : 0, asleep,
-      gentle: !this.prefs.flash, fly, cheer: this.cheer,
+      gentle: !this.prefs.flash, fly, cheer: this.cheer, react: this.reactKind ?? (ready ? 'ready' : null),
     };
     if (asleep && playing) { this.trail += dt; if (this.trail > 1.1) { this.trail = 0; this.add('z', p.x + p.w / 2 + 10, p.y - 4, 18, -26, 2, 10 + this.rnd() * 4, 'z'); } }
     // leaves shed as he runs flat out, and drip from him when he is badly hurt

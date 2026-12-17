@@ -79,7 +79,8 @@ let vignette: { e: Ending; t: number; fresh: boolean } | null = null;
 let splitT = 0;
 const mood = new MoodTracker();
 import { nightOver, captionInk } from './chase-art';
-import { VIEW, SEE, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, overlays, type Layers } from './draw';
+import { surfaceUnder, STEP_SOUND, type Surface } from './surface';
+import { VIEW, SEE, ZOOM, setCastKeyLabel, buildLayers, drawWorld, drawHud, drawBanner, drawCard, drawArrival, drawLeaving, drawSprig, drawNpcOnly, gearIcon, overlays, type Layers } from './draw';
 import {
   loadSave, writeSave, newSave, exportSave, importSave, restoreBackup, statsOf, gainSap, sapProgress, offerUpgrades, chooseUpgrade, needsPath, choosePath, formOf,
   buy, equip, canBuy, itemOf, SAP, UPGRADES, MAINS, RANGEDS, CHARMS, ARMOURS, SPELLS, GROWTH, MAX_LEVEL, picksOf,
@@ -380,9 +381,26 @@ const sfx = {
 };
 
 // ── what happens in a run feeds the save ──
+/** His feet: a footfall each half-stride on the ground, sounding of what he runs on; and the grapple's line creaking in. */
+let lastFoot = 0, reelLen = 0, reelT = 0;
+function footfall(sf: Surface, loud = 1) {
+  const S = STEP_SOUND[sf];
+  sfx.noise(S.dur * (loud > 1 ? 1.6 : 1), S.f * (0.9 + Math.random() * 0.2), S.gain * loud);
+  if (S.knock) sfx.tone(S.knock, S.knock * 0.7, 0.05, 'triangle', S.gain * 0.8 * loud);
+}
+function feetAndLine(w: World) {
+  const p = w.player, foot = Math.floor(p.stride / Math.PI);
+  if (p.onGround && !p.burrow && Math.abs(p.vx) > 20) { if (foot !== lastFoot) footfall(surfaceUnder(w)); }
+  lastFoot = foot;
+  const sw = p.swing;
+  if (sw?.by === 'grapple' && sw.len < reelLen - 0.5) { reelT += DT; if (reelT > 0.07) { reelT = 0; sfx.tone(1500, 1150, 0.025, 'square', 0.01); } }
+  reelLen = sw?.len ?? 0;
+}
+
 function onEvents(w: World) {
   const mul = w.stats.sapMul;
   juice.events(w);
+  feetAndLine(w);
   if (juice.prefs.numbers) for (const e of w.events) {
     if ((e.kind === 'hit' || e.kind === 'bossHit') && e.v) w.floats.push({ x: e.x + (Math.random() - 0.5) * 16, y: e.y - 8, text: String(Math.round(e.v * 10) / 10), t: 0.4 });
   }
@@ -405,7 +423,7 @@ function onEvents(w: World) {
       case 'leap': sfx.noise(0.2, 900, 0.06); break;
       case 'lost': sfx.tone(520, 160, 0.9, 'triangle', 0.05); break;
       case 'gift': sfx.chord([523, 659, 784]); break;
-      case 'land': sfx.noise(0.06, 400, 0.08); break;
+      case 'land': footfall(surfaceUnder(w), 1.8 + Math.min(1, (e.n ?? 0) / 800)); break;
       case 'lash': {
         // each attack has its own whoosh (a little different every time), and the heavy ones a low note under it
         const A = ATTACKS[(e.id as AttackId) ?? 'lash1'] ?? ATTACKS.lash1, v = 0.92 + Math.random() * 0.16;
@@ -849,6 +867,7 @@ function debugOverlay(cx: number, cy: number) {
     `draw ${((p.draw ?? 0) * 100).toFixed(0)}% · dash ${p.dash ? 'on' : '—'} cd ${((p.dashCd ?? 0) * 1000).toFixed(0)}ms dodge ${((p.dodge ?? 0) * 1000).toFixed(0)}ms`,
     `air attacks ${p.airAtk ?? 0} · bounces ${p.bounces ?? 0} · ${p.onGround ? 'ground' : 'air'} vx ${p.vx.toFixed(0)} vy ${p.vy.toFixed(0)}`,
     `style ${w.style.pts.toFixed(0)} ${RANKS[rankOf(w.style.pts)]} · tokens ${w.style.tokens.map((x) => x.tok).join(' ') || '—'} · counter ${((p.counter ?? 0) * 1000).toFixed(0)}ms · sling ${((p.slingHold ?? 0) * 1000).toFixed(0)}ms aim ${(p.aim ?? 0).toFixed(2)}`,
+    `grapple ${p.hook ? p.hook.kind : '—'} cd ${((p.grappleCd ?? 0) * 1000).toFixed(0)}ms${p.zip ? ' zipping' : ''} · wall ${p.wall ?? 0} · pose ${juice.look.react ?? '—'} · zoom ${juice.zoom().k.toFixed(3)} · under ${surfaceUnder(w)} · grass ${juice.stir.pulses.length}`,
   ];
   ctx.save(); ctx.font = '12px ui-monospace, Menlo, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(20,16,12,0.72)'; ctx.fillRect(8, VIEW.h - 18 * lines.length - 14, 780, 18 * lines.length + 8);
   ctx.fillStyle = '#f1e6cf'; lines.forEach((l, i) => ctx.fillText(l, 16, VIEW.h - 18 * (lines.length - i) - 2)); ctx.restore();
@@ -995,7 +1014,7 @@ function featsPanel() {
     <p class="taken">${have.length} of ${FEATS.length} earned. Feats are worked out from what you have done; they stay in this browser.</p>
     <div class="seals">${FEATS.map((f) => `<figure class="seal ${have.includes(f.id) ? 'got' : ''}"><canvas data-seal="${f.id}" width="60" height="60"></canvas><figcaption><b>${esc(f.name)}</b><small>${esc(f.text)}${f.gives ? ` Unlocks ${esc(giftName(f.gives))}.` : ''}</small></figcaption></figure>`).join('')}</div>
     <h2>Wardrobe</h2>
-    <div class="binds">${pick('scarf', ['none', 'red', 'blue', 'gold', 'moss'], 'Scarf')}${pick('crown', ['none', 'daisy', 'acorn', 'thorn'], 'Crown')}${pick('trail', ['none', 'petals', 'sparks'], 'Trail')}</div>
+    <div class="binds">${pick('scarf', ['none', 'red', 'blue', 'gold', 'moss'], 'Scarf')}${pick('crown', ['none', 'daisy', 'acorn', 'thorn'], 'Crown')}${pick('trail', ['none', 'petals', 'sparks'], 'Trail')}${pick('cloth', ['flowing', 'classic'], 'Scarf moves')}</div>
     <nav class="row"><button data-go="title" autofocus>Back</button></nav>
   </section>`;
   ui.querySelectorAll<HTMLCanvasElement>('canvas[data-seal]').forEach((c) => { const f = FEATS.find((x) => x.id === c.dataset.seal)!; sealInk(c.getContext('2d')!, f, 30, 30, have.includes(f.id)); });
@@ -1171,7 +1190,15 @@ function frame(now: number) {
 function draw(t: number) {
   ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0);
   const sh = screen === 'play' ? juice.offset(t) : { x: 0, y: 0 };
-  drawWorld(ctx, world, layers, Math.max(0, camX + sh.x), Math.max(0, camY + sh.y), t, marks(save), save.quests.sails === 'done', juice);
+  // the camera leans in on a finisher (about the blow, kept off the screen's edges), then eases back
+  const z = screen === 'play' ? juice.zoom() : null, vx0 = Math.max(0, camX + sh.x), vy0 = Math.max(0, camY + sh.y);
+  ctx.save();
+  if (z && z.k > 1) {
+    const fx = Math.max(VIEW.w * 0.2, Math.min(VIEW.w * 0.8, (z.x - vx0) * ZOOM)), fy = Math.max(VIEW.h * 0.2, Math.min(VIEW.h * 0.8, (z.y - vy0) * ZOOM));
+    ctx.translate(fx, fy); ctx.scale(z.k, z.k); ctx.translate(-fx, -fy);
+  }
+  drawWorld(ctx, world, layers, vx0, vy0, t, marks(save), save.quests.sails === 'done', juice);
+  ctx.restore();
   if (DEBUG) debugOverlay(Math.max(0, camX + sh.x), Math.max(0, camY + sh.y));
   if (juice.hurtGlow > 0 && juice.prefs.flash) {
     const g = ctx.createRadialGradient(VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.45, VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.95);
@@ -1294,7 +1321,7 @@ requestAnimationFrame(frame);
 
 // debug hooks for checking in a browser
 Object.assign(window, {
-  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __show: show, __keys: keys, __travel: travel,
+  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __cam: () => ({ x: camX, y: camY, zoom: ZOOM }), __show: show, __keys: keys, __travel: travel,
   /** Step the game by hand (for checking while the page is in the background), then draw. */
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {

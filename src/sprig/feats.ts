@@ -7,7 +7,9 @@ import type { Record_ } from './trials';
 export type Scarf = 'none' | 'red' | 'blue' | 'gold' | 'moss';
 export type Crown = 'none' | 'daisy' | 'acorn' | 'thorn';
 export type Trail = 'none' | 'petals' | 'sparks';
-export interface Style { scarf: Scarf; crown: Crown; trail: Trail }
+/** How the scarf moves: as cloth in the air (flowing), or the original drawn flutter (classic). */
+export type ScarfMove = 'flowing' | 'classic';
+export interface Style { scarf: Scarf; crown: Crown; trail: Trail; cloth: ScarfMove }
 type Gift = { scarf: Scarf } | { crown: Crown } | { trail: Trail };
 
 export interface FeatCtx { save: Save; endings: string[]; records: Record<string, Record_>; prologue: boolean }
@@ -37,7 +39,7 @@ export const FEATS: Feat[] = [
 export const earned = (c: FeatCtx) => FEATS.filter((f) => f.got(c)).map((f) => f.id);
 /** What can be worn: everything a feat has given (and 'none'). */
 export function wardrobe(have: string[]) {
-  const out = { scarf: new Set<Scarf>(['none']), crown: new Set<Crown>(['none']), trail: new Set<Trail>(['none']) };
+  const out = { scarf: new Set<Scarf>(['none']), crown: new Set<Crown>(['none']), trail: new Set<Trail>(['none']), cloth: new Set<ScarfMove>(['flowing', 'classic']) };
   for (const f of FEATS) if (f.gives && have.includes(f.id)) {
     if ('scarf' in f.gives) out.scarf.add(f.gives.scarf);
     if ('crown' in f.gives) out.crown.add(f.gives.crown);
@@ -57,15 +59,15 @@ export function newlyEarned(c: FeatCtx): Feat[] {
   return fresh;
 }
 export function loadStyle(): Style {
-  try { const v = JSON.parse(localStorage.getItem(STYLE) ?? '{}'); return { scarf: v.scarf ?? 'none', crown: v.crown ?? 'none', trail: v.trail ?? 'none' }; } catch { return { scarf: 'none', crown: 'none', trail: 'none' }; }
+  try { const v = JSON.parse(localStorage.getItem(STYLE) ?? '{}'); return { scarf: v.scarf ?? 'none', crown: v.crown ?? 'none', trail: v.trail ?? 'none', cloth: v.cloth === 'classic' ? 'classic' : 'flowing' }; } catch { return { scarf: 'none', crown: 'none', trail: 'none', cloth: 'flowing' }; }
 }
 export function saveStyle(s: Style) { try { localStorage.setItem(STYLE, JSON.stringify(s)); } catch { /* fine */ } }
 
 type C = CanvasRenderingContext2D;
-const SCARF: Record<Scarf, string> = { none: '', red: '#b03a2a', blue: '#3a6a9a', gold: '#d8a83a', moss: '#6a8a3a' };
+export const SCARF: Record<Scarf, string> = { none: '', red: '#b03a2a', blue: '#3a6a9a', gold: '#d8a83a', moss: '#6a8a3a' };
 
 /** What Sprig wears, drawn over him: x, y his feet, h his drawn height, vx how fast he goes. */
-export function wearInk(ctx: C, st: Style, x: number, y: number, h: number, face: number, vx: number, t: number) {
+export function wearInk(ctx: C, st: Style, x: number, y: number, h: number, face: number, vx: number, t: number, flowing = false) {
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (st.trail !== 'none' && Math.abs(vx) > 60) {
     for (let i = 1; i <= 5; i++) {
@@ -78,7 +80,8 @@ export function wearInk(ctx: C, st: Style, x: number, y: number, h: number, face
     const nx = x, ny = y - h * 0.62, flap = Math.sin(t * 9) * 3, back = -face;
     ctx.strokeStyle = SCARF[st.scarf]; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(nx - 6, ny); ctx.lineTo(nx + 6, ny); ctx.stroke();
-    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(nx + back * 4, ny); ctx.quadraticCurveTo(nx + back * 12, ny + 2 + flap, nx + back * (18 + Math.min(10, Math.abs(vx) / 30)), ny + 6 + flap); ctx.stroke();
+    // (a flowing scarf's tail is the cloth, drawn with Sprig in this colour)
+    if (!flowing) { ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(nx + back * 4, ny); ctx.quadraticCurveTo(nx + back * 12, ny + 2 + flap, nx + back * (18 + Math.min(10, Math.abs(vx) / 30)), ny + 6 + flap); ctx.stroke(); }
   }
   if (st.crown !== 'none') {
     const cx = x + face * 1, cy = y - h * 0.98;
