@@ -45,6 +45,8 @@ describe('the Hunt-Master', () => {
     const b = w.boss!;
     const hitOnce = () => {
       w.player.x = b.x - w.player.w - 10; w.player.y = ARENA.floor - w.player.h; w.player.face = 1; w.player.lashCd = 0; w.player.lashT = 0;
+      // the same blow each time: a fresh Root Lash, not the next in a chain
+      w.player.atk = null; w.player.comboWin = 0; w.player.chain = -1;
       const hp = b.hp; run(w, 0.02, { lash: true }); run(w, 0.25); return hp - b.hp;
     };
     b.state = 'stalk'; b.t = 0;

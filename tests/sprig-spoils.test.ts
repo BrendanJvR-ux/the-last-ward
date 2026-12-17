@@ -11,6 +11,7 @@ function felled(w: World, kind: Parameters<typeof makeFoe>[1]) {
   f.native = true; f.hp = 1; f.spawned = 99; /* no buds, so only this creep falls */ f.x = w.player.x + w.player.w + 20; f.y = 600 - f.h; f.minX = f.x - 1; f.maxX = f.x + f.w + 1; f.dir = 1;
   w.foes.push(f);
   w.player.invuln = 5; w.player.lashCd = 0; w.player.lashT = 0;
+  w.player.atk = undefined; w.player.abuf = undefined; w.player.comboWin = 0; w.player.chain = -1; // each a fresh Root Lash
   const events: World['events'] = [];
   step(w, { ...none, lash: true }, DT); events.push(...w.events);
   for (let t = 0; t < 0.3; t += DT) { step(w, none, DT); events.push(...w.events); }

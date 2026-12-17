@@ -9,6 +9,7 @@ import { plankInk, giftInk, houndInk } from './chase-art';
 import type { Look, Prefs } from './juice';
 import { secretInk } from './secrets';
 import { blightInk, blightMeter } from './blight';
+import { ATTACKS, pace, total, pierceAt, type AttackDef } from './combat';
 import { wearInk, type Style } from './feats';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
@@ -594,6 +595,12 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   const R = SPRIG_R();
   const form = S.form;
   const x = p.x + p.w / 2, y = p.y + p.h;
+  // the dash leaves washes of ink behind him, fading
+  if (p.dash) dashGhosts(ctx, p, S);
+  // where he is in an attack: winding up (0 to 1), the swing (0 to 1), and the follow-through (0 to 1)
+  const atk = p.atk ? ATTACKS[p.atk.id] : null, pk = pace(S.main);
+  const ph = atk ? { wind: Math.min(1, p.atk!.t / (atk.startup * pk)), sw: Math.max(0, Math.min(1, (p.atk!.t - atk.startup * pk) / (atk.active * pk))), rec: Math.max(0, Math.min(1, (p.atk!.t - (atk.startup + atk.active) * pk) / (atk.recovery * pk))) } : null;
+  const drawn = p.draw ?? 0;
   // drawn about a fifth larger than his body (the hitbox is unchanged), so he reads at a glance
   const size = (form === 'little' ? 0.86 : form === 'bloom' ? 1.1 : 1.05) * 1.2;
   const health = Math.max(0, Math.min(1, p.hp / S.hearts)), weak = p.hp <= 1 && S.hearts > 1;
@@ -605,12 +612,16 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   const hurt = p.invuln > S.invuln - 0.3, cheer = look?.cheer ?? 0, casting = !!S.spell && p.spellT < 0.35;
   const hop = cheer > 0 && p.onGround ? -Math.abs(Math.sin(cheer * 9)) * 7 : 0;
   ctx.translate(0, hop);
-  const lean = p.swing ? -p.swing.ang * 0.5 * p.face : hurt ? -0.22 : p.skidT ? 0.2 : p.onGround ? Math.min(1, Math.abs(p.vx) / S.runMax) * 0.07 : 0;
-  ctx.scale(face * size * (look?.sx ?? 1), size * (look?.sy ?? 1));
+  // the body follows the blow: into a lunge, back from a rising crack or a retreat, low for a sweep, tucked in a dive
+  const poseLean = atk && ph ? attackLean(atk, ph) : drawn > 0 ? -0.12 * drawn : 0;
+  const crouch = atk?.id === 'sweep' && ph ? 0.86 + 0.14 * ph.rec : drawn > 0 ? 1 - 0.06 * drawn : 1;
+  const lean = (p.swing ? -p.swing.ang * 0.5 * p.face : hurt ? -0.22 : p.skidT ? 0.2 : p.dash ? 0.28 : p.onGround ? Math.min(1, Math.abs(p.vx) / S.runMax) * 0.07 : 0) + poseLean;
+  ctx.scale(face * size * (look?.sx ?? 1), size * (look?.sy ?? 1) * crouch);
   ctx.rotate(lean);
   const air = !p.onGround, rising = p.vy < 0;
   const s = p.stride, run = Math.abs(p.vx) > 20 && !air;
-  const lash = p.lashT > 0 ? p.lashT / S.main.dur : 0;
+  const lash = atk ? Math.min(1, p.atk!.t / (total(atk) * pk)) : p.lashT > 0 ? p.lashT / S.main.dur : 0;
+  const whipping = S.main.id === 'whip' && !!atk && !!ph;
   const shot = !lash && p.slingT < 0.25 ? p.slingT / 0.25 : 0;
   const stream = Math.min(1, Math.abs(p.vx) / S.runMax) + (air ? 0.4 : 0);
   const stout = form === 'knight' ? 1.15 : 1;
@@ -622,7 +633,7 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
     for (let i = 0; i < n; i++) leafShape(ctx, -2, -28 + i * 3, Math.PI + 0.4 + i * 0.2 - stream * 0.5 - droop + Math.sin(t * (6 + i * 1.3) + i * 2.1) * (0.05 * stream + 0.035), ((form === 'bloom' ? 17 : 14) - i * 2) * (1 - droop * 0.15));
   }
   // carried weapon on the back
-  if (!lash) carried(ctx, S.main.id);
+  if (!lash && !drawn) carried(ctx, S.main.id);
   // legs
   const cl = p.y * 0.09;
   const legs: [number, number][] = p.climbing ? [[-4, -Math.max(0, Math.sin(cl)) * 8], [5, -Math.max(0, -Math.sin(cl)) * 8]] : p.swing ? [[-2, 0], [4, -2]] : air
@@ -637,7 +648,7 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   const bh = cheer > 0 ? { x: -12, y: -52 } : p.climbing ? { x: -1, y: -48 - Math.sin(cl) * 6 } : hurt ? { x: -15, y: -38 } : { x: -11 - back, y: -15 };
   const be = { x: (-4 + bh.x) / 2 - 3, y: (-28 + bh.y) / 2 + 1 };
   segs.push({ x1: -4, y1: -28, x2: be.x, y2: be.y, w: 2.4 }, { x1: be.x, y1: be.y, x2: bh.x, y2: bh.y, w: 1.8 });
-  const hand = p.swing ? { x: 6, y: -52 } : lash ? mainHand(S.main.id, lash)
+  const hand = p.swing ? { x: 6, y: -52 } : whipping ? whipHand(atk!, ph!) : drawn > 0 ? { x: -6 - drawn * 4, y: -30 } : lash ? mainHand(S.main.id, lash)
     : shot ? (S.ranged.id === 'sling' ? (shot < 0.35 ? { x: 2, y: -48 } : { x: 15, y: -40 + shot * 8 }) : { x: 16, y: -33 })
     : p.climbing ? { x: 6, y: -48 + Math.sin(cl) * 6 } : hurt ? { x: 16, y: -42 } : casting ? { x: 11, y: -55 } : cheer > 0 ? { x: 12, y: -54 }
       : air ? { x: 12, y: -34 } : { x: 12, y: -22 + (run ? -back * 0.4 : 0) };
@@ -673,7 +684,9 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
   }
   // weapons in use
   if (shot) rangedInHand(ctx, S.ranged.id, hand, shot);
-  if (lash) mainInUse(ctx, S, hand, lash, R);
+  if (whipping) whipArc(ctx, hand, atk!, ph!, R, S.main.reach / 1.05, p.atk!.draw);
+  else if (lash) mainInUse(ctx, S, hand, lash, R);
+  else if (drawn > 0) drawnWhip(ctx, hand, drawn, t);
   if (p.bark) barkShell(ctx, p.bark, t);
   ctx.restore();
 }
@@ -893,6 +906,100 @@ export function shotInk(ctx: C, kind: RangedId, x: number, y: number, vx: number
     ctx.rotate(spin * 1.4);
     const b = () => { ctx.beginPath(); ctx.moveTo(-9, 4); ctx.quadraticCurveTo(-4, -4, 0, -5); ctx.quadraticCurveTo(4, -4, 9, 4); ctx.quadraticCurveTo(4, -1, 0, -2); ctx.quadraticCurveTo(-4, -1, -9, 4); ctx.closePath(); };
     ctx.fillStyle = PAPER; b(); ctx.fill(); hatch(ctx, b, [-9, -5, 18, 10], 0.3, 1.1, 0.3, INK2); ctx.strokeStyle = INK; ctx.lineWidth = 0.9; b(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** How far the body leans for each attack, through its wind-up, swing and follow-through. */
+function attackLean(A: AttackDef, ph: { wind: number; sw: number; rec: number }): number {
+  const swing = ph.sw > 0 ? 1 - ph.rec : ph.wind * 0.4;
+  switch (A.id) {
+    case 'lash3': return ph.sw > 0 ? 0.3 * (1 - ph.rec) : -0.25 * ph.wind;
+    case 'lash2': return 0.16 * swing;
+    case 'rise': case 'sky': return -0.22 * swing;
+    case 'sweep': return 0.3 * swing;
+    case 'retreat': return -0.24 * swing;
+    case 'pierce': return 0.22 * swing;
+    case 'plunge': return 0.35;
+    default: return 0.1 * swing;
+  }
+}
+/** The whip hand: drawn back over the shoulder in the wind-up, thrown along the line of the swing. */
+function whipHand(A: AttackDef, ph: { wind: number; sw: number; rec: number }): { x: number; y: number } {
+  const [a0, a1] = A.arc, e = 1 - Math.pow(1 - ph.sw, 3);
+  const ang = ph.sw > 0 ? a0 + (a1 - a0) * e : a0 - 0.35 * ph.wind;
+  return { x: 4 + Math.cos(ang) * 13, y: -30 + Math.sin(ang) * 11 };
+}
+/**
+ * The Root Whip in an attack: its tip sweeps from one angle to another (each attack its own), the lash trailing behind
+ * the sweep and snapping straight at the end, with a fading brush-trail of where the tip has just been.
+ */
+function whipArc(ctx: C, hand: { x: number; y: number }, A: AttackDef, ph: { wind: number; sw: number; rec: number }, R: () => number, reach: number, draw: number) {
+  const [a0, a1, len] = A.arc, ease = (u: number) => 1 - Math.pow(1 - u, 3);
+  const full = reach * (A.id === 'pierce' ? pierceAt(draw).reach / 1.05 : len);
+  const angAt = (u: number) => a0 + (a1 - a0) * ease(u);
+  let ang: number, L: number;
+  if (ph.sw <= 0) { ang = a0 - 0.35 * ph.wind; L = full * 0.3; } // coiled back
+  else if (ph.sw < 1) { ang = angAt(ph.sw); L = full * (0.35 + 0.65 * Math.min(1, ph.sw * 1.7)); } // cracking out
+  else { ang = a1 + (a1 - a0) * 0.06 * Math.sin(ph.rec * 9) * (1 - ph.rec); L = full * (1 - ph.rec * 0.55); } // the follow-through settles
+  const tip = { x: hand.x + Math.cos(ang) * L, y: hand.y + Math.sin(ang) * L };
+  // the lash lags behind the way it is sweeping, then pulls straight
+  const lag = ph.sw > 0 && ph.sw < 1 ? -(a1 - a0) * 0.45 * (1 - ph.sw) : ph.sw <= 0 ? 0.6 : 0.1 * (1 - ph.rec);
+  const mid = { x: hand.x + Math.cos(ang + lag) * L * 0.55, y: hand.y + Math.sin(ang + lag) * L * 0.55 - (A.id === 'pierce' ? 0 : 6) };
+  // the trail: where the tip was a moment ago, as fading dry-brush arcs
+  if (ph.sw > 0 && ph.sw < 1 && Math.abs(a1 - a0) > 0.2) {
+    ctx.save(); ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const u0 = Math.max(0, ph.sw - 0.45 + i * 0.1), u1 = ph.sw;
+      ctx.strokeStyle = `rgba(58,34,18,${0.12 + i * 0.08})`; ctx.lineWidth = 5 - i * 1.5;
+      ctx.beginPath();
+      for (let j = 0; j <= 8; j++) { const u = u0 + (u1 - u0) * (j / 8), aa = angAt(u), r = full * (0.94 - i * 0.04); const px = hand.x + Math.cos(aa) * r, py = hand.y + Math.sin(aa) * r; if (j) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const N = 22, at = (u: number) => [(1 - u) * (1 - u) * hand.x + 2 * u * (1 - u) * mid.x + u * u * tip.x, (1 - u) * (1 - u) * hand.y + 2 * u * (1 - u) * mid.y + u * u * tip.y];
+  ctx.lineCap = 'round';
+  const thick = A.weight === 2 ? 1.25 : 1;
+  for (const [col, extra] of [[INK, 1], [BARK, 0]] as [string, number][]) {
+    ctx.strokeStyle = col;
+    for (let i = 0; i < N; i++) { const [a, b] = at(i / N), [c, d] = at((i + 1) / N); ctx.lineWidth = Math.max(0.4, 2.6 * thick * (1 - i / N)) + extra; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+  }
+  // the crack at the tip as the swing lands, and thorns along a heavy lash
+  if (ph.sw >= 0.6 && ph.rec < 0.25) {
+    ctx.strokeStyle = INK; ctx.lineWidth = 0.9;
+    const n = A.weight === 2 ? 9 : 6, r1 = A.weight === 2 ? 11 : 7;
+    for (let i = 0; i < n; i++) { const a = i * (6.28 / n) + R(); ctx.beginPath(); ctx.moveTo(tip.x + Math.cos(a) * 3, tip.y + Math.sin(a) * 3); ctx.lineTo(tip.x + Math.cos(a) * r1, tip.y + Math.sin(a) * r1); ctx.stroke(); }
+  }
+  if (A.weight >= 1 && ph.sw > 0) {
+    ctx.fillStyle = INK;
+    for (let i = 3; i < 9; i++) { const [a, b] = at(i / 10), [c, d] = at(i / 10 + 0.02); const nx = -(d - b), ny = c - a, m = Math.hypot(nx, ny) || 1; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a + nx / m * 4, b + ny / m * 4); ctx.lineTo(c, d); ctx.closePath(); ctx.fill(); }
+  }
+}
+/** Holding the attack: the whip wound back in loops, tighter and brighter as the draw fills. */
+function drawnWhip(ctx: C, hand: { x: number; y: number }, d: number, t: number) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const r = 9 - i * 2 - d * 2, cx = hand.x - 6 - i * 2, cy = hand.y - 4 + i;
+    ctx.lineWidth = 1.6 - i * 0.3; ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.6, 0.3 + t * (2 + d * 6), 0, Math.PI * 1.7); ctx.stroke();
+  }
+  if (d >= 1) {
+    // fully drawn: a gold glint at the hand
+    ctx.strokeStyle = GOLD; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 4; i++) { const a = i * 1.57 + t * 3; ctx.beginPath(); ctx.moveTo(hand.x + Math.cos(a) * 3, hand.y + Math.sin(a) * 3); ctx.lineTo(hand.x + Math.cos(a) * 8, hand.y + Math.sin(a) * 8); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+/** Washes of ink where he was a moment ago in a dash: his outline, fading behind him. */
+function dashGhosts(ctx: C, p: Player, S: Stats) {
+  const d = p.dash!, k = Math.min(1, d.t / 0.16), h = S.body.h * 1.2;
+  ctx.save();
+  for (let i = 1; i <= 3; i++) {
+    const gx = p.x + p.w / 2 - d.dir * i * 15 * (0.4 + k), gy = p.y + p.h;
+    ctx.globalAlpha = 0.22 / i;
+    ctx.fillStyle = '#5b4a3a';
+    ctx.beginPath(); ctx.ellipse(gx, gy - h * 0.45, 8, h * 0.38, d.dir * 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(gx + d.dir * 4, gy - h * 0.82, 9, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }

@@ -1,7 +1,7 @@
 // Sprig's controls: which keys do what, chosen by the player and kept in the browser. Pure apart from load/save.
 // Each action has two slots (a key and a spare). Escape always pauses and closes panels, and cannot be taken.
 
-export type Action = 'left' | 'right' | 'jump' | 'up' | 'down' | 'lash' | 'sling' | 'cast' | 'root' | 'use' | 'journal' | 'pause' | 'sound';
+export type Action = 'left' | 'right' | 'jump' | 'up' | 'down' | 'dash' | 'lash' | 'sling' | 'cast' | 'root' | 'use' | 'journal' | 'pause' | 'sound';
 export type Bindings = Record<Action, [string | null, string | null]>;
 
 /** The actions in the order the Controls panel lists them, with what each is called there. */
@@ -9,9 +9,10 @@ export const ACTIONS: { id: Action; name: string }[] = [
   { id: 'left', name: 'Run left' },
   { id: 'right', name: 'Run right' },
   { id: 'jump', name: 'Jump' },
-  { id: 'up', name: 'Climb up' },
-  { id: 'down', name: 'Climb down' },
-  { id: 'lash', name: 'Close weapon' },
+  { id: 'up', name: 'Climb up, aim up' },
+  { id: 'down', name: 'Climb down, aim down' },
+  { id: 'dash', name: 'Dash, dodge' },
+  { id: 'lash', name: 'Close weapon (hold to draw)' },
   { id: 'sling', name: 'Ranged weapon' },
   { id: 'cast', name: 'Cast spell' },
   { id: 'root', name: 'Root ability (seeds, bridges)' },
@@ -23,7 +24,7 @@ export const ACTIONS: { id: Action; name: string }[] = [
 
 export function defaultBindings(): Bindings {
   return {
-    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['Space', 'KeyZ'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
+    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['Space', 'KeyZ'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], dash: ['ShiftLeft', 'ShiftRight'],
     lash: ['KeyX', 'KeyJ'], sling: ['KeyC', 'KeyK'], cast: ['KeyV', 'KeyL'], root: ['KeyF', 'KeyI'], use: ['KeyE', 'Enter'],
     journal: ['KeyQ', 'Tab'], pause: ['KeyP', null], sound: ['KeyM', null],
   };
@@ -44,9 +45,12 @@ export const codesOf = (b: Bindings, a: Action) => b[a].filter((c): c is string 
 /** The action a key does, if any. */
 export const actionOf = (b: Bindings, code: string): Action | null => (Object.keys(b) as Action[]).find((a) => b[a].includes(code)) ?? null;
 
-/** Up also jumps when Sprig is not on a ladder, as it always has: the keys that jump depend on whether he climbs. */
-export function jumpCodes(b: Bindings, climbing: boolean): string[] {
-  return climbing ? codesOf(b, 'jump') : [...codesOf(b, 'jump'), ...codesOf(b, 'up')];
+/**
+ * Whether Up also jumps (off a ladder). It used to, always; now Up aims (Up + attack strikes upward), so it is a setting,
+ * off by default. The keys that jump depend on that and on whether he climbs.
+ */
+export function jumpCodes(b: Bindings, climbing: boolean, upJumps = false): string[] {
+  return climbing || !upJumps ? codesOf(b, 'jump') : [...codesOf(b, 'jump'), ...codesOf(b, 'up')];
 }
 
 const NAMES: Record<string, string> = {
@@ -78,6 +82,11 @@ export function loadBindings(): Bindings {
     for (const a of Object.keys(d) as Action[]) {
       const s = saved[a];
       if (Array.isArray(s) && s.length === 2 && s.every((c) => c === null || (typeof c === 'string' && !RESERVED.has(c)))) d[a] = [s[0], s[1]];
+    }
+    // an action new since the keys were saved keeps its default keys only where the player has not used them elsewhere
+    for (const a of Object.keys(d) as Action[]) {
+      if (Array.isArray(saved[a])) continue;
+      d[a] = d[a].map((c) => c && (Object.keys(d) as Action[]).some((o) => o !== a && Array.isArray(saved[o]) && d[o].includes(c)) ? null : c) as [string | null, string | null];
     }
     return d;
   } catch { return d; }

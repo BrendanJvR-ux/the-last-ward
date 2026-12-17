@@ -3,7 +3,7 @@
 // X/J for the close weapon, C/K for the ranged one, V/L to cast a spell, Q or Tab for the journal. Progress is kept in this browser.
 import './sprig.css';
 import { Ambience } from '../audio';
-import { step, vineTarget, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
+import { step, vineTarget, attackBox, BOSSES, type World, type Input, type Player, type NpcId, type BossKind } from './world';
 import { enterArea, ENTRIES } from './areas';
 import { talk, marks } from './talk';
 import { NPC_NAME, setUseKeyLabel } from './scenery';
@@ -17,6 +17,10 @@ import { MoodTracker } from './mood';
 import { GhostTape, GhostPlayer, loadGhost, saveGhost, floorFor, byScore, TrialRun, chaseWorld, courseFor, noteRun, loadRecords, parseChallenge, challengeLink, drawResultCard, fmtTime, finishOf, randomSeed, dailySeed, weeklySeed, dateKey, validSeed, recordKey, TRIAL_NAME, COURSE, type TrialKind, type Challenge } from './trials';
 import { Clip, saveBlob } from './clip';
 import { Pads, moveFocus } from './pad';
+import { ATTACKS, pace, stageOf, type AttackId } from './combat';
+/** The developer overlay, off unless the page is opened with ?debug: hitboxes, hurtboxes, the combat state, and the frame rate. */
+const DEBUG = new URLSearchParams(location.search).has('debug');
+let fps = 60;
 import { MetricsLog } from './metrics';
 const pads = new Pads();
 /** What the gamepad holds this frame (merged with the keys and the touch pad). */
@@ -251,7 +255,7 @@ labelKeys();
 // on a ladder, Up climbs rather than jumps
 const input = (): Input => {
   const climbing = world.player.climbing;
-  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || gpHeld.has('jump') || jumpCodes(binds, climbing).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root') };
+  return { left: held('left'), right: held('right'), jump: padHeld.has('jump') || gpHeld.has('jump') || jumpCodes(binds, climbing, juice.prefs.upJump).some((c) => keys.has(c)), lash: held('lash'), sling: held('sling'), up: held('up'), down: held('down'), interact: held('use'), cast: held('cast'), root: held('root'), dash: held('dash') };
 };
 window.addEventListener('keydown', (e) => {
   sound.unlock(); sfx.unlock();
@@ -396,7 +400,16 @@ function onEvents(w: World) {
       case 'lost': sfx.tone(520, 160, 0.9, 'triangle', 0.05); break;
       case 'gift': sfx.chord([523, 659, 784]); break;
       case 'land': sfx.noise(0.06, 400, 0.08); break;
-      case 'lash': sfx.noise(0.18, 2400, 0.1); break;
+      case 'lash': {
+        // each attack has its own whoosh (a little different every time), and the heavy ones a low note under it
+        const A = ATTACKS[(e.id as AttackId) ?? 'lash1'] ?? ATTACKS.lash1, v = 0.92 + Math.random() * 0.16;
+        sfx.noise(A.sound.d, A.sound.f * v, 0.1); if (A.sound.tone) sfx.tone(A.sound.tone * v, A.sound.tone * 0.6, A.sound.d, 'triangle', 0.05);
+        break;
+      }
+      case 'dash': sfx.noise(0.14, 1700, 0.07); sfx.tone(420, 260, 0.1, 'triangle', 0.03); break;
+      case 'drawn': sfx.tone(660, 990, 0.12, 'triangle', 0.05); break;
+      case 'plunge': sfx.tone(80, 40, 0.4, 'sine', 0.14); sfx.noise(0.3, 400, 0.14); break;
+      case 'thornBounce': sfx.tone(300 + (e.n ?? 1) * 40, 820, 0.2, 'triangle', 0.08); sfx.noise(0.06, 2600, 0.06); break;
       case 'sling': sfx.noise(0.12, 1500, 0.07); sfx.tone(520, 880, 0.1, 'triangle', 0.04); break;
       case 'thud': sfx.noise(0.05, 600, 0.05); break;
       case 'arena': banner = { text: BOSSES[(e.id as BossKind) ?? 'huntmaster'].wake, t: 3 }; hornCall(); break;
@@ -411,7 +424,7 @@ function onEvents(w: World) {
       case 'block': sfx.tone(1400, 1100, 0.12, 'square', 0.04); sfx.noise(0.04, 3000, 0.06); break;
       case 'throw': sfx.noise(0.16, 1800, 0.06); break;
       case 'bud': sfx.tone(500, 760, 0.12, 'triangle', 0.04); break;
-      case 'hit': sfx.tone(180, 90, 0.12, 'square', 0.06); sfx.noise(0.05, 900, 0.12); break;
+      case 'hit': { const hv = e.n ?? 0, v = 0.94 + Math.random() * 0.12; sfx.tone((hv ? 140 : 180) * v, 70, 0.12 + hv * 0.05, 'square', 0.06); sfx.noise(0.05 + hv * 0.04, (hv ? 600 : 900) * v, 0.12 + hv * 0.03); break; }
       case 'fell': sfx.tone(240, 70, 0.3, 'triangle', 0.08); addSap(e.sap ?? Math.round(SAP[e.foe ?? 'levy'] * mul)); break;
       case 'nectar': sfx.tone(660, 990, 0.2, 'sine', 0.07); setTimeout(() => sfx.tone(990, 1320, 0.25, 'sine', 0.05), 90); break;
       case 'chain': banner = { text: e.n! >= 6 ? 'Hunt chain! Sap ×3' : 'Hunt chain! Sap ×2', t: 1.8 }; sfx.chord(e.n! >= 6 ? [523, 659, 784] : [440, 554]); break;
@@ -516,7 +529,7 @@ function titlePanel() {
       <button data-go="sprig">${esc(FORM_NAME[formOf(save)])}<small>level, growth, upgrades and gear</small></button>
       <button data-go="controls">Controls<small>choose your own keys</small></button>
     </nav>
-    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell${save.bosses.includes('pincushion') ? ` · ${esc(keysFor(binds, 'root'))} roots` : ''} · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
+    <p class="keys">${esc(keysFor(binds, 'left'))} / ${esc(keysFor(binds, 'right'))} run · ${esc(keysFor(binds, 'jump'))} jump · ${esc(keysFor(binds, 'dash'))} dash · ${esc(keysFor(binds, 'up'))} / ${esc(keysFor(binds, 'down'))} climb and aim · ${esc(keysFor(binds, 'use'))} talk, open, use doors · ${esc(keysFor(binds, 'lash'))} ${esc(MAINS[save.equip.main].name.toLowerCase())} · ${esc(keysFor(binds, 'sling'))} ${esc(RANGEDS[save.equip.ranged].name.toLowerCase())} · ${esc(keysFor(binds, 'cast'))} spell${save.bosses.includes('pincushion') ? ` · ${esc(keysFor(binds, 'root'))} roots` : ''} · ${esc(keysFor(binds, 'journal'))} journal · ${esc(keysFor(binds, 'pause'))} pause · ${esc(keysFor(binds, 'sound'))} sound</p>
   </section>`;
   wire(); portraits();
 }
@@ -761,6 +774,11 @@ function teach(w: World) {
   if (S.bark && w.thorns.some((t) => Math.abs(t.x - cx) < 300)) once('bark', `Hold ${keysFor(binds, 'down')} to raise bark against thorns`);
   if (S.seeds && !p.onGround && p.vy > 0) once('seeds', `In the air, ${keysFor(binds, 'root')} plants a seed to stand on`);
   if (w.blooms.some((b) => Math.abs(b.x + b.w / 2 - (p.x + p.w / 2)) < 260)) once('bloom', `Land on the protea to bounce: hold ${keysFor(binds, 'jump')} to go higher`);
+  // the whip's moves, taught as the first creeps come near, then once more a little later
+  const L = keysFor(binds, 'lash'), foe = w.foes.find((f) => f.deadT === 0 && Math.abs(f.x + f.w / 2 - cx) < 320 && Math.abs(f.y - p.y) < 160);
+  if (foe) once('combo', `${L} three times is a chain that ends in a heavy blow · ${keysFor(binds, 'up')} or ${keysFor(binds, 'down')} with ${L} aims it`);
+  else if (taught.has('combo') && w.foes.some((f) => f.deadT === 0 && Math.abs(f.x - cx) < 600)) once('draw', `Hold ${L} to draw the whip back, let go for a Piercing Vine · ${keysFor(binds, 'dash')} dashes through what is thrown`);
+  if (!p.onGround && p.vy > 200 && taught.has('draw')) once('plunge', `In the air, ${keysFor(binds, 'down')} with ${L} dives: strike a foe to bounce off it`);
 }
 /** Screen shake, flashes and how far the camera leads: each one click to change, kept between visits. */
 function comfortRows(P: Prefs) {
@@ -769,11 +787,37 @@ function comfortRows(P: Prefs) {
     + row('flash', 'Flashes', P.flash ? 'On' : 'Off')
     + row('camera', 'Camera movement', P.camera === 1 ? 'Full' : 'Calm')
     + row('timer', 'Speedrun timer', P.timer ? 'On' : 'Off')
+    + row('upJump', 'Up also jumps', P.upJump ? 'On' : 'Off (Up aims)')
     + row('contrast', 'High-contrast cues', P.contrast ? 'On' : 'Off')
     + row('touch', 'Touch pad: run buttons', P.touch === 'std' ? 'Left' : 'Right')
     + row('big', 'Touch buttons', P.big ? 'Large' : 'Normal')
     + row('full', 'Full screen', document.fullscreenElement ? 'On' : 'Off')
     + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off');
+}
+/** ?debug: boxes over the world (red: the live attack; orange: one not yet live; green: Sprig; blue: foes and the boss)
+ *  and the state of the combat in the corner. For tuning only: never shown otherwise. */
+function debugOverlay(cx: number, cy: number) {
+  const w = world, p = w.player, k = VIEW.w / SEE.w;
+  ctx.save(); ctx.scale(k, VIEW.h / SEE.h); ctx.translate(-cx, -cy); ctx.textAlign = 'left';
+  const box = (r: { x: number; y: number; w: number; h: number }, col: string) => { ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.strokeRect(r.x, r.y, r.w, r.h); };
+  box(p, (p.dodge ?? 0) > 0 ? '#8a8a8a' : '#2e8b3a');
+  for (const f of w.foes) if (f.deadT === 0) { box(f, '#2a5bd7'); ctx.fillStyle = '#2a5bd7'; ctx.font = '10px monospace'; ctx.fillText(`${f.kind} ${f.hp.toFixed(1)}${f.hurtT > 0 ? ' hurt' : ''}${f.juggle ? ` j${f.juggle}` : ''}`, f.x, f.y - 4); }
+  if (w.boss) { box(w.boss, '#2a5bd7'); ctx.fillStyle = '#2a5bd7'; ctx.font = '11px monospace'; ctx.fillText(`${w.boss.kind} ${w.boss.state} ${w.boss.hp.toFixed(1)}/${w.boss.maxHp}`, w.boss.x, w.boss.y - 6); }
+  if (p.atk) {
+    const A = ATTACKS[p.atk.id], st = stageOf(A, p.atk.t, pace(w.stats.main));
+    box(attackBox(p, w.stats, A, p.atk.draw), st === 'active' ? '#d11' : '#e8901a');
+  }
+  ctx.restore();
+  const A = p.atk ? ATTACKS[p.atk.id] : null;
+  const lines = [
+    `${fps.toFixed(0)} fps · ${juice.count} bits · ${w.foes.length} foes`,
+    `attack ${A ? `${A.name} ${stageOf(A, p.atk!.t, pace(w.stats.main))} ${(p.atk!.t * 1000).toFixed(0)}ms hit ${p.atk!.hit.length}` : '—'}`,
+    `chain ${p.chain ?? -1} window ${((p.comboWin ?? 0) * 1000).toFixed(0)}ms · buffer ${p.abuf ? `${(p.abuf.t * 1000).toFixed(0)}ms${p.abuf.up ? ' up' : ''}${p.abuf.down ? ' down' : ''}${p.abuf.back ? ' back' : ''}` : '—'}`,
+    `draw ${((p.draw ?? 0) * 100).toFixed(0)}% · dash ${p.dash ? 'on' : '—'} cd ${((p.dashCd ?? 0) * 1000).toFixed(0)}ms dodge ${((p.dodge ?? 0) * 1000).toFixed(0)}ms`,
+    `air attacks ${p.airAtk ?? 0} · bounces ${p.bounces ?? 0} · ${p.onGround ? 'ground' : 'air'} vx ${p.vx.toFixed(0)} vy ${p.vy.toFixed(0)}`,
+  ];
+  ctx.save(); ctx.font = '12px ui-monospace, Menlo, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = 'rgba(20,16,12,0.72)'; ctx.fillRect(8, VIEW.h - 18 * lines.length - 14, 470, 18 * lines.length + 8);
+  ctx.fillStyle = '#f1e6cf'; lines.forEach((l, i) => ctx.fillText(l, 16, VIEW.h - 18 * (lines.length - i) - 2)); ctx.restore();
 }
 /** The playtest notes, as a small table: kept in this browser, never sent. */
 function metricsHtml() {
@@ -799,7 +843,7 @@ function controlsPanel(note = '') {
     <div class="binds">${ACTIONS.map(({ id, name }) => `<div class="bind"><span>${esc(name)}</span>${slot(id, 0)}${slot(id, 1)}</div>`).join('')}</div>
     <h2>Comfort</h2>
     <div class="binds">${comfortRows(juice.prefs)}</div>
-    <p class="taken">Gamepad: ${pads.name ? `connected (${esc(pads.name.slice(0, 40))})` : 'none found (press a button on it)'}. Stick or d-pad to run and climb · A jump · X whip · B sling · Y spell · RB roots · LB use · Start pause · Back journal.</p>
+    <p class="taken">Gamepad: ${pads.name ? `connected (${esc(pads.name.slice(0, 40))})` : 'none found (press a button on it)'}. Stick or d-pad to run and climb · A jump · X whip · B sling · Y spell · RT or LT dash · RB roots · LB use · Start pause · Back journal.</p>
     <h2>Your save</h2>
     <nav class="row"><button data-export>Save a copy to a file</button><label class="file">Load a copy… <input type="file" accept=".json,application/json" data-import></label><button data-restore class="quiet">Restore the backup</button></nav>
     <h2>Playtest notes</h2>
@@ -818,6 +862,7 @@ function controlsPanel(note = '') {
     if (k === 'camera') P.camera = P.camera === 1 ? 0.5 : 1;
     if (k === 'timer') P.timer = !P.timer;
     if (k === 'contrast') P.contrast = !P.contrast;
+    if (k === 'upJump') P.upJump = !P.upJump;
     if (k === 'touch') P.touch = P.touch === 'std' ? 'swap' : 'std';
     if (k === 'big') P.big = !P.big;
     if (k === 'full') { toggleFullscreen(); setTimeout(() => controlsPanel(), 300); }
@@ -1024,6 +1069,7 @@ const ASLEEP: Input = { left: false, right: false, jump: false, lash: false };
 let acc = 0, last = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (dt > 0) fps = fps * 0.95 + (1 / dt) * 0.05;
   gamepad();
   metrics.tick(dt);
   if (screen === 'play' && leaving) {
@@ -1087,6 +1133,7 @@ function draw(t: number) {
   ctx.setTransform(canvas.width / VIEW.w, 0, 0, canvas.height / VIEW.h, 0, 0);
   const sh = screen === 'play' ? juice.offset(t) : { x: 0, y: 0 };
   drawWorld(ctx, world, layers, Math.max(0, camX + sh.x), Math.max(0, camY + sh.y), t, marks(save), save.quests.sails === 'done', juice);
+  if (DEBUG) debugOverlay(Math.max(0, camX + sh.x), Math.max(0, camY + sh.y));
   if (juice.hurtGlow > 0 && juice.prefs.flash) {
     const g = ctx.createRadialGradient(VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.45, VIEW.w / 2, VIEW.h / 2, VIEW.h * 0.95);
     g.addColorStop(0, 'rgba(163,32,31,0)'); g.addColorStop(1, `rgba(163,32,31,${0.32 * juice.hurtGlow})`);

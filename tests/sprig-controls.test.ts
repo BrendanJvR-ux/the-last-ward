@@ -45,12 +45,23 @@ describe('choosing keys', () => {
     expect(keysFor(b, 'lash')).toBe('X or J');
   });
 
-  it('Up jumps too, except on a ladder, where it climbs', () => {
+  it('Up aims (and climbs) by default; with "Up also jumps" on it jumps too, except on a ladder', () => {
     const b = defaultBindings();
-    expect(jumpCodes(b, false)).toEqual(expect.arrayContaining(['Space', 'ArrowUp']));
-    expect(jumpCodes(b, true)).not.toContain('ArrowUp');
+    expect(jumpCodes(b, false)).not.toContain('ArrowUp');
+    expect(jumpCodes(b, false, true)).toEqual(expect.arrayContaining(['Space', 'ArrowUp']));
+    expect(jumpCodes(b, true, true)).not.toContain('ArrowUp');
     bind(b, 'up', 0, 'KeyI');
-    expect(jumpCodes(b, false)).toContain('KeyI');
+    expect(jumpCodes(b, false, true)).toContain('KeyI');
+  });
+
+  it('Shift dashes; a dash key the player already gave to something else is left with that action', () => {
+    expect(defaultBindings().dash).toEqual(['ShiftLeft', 'ShiftRight']);
+    const old = defaultBindings() as Partial<ReturnType<typeof defaultBindings>>;
+    delete old.dash; old.sling = ['ShiftLeft', null];
+    saveBindings(old as ReturnType<typeof defaultBindings>);
+    const b = loadBindings();
+    expect(b.sling).toEqual(['ShiftLeft', null]);
+    expect(b.dash).toEqual([null, 'ShiftRight']);
   });
 
   it('keys are kept between visits, and a damaged or old store falls back to the usual keys', () => {

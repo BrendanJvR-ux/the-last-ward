@@ -1,6 +1,7 @@
 // Sprig: a platformer slice set on the downs of Goosebridge.
 // The simulation only: no drawing, no DOM, so it can be tested. Units are pixels and seconds; y grows downward.
 import { statsOf, newSave, GROWTH, SAP, type Stats, type RangedId, type AreaId, type SpellId, type BossKind } from './rpg';
+import { ATTACKS, CHAIN, COMBAT, WEIGHT, KNOCK_BY_WEIGHT, pace, stageOf, canBuffer, canLink, canCancel, chooseAttack, pierceAt, bounceAt, hangAt, liftFor, plungeBonus, type AttackId, type AttackDef } from './combat';
 export type { BossKind } from './rpg';
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -161,6 +162,8 @@ export interface Foe {
   native?: boolean;
   /** A bud's mother, so she keeps only a few alive at once; and how many a mother has dropped. */
   mother?: number;
+  /** Hits taken in the air since it last stood (each lifts it less). */
+  juggle?: number;
   spawned?: number;
 }
 export interface Player extends Rect {
@@ -205,6 +208,23 @@ export interface Player extends Rect {
   burrow?: { soil: number } | null;
   /** Bark: how long down has been held, how long the bark has been up (0 when down), and the wait after it falls. */
   barkHold?: number; bark?: number; barkCd?: number;
+  // ── close combat (combat.ts holds the numbers) ──
+  /** The attack under way: which, seconds into it, what it has struck, the draw it was loosed at, where it began (height). */
+  atk?: { id: AttackId; t: number; hit: number[]; draw: number; y0: number; lifted?: boolean } | null;
+  /** A press kept for a moment, with what was held as it was made. */
+  abuf?: { t: number; up: boolean; down: boolean; back: boolean } | null;
+  /** Where in the ground chain the last attack was (-1 none), how long the next press still continues it, and which way it struck. */
+  chain?: number; comboWin?: number; lastDir?: 1 | -1;
+  /** Seconds the attack button has been held, and the draw of a Piercing Vine (0 to 1). */
+  holdT?: number; draw?: number;
+  /** In one jump: air attacks made, Thorn Bounces, Skyward lifts. */
+  airAtk?: number; bounces?: number; skyLift?: number;
+  /** The dash: under way (seconds in, which way, in the air), the wait after, a press kept a moment, the air dash spent. */
+  dash?: { t: number; dir: 1 | -1; air: boolean } | null; dashCd?: number; dashBuf?: number; airDash?: boolean;
+  /** Seconds left of the dash's dodge (what foes throw passes through). */
+  dodge?: number;
+  /** A jump pressed in the air while an attack held him, for when it lets go. */
+  lockJump?: boolean;
 }
 /** A giant protea on the ground: land on it from above and it flings Sprig up. t counts since it last fired. */
 export interface Bloom { x: number; y: number; w: number; t: number }
@@ -233,7 +253,7 @@ export interface Drop { kind: 'leaf' | 'nectar' | 'collar'; x: number; y: number
 /** A word rising from where something happened ("+8 sap"). */
 export interface Float { x: number; y: number; text: string; t: number; gold?: boolean }
 export interface Checkpoint { x: number; y: number; lit: boolean }
-export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean; root?: boolean }
+export interface Input { left: boolean; right: boolean; jump: boolean; lash: boolean; sling?: boolean; up?: boolean; down?: boolean; interact?: boolean; cast?: boolean; root?: boolean; dash?: boolean }
 /** A spell going off where it was cast, for the drawing: how far it has spread, and for how long. */
 export interface Cast { kind: SpellId; x: number; y: number; t: number; r: number }
 
@@ -343,9 +363,9 @@ export interface World {
   time: number;
   deaths: number;
   /** Things that happened this step, for sound and words on screen. */
-  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
+  events: { kind: 'jump' | 'land' | 'lash' | 'sling' | 'thud' | 'hit' | 'block' | 'throw' | 'bud' | 'horn' | 'stomp' | 'arena' | 'bossHit' | 'bossFell' | 'fell' | 'hurt' | 'leaf' | 'nectar' | 'chain' | 'sweep' | 'lantern' | 'die' | 'clear' | 'talk' | 'item' | 'chest' | 'gate' | 'collar' | 'exit' | 'cast' | 'hadeda' | 'tower' | 'waystone' | 'locked' | 'token' | 'bounce' | 'vine' | 'unvine' | 'skid' | 'sprout' | 'bridge' | 'burrow' | 'unburrow' | 'bark' | 'unbark' | 'crumble' | 'caught' | 'gift' | 'snap' | 'leap' | 'lost' | 'phase' | 'spike' | 'secret' | 'dash' | 'plunge' | 'drawn' | 'thornBounce'; x: number; y: number; foe?: Foe['kind']; sap?: number; n?: number; id?: string }[];
   /** Previous step's jump and lash buttons, so holding them does not repeat. */
-  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean };
+  held: { jump: boolean; lash: boolean; sling: boolean; interact: boolean; cast: boolean; root?: boolean; down?: boolean; dash?: boolean };
 }
 
 /** A world with nothing in it yet: the areas fill it in. */
@@ -395,6 +415,13 @@ export const P = {
   chase: { base: 235, lead: 270, pull: 1.6, boost: 420, bite: 34, reset: 480, leap: 0.95 },
   /** Crumbling planks: how long one holds once trodden on, and how fast it falls. */
   crumble: { hold: 0.42, g: 1900 },
+  /** Extra gravity falling after jump is let go. Kept at 1: even 1.08 left seed and bridge sequences about 20 px short of
+   *  gaps the levels were built around (the jump cut and the apex hang already give the arc its control). */
+  fallMul: 1,
+  /** Bumping a ceiling's corner by this much or less slides Sprig past it instead of stopping the jump. */
+  corner: 7,
+  /** The dash: speed, length, the dodge inside it (what foes throw passes through), the wait after, and a press kept this long. */
+  dash: { v: 660, t: 0.16, dodge: 0.13, cd: 0.65, buffer: 0.12, airV: 600 },
   hp: 3,
   invuln: 1.1,
   knock: { x: 280, y: 420 },
@@ -610,16 +637,26 @@ function fell(w: World, f: Foe) {
 }
 
 /** Strike a foe from `fromX`. A Pincushion Warden's shield turns light blows from the side it faces, unless they come down from above. Returns false when blocked. */
-function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fromAbove = false, sleep = 0): boolean {
+function strike(w: World, f: Foe, dmg: number, fromX: number, knock: number, fromAbove = false, sleep = 0,
+  o: { up?: number; lift?: number; stagger?: number; id?: string; weight?: number } = {}): boolean {
   if (f.kind === 'pincushion' && dmg < 2 && !fromAbove && Math.sign(fromX - (f.x + f.w / 2)) === f.dir) {
     w.events.push({ kind: 'block', x: f.x + f.w / 2 + f.dir * f.w / 2, y: f.y + f.h * 0.5 });
     f.vx = -f.dir * 60;
     return false;
   }
-  f.hp -= dmg; f.hurtT = sleep || 0.3; f.asleep = sleep > 0;
-  const k = f.kind === 'pincushion' || f.kind === 'bulb' ? 0.35 : 1;
-  if (sleep) f.vx = 0; else { f.vx = Math.sign(f.x + f.w / 2 - fromX || 1) * knock * k; f.vy = -260 * k; f.onGround = false; }
-  w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y });
+  f.hp -= dmg; f.hurtT = sleep || (o.stagger ?? 0.3); f.asleep = sleep > 0;
+  // heavier creeps are thrown less far (the Pincushion Warden and the Bulb Mother barely at all)
+  const k = o.weight !== undefined ? KNOCK_BY_WEIGHT[o.weight] : f.kind === 'pincushion' || f.kind === 'bulb' ? 0.35 : 1;
+  if (f.onGround) f.juggle = 0;
+  if (sleep) f.vx = 0;
+  else {
+    f.vx = Math.sign(f.x + f.w / 2 - fromX || 1) * knock * k;
+    // a launch lifts it (less for each hit it takes before landing); otherwise a knock up and away
+    if (o.lift && o.lift > 0) { f.vy = -o.lift; f.juggle = (f.juggle ?? 0) + 1; }
+    else f.vy = (o.up ?? -260) * k;
+    f.onGround = false;
+  }
+  w.events.push({ kind: 'hit', x: f.x + f.w / 2, y: f.y, id: o.id, n: o.weight === undefined ? 0 : ATTACKS[o.id as AttackId]?.weight ?? 0 });
   if (f.hp <= 0) fell(w, f);
   return true;
 }
@@ -652,7 +689,7 @@ export function newPlayer(at: { x: number; y: number }, st: Stats): Player {
 
 export function step(w: World, input: Input, dt: number) {
   w.events = [];
-  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast, root: !!input.root, down: !!input.down }; };
+  const hold = () => { w.held = { jump: input.jump, lash: input.lash, sling: !!input.sling, interact: !!input.interact, cast: !!input.cast, root: !!input.root, down: !!input.down, dash: !!input.dash }; };
   if (w.state !== 'play') { hold(); return; }
   w.time += dt;
   const p = w.player, S = w.stats;
@@ -663,6 +700,7 @@ export function step(w: World, input: Input, dt: number) {
   const castPressed = !!input.cast && !w.held.cast;
   const rootPressed = !!input.root && !w.held.root;
   const downPressed = !!input.down && !w.held.down;
+  const dashPressed = !!input.dash && !w.held.dash;
   hold();
 
   // movers drift first, so a rider is carried with them
@@ -682,38 +720,57 @@ export function step(w: World, input: Input, dt: number) {
 
   // the vine: catch an anchor with the whip in mid-air, swing while it is held
   const want = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  if (!p.swing && lashPressed && grabVine(w, p)) lashPressed = false;
+  if (!p.swing && lashPressed && !input.down && grabVine(w, p)) lashPressed = false;
   const swinging = !!p.swing && swingVine(w, p, input, want, jumpPressed, dt);
   // the living roots: seeds and bridges age, down on soft soil burrows, down held elsewhere raises bark
   ageRoots(w, dt);
   if (!swinging && !p.burrow && downPressed && S.burrow && p.onGround && onSoil(w, p) >= 0) startBurrow(w, p);
   const burrowing = !swinging && !!p.burrow && burrowStep(w, p, want, jumpPressed, dt);
+  // an attack holds Sprig to its swing until its recovery may be cut short; while it holds he faces where he struck
+  const k = pace(S.main);
+  const A0 = p.atk ? ATTACKS[p.atk.id] : null;
+  const locked = !!A0 && !canCancel(A0, p.atk!.t, k);
+  const groundSwing = locked && !A0!.air;
   if (!swinging && !burrowing) {
   barkStep(w, p, input, dt);
   if (rootPressed) plantRoot(w, p);
-  // run
-  if (want) p.face = want > 0 ? 1 : -1;
+  // the dash: a burst along the ground or through the air, with a dodge inside it
+  dashStep(w, p, want, dashPressed, dt);
+  // run (the facing is held while an attack swings; running cuts a recovery short once it may be)
+  if (want && !locked) p.face = want > 0 ? 1 : -1;
+  if (want && A0 && !locked && !A0.air && p.atk!.t > (A0.startup + A0.active) * k) endAttack(p);
   // turning about on the ground bites harder, and skids
   const turning = p.onGround && want !== 0 && p.vx * want < -60;
   if (turning && !p.skidT && Math.abs(p.vx) > 160) w.events.push({ kind: 'skid', x: p.x + p.w / 2, y: p.y + p.h });
   p.skidT = turning ? (p.skidT ?? 0) + dt : 0;
   const accel = p.onGround ? P.accelGround * (turning ? P.turn : 1) : P.accelAir;
-  const runCap = S.runMax * (p.bark ? P.bark.slow : 1);
-  if (want) p.vx = clamp(p.vx + want * accel * dt, -runCap, runCap);
+  const runCap = S.runMax * (p.bark ? P.bark.slow : 1) * ((p.draw ?? 0) > 0 ? COMBAT.charge.walk : 1);
+  const airSwing = !!A0 && A0.air && !p.onGround;
+  if (p.dash) { /* the dash carries him */ }
+  else if (groundSwing && p.onGround) p.vx = approach(p.vx, 0, P.friction * 0.35 * dt); // the lunge slides out under him
+  else if (want) p.vx = clamp(p.vx + want * accel * dt, -runCap, runCap);
   else if (p.onGround) p.vx = approach(p.vx, 0, P.friction * dt);
-  else p.vx = approach(p.vx, 0, P.friction * 0.25 * dt);
-  if (p.bark) p.vx = clamp(p.vx, -runCap, runCap);
+  else if (!airSwing) p.vx = approach(p.vx, 0, P.friction * 0.25 * dt); // an air attack keeps his speed
+  if (p.bark || (p.draw ?? 0) > 0) p.vx = clamp(p.vx, -runCap, runCap);
 
   // jump: buffered a moment before landing, allowed a moment after leaving an edge
-  p.jumpBuf = jumpPressed ? P.buffer : Math.max(0, p.jumpBuf - dt);
+  // (a jump pressed while an attack holds him is kept until it lets go: Rising Root, then jump after what it threw)
+  p.jumpBuf = jumpPressed ? P.buffer : locked ? p.jumpBuf : Math.max(0, p.jumpBuf - dt);
+  const airJumpPressed = jumpPressed || (!locked && !!p.lockJump);
+  p.lockJump = locked ? (p.lockJump || (jumpPressed && !p.onGround)) : false;
   p.coyote = p.onGround ? P.coyote : Math.max(0, p.coyote - dt);
   if (p.onGround) p.airJumps = S.doubleJump ? 1 : 0;
-  if (p.jumpBuf > 0 && p.coyote > 0 && !p.bark) {
-    p.vy = -S.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null;
+  if (p.jumpBuf > 0 && p.coyote > 0 && !p.bark && !locked) {
+    // out of a dash the jump keeps only a little extra speed, so dashing never stretches a gap by much
+    if (p.dash) { p.vx = p.dash.dir * Math.min(Math.abs(p.vx), S.runMax * 1.1); p.dash = null; }
+    p.vy = -S.jumpV; p.onGround = false; p.coyote = 0; p.jumpBuf = 0; p.riding = null; p.draw = 0;
+    if (p.atk) endAttack(p);
     w.events.push({ kind: 'jump', x: p.x, y: p.y });
-  } else if (jumpPressed && !p.onGround && p.coyote === 0 && p.airJumps > 0 && !p.bark) {
+  } else if (airJumpPressed && !p.onGround && p.coyote === 0 && p.airJumps > 0 && !p.bark && !locked) {
     // the second jump: a flap of the leaf cloak
-    p.airJumps--; p.vy = -S.jumpV * 0.88; p.jumpBuf = 0;
+    p.airJumps--; p.vy = -S.jumpV * 0.88; p.jumpBuf = 0; p.lockJump = false;
+    if (p.dash) { p.vx = p.dash.dir * Math.min(Math.abs(p.vx), S.runMax * 1.1); p.dash = null; }
+    if (p.atk) endAttack(p);
     w.events.push({ kind: 'jump', x: p.x, y: p.y });
   }
   if (p.vy >= 0 || p.onGround) p.launch = false;
@@ -733,60 +790,37 @@ export function step(w: World, input: Input, dt: number) {
   }
   // gravity and movement against the stage (lighter at the top of a held jump, for a moment's hang)
   const hang = input.jump && Math.abs(p.vy) < P.apex.speed && !p.onGround ? P.apex.gravity : 1;
-  if (!p.climbing) p.vy = Math.min(P.fallMax, p.vy + P.gravity * hang * dt);
+  // a firmer fall once jump is let go; an air attack hangs a moment (less each time in one jump); a dash and a plunge set their own course
+  const A = p.atk ? ATTACKS[p.atk.id] : null, st = A ? stageOf(A, p.atk!.t, k) : 'done';
+  const plunging = A?.id === 'plunge' && (st === 'startup' || st === 'active');
+  let grav = P.gravity * hang;
+  if (p.vy > 0 && !input.jump && !p.launch) grav *= P.fallMul;
+  if (A?.air && !plunging && (st === 'startup' || st === 'active') && !p.onGround) grav *= hangAt(A, (p.airAtk ?? 1) - 1);
+  if (p.climbing) { /* the ladder holds him */ }
+  else if (p.dash?.air) p.vy = 0;
+  else if (plunging) p.vy = st === 'startup' ? 0 : COMBAT.plunge.v;
+  else p.vy = Math.min(P.fallMax, p.vy + grav * dt);
   const wasGround = p.onGround, prevFeet = p.y + p.h, landV = p.vy;
   if (p.climbing) { p.y += p.vy * dt; p.onGround = false; if (p.y + p.h >= ladder!.y + ladder!.h && input.down) p.climbing = false; }
   else moveBody(w, p, dt, true);
   if (p.onGround && !wasGround) w.events.push({ kind: 'land', x: p.x, y: p.y, n: Math.round(landV) });
+  if (p.onGround) { p.airAtk = 0; p.bounces = 0; p.skyLift = 0; p.airDash = false; }
+  if (plunging && p.onGround && !wasGround) plungeLand(w, p);
   bloomBounce(w, p, prevFeet, input.jump);
+  if (plunging && p.vy < 0) endAttack(p); // a protea pad threw him: the dive is over
   p.stride = p.onGround && Math.abs(p.vx) > 20 ? p.stride + Math.abs(p.vx) * dt * 0.06 : p.onGround ? 0 : p.stride;
   }
   for (const b of w.blooms) b.t += dt;
 
-  // the root whip
-  p.lashCd = Math.max(0, p.lashCd - dt);
-  if (lashPressed && p.lashT === 0 && p.lashCd === 0) { p.lashT = 0.0001; p.lashHit = []; w.events.push({ kind: 'lash', x: p.x, y: p.y }); }
-  if (p.lashT > 0) {
-    p.lashT += dt;
-    const M = S.main;
-    if (p.lashT >= M.dur * 0.22 && p.lashT <= M.dur * 0.7) {
-      const box = lashBox(p, S);
-      for (const f of w.foes) {
-        if (f.deadT > 0 || p.lashHit.includes(f.id) || !overlap(box, f)) continue;
-        p.lashHit.push(f.id);
-        // a blow from above (Sprig falling onto it, or the mace's overhead sweep) gets past a shield
-        strike(w, f, M.damage, p.x + p.w / 2, M.knock, p.y + p.h < f.y + 10 || M.height > 60);
-      }
-    }
-    for (const g of w.gates) {
-      if (g.broken || p.lashHit.includes(-2) || p.lashT < M.dur * 0.22 || p.lashT > M.dur * 0.7 || !overlap(lashBox(p, S), g)) continue;
-      p.lashHit.push(-2);
-      if (M.damage >= g.need) {
-        g.hp -= M.damage;
-        w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: g.hp > 0 ? 'the bramble cracks' : 'the bramble breaks!', t: 0, gold: g.hp <= 0 });
-        if (g.hp <= 0) { g.broken = true; w.events.push({ kind: 'gate', x: g.x, y: g.y, id: g.id }); }
-        else w.events.push({ kind: 'hit', x: g.x + g.w / 2, y: g.y + 60 });
-      } else {
-        w.events.push({ kind: 'block', x: g.x, y: g.y + 60 });
-        w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: 'too tough: it needs a heavy blow', t: 0 });
-      }
-    }
-    for (const tw of w.turrets) {
-      if (tw.broken || p.lashHit.includes(-100 - tw.id) || p.lashT < M.dur * 0.22 || p.lashT > M.dur * 0.7 || !overlap(lashBox(p, S), tw)) continue;
-      p.lashHit.push(-100 - tw.id); hitTurret(w, tw, M.damage);
-    }
-    const b = w.boss;
-    if (b && b.state !== 'asleep' && b.state !== 'fallen' && !p.lashHit.includes(-1) && p.lashT >= M.dur * 0.22 && p.lashT <= M.dur * 0.7 && overlap(lashBox(p, S), b)) {
-      p.lashHit.push(-1); hitBoss(w, b, M.damage);
-    }
-    if (p.lashT >= M.dur) { p.lashT = 0; p.lashCd = M.cd; }
-  }
+  // the root whip (or whichever close weapon he carries): the attack state machine, with its numbers in combat.ts
+  meleeStep(w, p, input, lashPressed, want, dt);
 
   // the ranged weapon: shots flung forward, carrying a little of Sprig's own speed
   const RW = S.ranged;
   p.slingCd = Math.max(0, p.slingCd - dt);
   p.slingT += dt;
-  if (slingPressed && p.slingCd === 0 && p.lashT === 0) {
+  if (slingPressed && p.slingCd === 0 && (!p.atk || canCancel(ATTACKS[p.atk.id], p.atk.t, pace(S.main))) && !p.draw) {
+    if (p.atk) endAttack(p);
     for (let i = 0; i < S.shots; i++) {
       const off = i - (S.shots - 1) / 2;
       const arc = RW.gravity > 0 && RW.lift > 60;
@@ -862,16 +896,17 @@ export function step(w: World, input: Input, dt: number) {
   if (p.invuln === 0 && !p.burrow) {
     // running into a creep or a boss does no harm: only what they throw, their shockwaves and bramble thorns hurt
     // (under the soil nothing reaches him; in bark, thorns and shockwaves do nothing and shots glance off)
-    const barked = (p.bark ?? 0) > 0;
-    let lance = w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
+    const barked = (p.bark ?? 0) > 0, dodging = (p.dodge ?? 0) > 0;
+    // in the dash's dodge, what foes throw, their shockwaves and root spikes pass through him (bramble thorns still sting)
+    let lance = dodging ? undefined : w.foeShots.find((l) => overlap(p, { x: l.x - 8, y: l.y - 3, w: 16, h: 6 }));
     const thorn = S.thornProof || barked ? undefined : w.thorns.find((t) => overlap(p, t));
-    const wave = barked ? undefined : w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
-    const spiked = barked ? undefined : w.spikes.find((k) => k.t > SPIKE.tele && k.t < SPIKE.tele + SPIKE.up && Math.abs(p.x + p.w / 2 - k.x) < SPIKE.half && p.y + p.h > k.floor - SPIKE.tall);
+    const wave = barked || dodging ? undefined : w.waves.find((wv) => p.y + p.h > wv.floor - P.hunt.waveH && Math.abs(p.x + p.w / 2 - wv.x) < 18);
+    const spiked = barked || dodging ? undefined : w.spikes.find((k) => k.t > SPIKE.tele && k.t < SPIKE.tele + SPIKE.up && Math.abs(p.x + p.w / 2 - k.x) < SPIKE.half && p.y + p.h > k.floor - SPIKE.tall);
     if (lance) lance.t = 99;
     if (lance && barked) { w.events.push({ kind: 'block', x: lance.x, y: lance.y }); lance = undefined; }
     if (thorn || lance || wave || spiked) {
       const from = spiked ? spiked.x : wave ? wave.x - wave.dir * 10 : lance ? lance.x - lance.vx : p.x + p.w / 2 - p.face;
-      p.hp -= w.hurt; p.invuln = S.invuln;
+      p.hp -= w.hurt; p.invuln = S.invuln; p.atk = null; p.lashT = 0; p.draw = 0; p.dash = null; p.abuf = null;
       p.vx = (p.x + p.w / 2 < from ? -1 : 1) * P.knock.x * S.knockMul; p.vy = -P.knock.y * Math.max(0.7, S.knockMul); p.onGround = false; p.riding = null;
       w.events.push({ kind: 'hurt', x: p.x, y: p.y, id: thorn ? 'thorn' : undefined });
       if (p.hp <= 0) die(w, wave ? 'wave' : lance ? (lance.kind ?? 'lance') : spiked ? 'spike' : 'thorn');
@@ -983,6 +1018,198 @@ export function step(w: World, input: Input, dt: number) {
     if (w.foesTotal > 0 && w.kills >= w.foesTotal) w.events.push({ kind: 'sweep', x: p.x, y: p.y, n: SP.sweepLeaves });
     w.events.push({ kind: 'clear', x: p.x, y: p.y });
   }
+}
+
+// ── Close combat ─────────────────────────────────────────────────────────────
+
+/** Done with the attack: the chain stays open a moment for the next press. */
+function endAttack(p: Player) {
+  if (!p.atk) return;
+  if (CHAIN.includes(p.atk.id) || p.atk.id === 'retreat') p.comboWin = COMBAT.window;
+  p.atk = null; p.lashT = 0;
+}
+
+/** Begin an attack: its step forward (or hop back), the dive, and the sound. */
+function startAttack(w: World, p: Player, id: AttackId, draw = 0) {
+  const A = ATTACKS[id];
+  p.atk = { id, t: 0, hit: [], draw, y0: p.y };
+  p.lashT = 0.0001; p.lashHit = p.atk.hit; p.lashCd = 0; p.comboWin = 0;
+  p.chain = CHAIN.indexOf(id) >= 0 ? CHAIN.indexOf(id) : id === 'retreat' ? (p.chain ?? -1) : -1;
+  if (id === 'retreat') p.face = p.lastDir ?? p.face; // he turns back to the foe as he hops away from it
+  p.lastDir = p.face;
+  if (!A.air && !p.climbing && p.onGround) {
+    if (A.lunge) p.vx = p.face * Math.max(Math.abs(p.vx) * 0.5, A.lunge);
+    if (A.hop) { p.vx = -p.face * A.hop[0]; p.vy = -A.hop[1]; p.onGround = false; p.riding = null; }
+  }
+  if (A.air && id !== 'plunge') {
+    p.airAtk = (p.airAtk ?? 0) + 1;
+    // falling fast, an air attack checks the fall (less each time in one jump)
+    p.vy = Math.min(p.vy, 120 + 220 * (p.airAtk - 1));
+  }
+  if (id === 'plunge') p.vx *= 0.35;
+  w.events.push({ kind: 'lash', x: p.x + p.w / 2, y: p.y, id, n: A.weight });
+}
+
+/** Where an attack reaches, from where Sprig stands and faces. The plain lash keeps each weapon's own reach. */
+export function attackBox(p: Player, S: Stats, A: AttackDef, draw = 0): Rect {
+  if (A.id === 'lash1' || p.climbing) return lashBox(p, S);
+  const cx = p.x + p.w / 2, R = S.main.reach;
+  if (A.id === 'plunge') return { x: cx - 28, y: p.y + p.h * 0.45, w: 56, h: p.h * 0.55 + 24 };
+  const [a, b0, y0, y1] = A.box, b = A.id === 'pierce' ? pierceAt(draw).reach : b0;
+  const extra = S.main.height > 60 ? S.main.height - 40 : 0; // the mace reaches higher
+  const top = A.low ? p.y + p.h + y0 : p.y + y0 - extra;
+  return { x: p.face > 0 ? cx + a * R : cx - b * R, y: top, w: (b - a) * R, h: y1 - y0 + extra };
+}
+
+/** The attack state machine: buffer a press, draw a Piercing Vine while the button is held, begin the next attack when
+ *  the last allows, and strike whatever the live part of the swing reaches (each thing once). */
+function meleeStep(w: World, p: Player, input: Input, pressed: boolean, want: number, dt: number) {
+  const S = w.stats, k = pace(S.main);
+  p.comboWin = Math.max(0, (p.comboWin ?? 0) - dt);
+  if (!p.comboWin && !p.atk) p.chain = -1;
+  if (p.abuf) { p.abuf.t -= dt; if (p.abuf.t <= 0) p.abuf = null; }
+  const busy = !!p.swing || !!p.burrow;
+  let cur = p.atk ? ATTACKS[p.atk.id] : null;
+  // a press is kept a moment, with what was held as it was made (not in the first half of a swing: mashing does nothing)
+  // (back: pulling away from where the chain struck, while it is still open)
+  const chainOpen = (!!cur && !cur.air) || (p.comboWin ?? 0) > 0;
+  if (pressed && !busy && (!cur || canBuffer(cur, p.atk!.t, k))) p.abuf = { t: COMBAT.buffer, up: !!input.up, down: !!input.down, back: chainOpen && want !== 0 && want === -(p.lastDir ?? p.face) };
+  // held on the ground: after a moment, the whip is drawn back for a Piercing Vine, loosed when the button is let go
+  p.holdT = input.lash ? (pressed ? 0 : (p.holdT ?? 0) + dt) : 0;
+  const C = COMBAT.charge;
+  const canDraw = input.lash && p.onGround && !p.climbing && !busy && !p.dash && (!cur || canCancel(cur, p.atk!.t, k));
+  if (canDraw && p.holdT >= C.delay) {
+    if (p.atk) { endAttack(p); cur = null; }
+    const was = p.draw ?? 0;
+    p.draw = Math.min(1, was + dt / (C.full * k));
+    if (p.draw >= 1 && was < 1) w.events.push({ kind: 'drawn', x: p.x + p.w / 2, y: p.y });
+    p.abuf = null;
+  } else if ((p.draw ?? 0) > 0) {
+    const d = p.draw!; p.draw = 0;
+    if (!input.lash && p.onGround && d * C.full >= C.min) { startAttack(w, p, 'pierce', d); cur = ATTACKS.pierce; }
+  }
+  // the next attack, when the last lets it (a dash finishes first)
+  if (p.abuf && !busy && !p.dash && !(p.draw ?? 0) && (!cur || canLink(cur, p.atk!.t, k))) {
+    const air = !p.onGround && !p.climbing;
+    const id = chooseAttack({ air, climbing: p.climbing, intent: p.abuf, chain: p.chain ?? -1, window: cur ? 1 : (p.comboWin ?? 0), airCount: p.airAtk ?? 0 });
+    p.abuf = null;
+    if (id) { if (p.atk) p.atk = null; startAttack(w, p, id); cur = ATTACKS[id]; }
+  }
+  if (!p.atk || !cur) return;
+  const a = p.atk;
+  a.t += dt; p.lashT = a.t;
+  const st = stageOf(cur, a.t, k);
+  if (st === 'active') meleeHits(w, p, cur, a);
+  if (st === 'done') endAttack(p);
+}
+
+/** The live part of a swing: strike every creep, bramble wall, tower and boss it reaches, each once. */
+function meleeHits(w: World, p: Player, A: AttackDef, a: NonNullable<Player['atk']>) {
+  const S = w.stats, M = S.main, box = attackBox(p, S, A, a.draw), cx = p.x + p.w / 2;
+  const dmg = M.damage * (A.id === 'pierce' ? pierceAt(a.draw).mul : A.mul);
+  let struck = false;
+  for (const f of w.foes) {
+    if (f.deadT > 0 || a.hit.includes(f.id) || !overlap(box, f)) continue;
+    a.hit.push(f.id);
+    const weight = WEIGHT[f.kind] ?? 0;
+    // a blow from above (falling onto it, a plunge, or the mace's overhead sweep) gets past a shield
+    const above = !!A.above || p.y + p.h < f.y + 10 || M.height > 60;
+    const ok = strike(w, f, dmg, cx, A.knock[0] * (M.knock / 220), above, 0, { up: A.knock[1], lift: liftFor(A, weight, f.juggle ?? 0), stagger: A.stagger, id: A.id, weight });
+    struck ||= ok;
+  }
+  for (const g of w.gates) {
+    if (g.broken || a.hit.includes(-2) || !overlap(box, g)) continue;
+    a.hit.push(-2);
+    if (dmg >= g.need) {
+      g.hp -= dmg;
+      w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: g.hp > 0 ? 'the bramble cracks' : 'the bramble breaks!', t: 0, gold: g.hp <= 0 });
+      if (g.hp <= 0) { g.broken = true; w.events.push({ kind: 'gate', x: g.x, y: g.y, id: g.id }); }
+      else w.events.push({ kind: 'hit', x: g.x + g.w / 2, y: g.y + 60, id: A.id, n: A.weight });
+    } else {
+      w.events.push({ kind: 'block', x: g.x, y: g.y + 60 });
+      w.floats.push({ x: g.x + g.w / 2, y: g.y + 40, text: 'too tough: it needs a heavy blow (hold to draw a Piercing Vine)', t: 0 });
+    }
+  }
+  for (const tw of w.turrets) {
+    if (tw.broken || a.hit.includes(-100 - tw.id) || !overlap(box, tw)) continue;
+    a.hit.push(-100 - tw.id); hitTurret(w, tw, dmg); struck = true;
+  }
+  const b = w.boss;
+  if (b && b.state !== 'asleep' && b.state !== 'fallen' && !a.hit.includes(-1) && overlap(box, b)) {
+    a.hit.push(-1);
+    const open = (b.phaseT ?? 0) <= 0;
+    hitBoss(w, b, dmg);
+    struck ||= open;
+  }
+  if (!struck) return;
+  // Thorn Bounce: a plunge that strikes something throws him up again, weaker each time in one jump
+  if (A.id === 'plunge') {
+    const v = bounceAt(p.bounces ?? 0);
+    p.atk = null; p.lashT = 0;
+    if (v > 0) {
+      p.vy = -S.jumpV * v; p.bounces = (p.bounces ?? 0) + 1; p.launch = true; p.airDash = false; p.airAtk = 0;
+      w.events.push({ kind: 'thornBounce', x: cx, y: p.y + p.h, n: p.bounces });
+    }
+  }
+  // Skyward Thorn: a hit lifts him a little (less each time in one jump)
+  if (A.id === 'sky' && !a.lifted) {
+    a.lifted = true;
+    p.vy = Math.min(p.vy, -COMBAT.sky.lift * Math.pow(COMBAT.sky.fade, p.skyLift ?? 0));
+    p.skyLift = (p.skyLift ?? 0) + 1;
+  }
+}
+
+/** The plunge meets the ground: a shockwave out to either side, harder for a longer drop (capped). */
+function plungeLand(w: World, p: Player) {
+  const a = p.atk!, A = ATTACKS.plunge, S = w.stats, PL = COMBAT.plunge;
+  const cx = p.x + p.w / 2, feet = p.y + p.h, drop = Math.max(0, p.y - a.y0);
+  const dmg = S.main.damage * plungeBonus(drop);
+  const near = (r: Rect) => Math.abs(r.x + r.w / 2 - cx) < PL.reach + r.w / 2 && Math.abs(r.y + r.h - feet) < PL.tall;
+  for (const f of w.foes) {
+    if (f.deadT > 0 || a.hit.includes(f.id) || !near(f)) continue;
+    a.hit.push(f.id);
+    const weight = WEIGHT[f.kind] ?? 0;
+    strike(w, f, dmg, cx, 300, true, 0, { up: -320, stagger: 0.55, id: 'plunge', weight });
+  }
+  for (const tw of w.turrets) if (!tw.broken && !a.hit.includes(-100 - tw.id) && near(tw)) { a.hit.push(-100 - tw.id); hitTurret(w, tw, dmg); }
+  const b = w.boss;
+  if (b && b.state !== 'asleep' && b.state !== 'fallen' && !a.hit.includes(-1) && near(b)) { a.hit.push(-1); hitBoss(w, b, dmg); }
+  w.events.push({ kind: 'plunge', x: cx, y: feet, n: Math.round(drop) });
+  // straight into the recovery
+  a.t = (A.startup + A.active) * pace(S.main);
+  p.vx = 0;
+}
+
+/** The dash: Shift sends Sprig in a burst along the ground (or once through the air before he lands), with a dodge
+ *  inside it. It cuts short an attack's recovery once that may be; a press during a swing waits a moment. */
+function dashStep(w: World, p: Player, want: number, pressed: boolean, dt: number) {
+  const D = P.dash, S = w.stats;
+  p.dashCd = Math.max(0, (p.dashCd ?? 0) - dt);
+  p.dodge = Math.max(0, (p.dodge ?? 0) - dt);
+  // (a press while an attack holds him is kept until it lets go, as a jump is)
+  const held = !!p.atk && !canCancel(ATTACKS[p.atk.id], p.atk.t, pace(S.main));
+  p.dashBuf = pressed ? D.buffer : held ? (p.dashBuf ?? 0) : Math.max(0, (p.dashBuf ?? 0) - dt);
+  if (p.dash) {
+    p.dash.t += dt;
+    p.vx = p.dash.dir * (p.dash.air ? D.airV : D.v);
+    if (p.dash.t >= D.t) {
+      // out of the dash at running pace, so his speed carries on
+      p.vx = p.dash.dir * S.runMax; p.dash = null;
+    }
+    return;
+  }
+  if (!p.dashBuf || p.dashCd > 0 || p.climbing || p.swing || p.burrow || (p.bark ?? 0) > 0) return;
+  const air = !p.onGround;
+  if (air && p.airDash) return;
+  if (p.atk && !canCancel(ATTACKS[p.atk.id], p.atk.t, pace(S.main))) return;
+  if (p.atk) endAttack(p);
+  p.draw = 0; p.dashBuf = 0;
+  const dir: 1 | -1 = want ? (want > 0 ? 1 : -1) : p.face;
+  p.face = dir;
+  p.dash = { t: 0, dir, air }; p.dashCd = D.cd; p.dodge = D.dodge;
+  if (air) { p.airDash = true; p.vy = 0; }
+  p.vx = dir * (air ? D.airV : D.v);
+  w.events.push({ kind: 'dash', x: p.x + p.w / 2, y: p.y + p.h, n: dir, id: air ? 'air' : 'ground' });
 }
 
 /** The reach of the close weapon in front of Sprig (the mace's sweep also reaches over his head). */
@@ -1311,7 +1538,14 @@ function moveBody(w: World, b: Rect & { vx: number; vy: number; onGround: boolea
       continue;
     }
     if (b.vy > 0) { b.y = s.y - b.h; b.vy = 0; b.onGround = true; }
-    else if (b.vy < 0) { b.y = s.y + s.h; b.vy = 0; }
+    else if (b.vy < 0) {
+      // Sprig's head clipping a ceiling's corner slides him past it rather than stopping the jump
+      if (isPlayer) {
+        const l = b.x + b.w - s.x, r = s.x + s.w - b.x, nudge = l <= P.corner ? -l : r <= P.corner ? r : 0;
+        if (nudge && !w.solids.some((q) => q !== s && q.kind === 'ground' && overlap({ x: b.x + nudge, y: b.y, w: b.w, h: b.h }, q))) { b.x += nudge; continue; }
+      }
+      b.y = s.y + s.h; b.vy = 0;
+    }
   }
   for (const s of rootLedges(w)) {
     if (overlap(b, s) && b.vy >= 0 && prevBottom <= s.y + 1) { b.y = s.y - b.h; b.vy = 0; b.onGround = true; }
@@ -1329,7 +1563,7 @@ function bloomBounce(w: World, p: Player, prevFeet: number, held: boolean) {
     if (prevFeet > b.y + 2 || feet < b.y || p.x + p.w < b.x || p.x > b.x + b.w) continue;
     if (!p.onGround && p.vy <= 0) continue;
     p.y = b.y - p.h; p.vy = -w.stats.jumpV * (held ? P.bounce.held : P.bounce.v); p.onGround = false; p.riding = null; p.coyote = 0;
-    p.airJumps = w.stats.doubleJump ? 1 : 0; b.t = 0; p.launch = true;
+    p.airJumps = w.stats.doubleJump ? 1 : 0; b.t = 0; p.launch = true; p.airDash = false;
     w.events.push({ kind: 'bounce', x: b.x + b.w / 2, y: b.y });
     return;
   }
@@ -1447,7 +1681,7 @@ export function onSoil(w: World, p: Player): number {
   return w.soils.findIndex((s) => cx >= s.x0 + 4 && cx <= s.x1 - 4 && Math.abs(feet - s.y) < 3);
 }
 function startBurrow(w: World, p: Player) {
-  p.burrow = { soil: onSoil(w, p) }; p.vx = 0; p.bark = 0; p.barkHold = 0; p.lashT = 0;
+  p.burrow = { soil: onSoil(w, p) }; p.vx = 0; p.bark = 0; p.barkHold = 0; p.lashT = 0; p.atk = null; p.draw = 0;
   w.events.push({ kind: 'burrow', x: p.x + p.w / 2, y: p.y + p.h });
 }
 /** Through the soil: left and right within the patch, and up out of it with a jump (unless something stands overhead). */
@@ -1500,7 +1734,7 @@ function grabVine(w: World, p: Player): boolean {
   const ang = Math.atan2(cx - a.x, cy - a.y);
   // keep the speed he came in with, turned along the swing
   const av = (p.vx * Math.cos(ang) - p.vy * Math.sin(ang)) / len;
-  p.swing = { a: i, len, ang, av }; p.lashT = 0;
+  p.swing = { a: i, len, ang, av }; p.lashT = 0; p.atk = null; p.airDash = false; p.dash = null;
   w.events.push({ kind: 'vine', x: a.x, y: a.y });
   return true;
 }
