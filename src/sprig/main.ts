@@ -38,6 +38,7 @@ const BUDGET = { ms: 12, hold: 3 };
 function applyPagePrefs() {
   const P = juice.prefs;
   document.body.classList.toggle('contrast', P.contrast);
+  overlays.perf = !!P.perf;
   document.body.classList.toggle('touch-swap', P.touch === 'swap');
   document.body.classList.toggle('touch-big', P.big);
   overlays.contrast = P.contrast;
@@ -912,6 +913,7 @@ function comfortRows(P: Prefs) {
     + row('touch', 'Touch pad: run buttons', P.touch === 'std' ? 'Left' : 'Right')
     + row('big', 'Touch buttons', P.big ? 'Large' : 'Normal')
     + row('full', 'Full screen', document.fullscreenElement ? 'On' : 'Off')
+    + row('perf', 'Performance mode', P.perf ? 'On (fewer effects)' : 'Off')
     + row('life', 'Background life', P.life === 1 ? 'Full' : P.life === 0.5 ? 'Less' : 'Off')
     + row('bits', 'Particles', P.bits === 1 ? 'All' : 'Fewer')
     + row('slow', 'Slow motion on a perfect dodge', P.slow ? 'On' : 'Off')
@@ -934,7 +936,7 @@ function debugOverlay(cx: number, cy: number) {
   ctx.restore();
   const A = p.atk ? ATTACKS[p.atk.id] : null;
   const lines = [
-    `${fps.toFixed(0)} fps · ${juice.count} bits · ${w.foes.length} foes`,
+    `${fps.toFixed(0)} fps · draw ${drawMs.toFixed(1)} ms · ${juice.count} bits · ${w.foes.length} foes${juice.prefs.perf ? ' · performance mode' : ''}`,
     `attack ${A ? `${A.name} ${stageOf(A, p.atk!.t, pace(w.stats.main))} ${(p.atk!.t * 1000).toFixed(0)}ms hit ${p.atk!.hit.length}` : '—'}`,
     `chain ${p.chain ?? -1} window ${((p.comboWin ?? 0) * 1000).toFixed(0)}ms · buffer ${p.abuf ? `${(p.abuf.t * 1000).toFixed(0)}ms${p.abuf.up ? ' up' : ''}${p.abuf.down ? ' down' : ''}${p.abuf.back ? ' back' : ''}` : '—'}`,
     `draw ${((p.draw ?? 0) * 100).toFixed(0)}% · dash ${p.dash ? 'on' : '—'} cd ${((p.dashCd ?? 0) * 1000).toFixed(0)}ms dodge ${((p.dodge ?? 0) * 1000).toFixed(0)}ms`,
@@ -996,6 +998,7 @@ function controlsPanel(note = '') {
     if (k === 'life') P.life = P.life === 1 ? 0.5 : P.life === 0.5 ? 0 : 1;
     if (k === 'bits') P.bits = P.bits === 1 ? 0.4 : 1;
     if (k === 'slow') P.slow = !P.slow;
+    if (k === 'perf') { P.perf = !P.perf; if (P.perf) P.bits = 0.4; overlays.perf = P.perf; }
     if (k === 'numbers') P.numbers = !P.numbers;
     if (k === 'style') P.style = !P.style;
     savePrefs(P); controlsPanel();
@@ -1484,7 +1487,7 @@ requestAnimationFrame(frame);
 
 // debug hooks for checking in a browser
 Object.assign(window, {
-  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __cam: () => ({ x: camX, y: camY, zoom: ZOOM }), __show: show, __keys: keys, __travel: travel, __bookAt: (t: number) => { if (book) book.t0 = performance.now() - t * 1000; }, __yard: () => yard, __startYard: startYard,
+  __sprig: () => world, __save: () => save, __trial: () => trial, __startTrial: startTrial, __juice: () => juice, __cam: () => ({ x: camX, y: camY, zoom: ZOOM }), __show: show, __keys: keys, __travel: travel, __bookAt: (t: number) => { if (book) book.t0 = performance.now() - t * 1000; }, __yard: () => yard, __startYard: startYard, __perf: () => ({ drawMs, fps, bits: juice.count }),
   /** Step the game by hand (for checking while the page is in the background), then draw. */
   __run: (secs: number, inp: Partial<Input> = {}) => {
     for (let t = 0; t < secs && screen === 'play'; t += DT) {

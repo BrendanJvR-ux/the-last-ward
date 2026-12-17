@@ -98,6 +98,8 @@ export const DEFENCE = {
 /** What foes throw that a lash can turn back (marked with a gold glint). Heavy things, spirits and fire cannot be. */
 export const PARRYABLE = new Set<string>(['lance', 'spear', 'acorn', 'seed', 'quill', 'grape', 'fish', 'salt', 'cog', 'wax', 'dart', 'button', 'thorn', 'shard']);
 export const SLING = {
+  /** A creep standing nearer than this ahead is thrown at flat, so a lob cannot sail over its head. */
+  close: 170,
   /** Held past `hold` seconds, the sling is aimed (Up and Down tilt it, by up to `tilt` radians) and loosed on release:
    *  a faster seed (`speed`) that hits `dmg` times as hard, with a longer wait (`cd`) after. */
   aim: { hold: 0.22, turn: 1.6, tilt: 0.6, speed: 1.3, dmg: 2, cd: 1.6, slow: 0.5 },

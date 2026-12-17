@@ -16,6 +16,7 @@ export interface Prefs { shake: 0 | 0.5 | 1; flash: boolean; camera: 0.5 | 1; li
   /** High-contrast cues: hazards outlined in yellow and black, a halo round Sprig. */ contrast: boolean;
   /** Touch pad: run buttons on the left (std) or the right (swap), and how big. */ touch: 'std' | 'swap'; big: boolean;
   /** Up also jumps (as it once always did); off, Up aims. */ upJump: boolean;
+  /** Performance mode: fewer particles, no background life, no moving grass, the scarf drawn rather than simulated. */ perf?: boolean;
   /** Particles: all, or fewer (most bursts thinned to a share). */ bits: 1 | 0.4;
   /** Numbers for the damage each blow does (off by default). */ numbers: boolean;
   /** The style rank on screen, and the names of combos as they land. */ style: boolean;
@@ -38,6 +39,7 @@ export function loadPrefs(): Prefs {
     if (typeof raw.numbers === 'boolean') d.numbers = raw.numbers;
     if (typeof raw.style === 'boolean') d.style = raw.style;
     if (typeof raw.slow === 'boolean') d.slow = raw.slow;
+    if (typeof raw.perf === 'boolean') d.perf = raw.perf;
   } catch { /* defaults */ }
   // someone who asked their system for less motion starts gentle
   try { if (localStorage.getItem(PREFS_KEY) === null && matchMedia('(prefers-contrast: more)').matches) d.contrast = true; } catch { /* fine */ }

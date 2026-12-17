@@ -26,7 +26,7 @@ export const COMBOS: ComboDef[] = [
   { id: 'lastLeaf', name: 'Last Leaf', seq: ['retreat', ['seed', 'aimed']], input: 'back + X in a chain, then C', text: 'Hop away and sling a seed before you land.', worth: 55 },
   { id: 'thornstorm', name: 'Thornstorm', seq: ['lash1', 'lash2', 'spell'], input: 'X, X, then your spell', text: 'End a chain with the spell you carry.', worth: 70 },
 ];
-export const COMBO_TIMING = { gap: 1.0, dashGap: 0.45, keep: 8 };
+export const COMBO_TIMING = { gap: 1.0, dashGap: 0.45, keep: 8, /** the longest a Piercing Vine is drawn (the hold's delay and full draw) */ draw: 0.75 };
 
 /** Style ranks, lowest first, and the points each needs. */
 export const RANKS = ['Bud', 'Sprout', 'Bramble', 'Thicket', 'Old Oak', 'Ancient Root'] as const;
@@ -61,7 +61,9 @@ export function matchCombo(tokens: { tok: Token; t: number }[]): ComboDef | null
     if (tokens.length < n) continue;
     const tail = tokens.slice(-n);
     if (!tail.every((x, i) => { const want = c.seq[i]; return Array.isArray(want) ? want.includes(x.tok) : x.tok === want; })) continue;
-    if (tail.every((x, i) => i === 0 || x.t - tail[i - 1].t <= (tail[i - 1].tok === 'dash' ? COMBO_TIMING.dashGap : COMBO_TIMING.gap))) return c;
+    // a Piercing Vine is drawn before it strikes: the draw does not count against the gap before it
+    const gap = (prev: Token, next: Token) => (prev === 'dash' ? COMBO_TIMING.dashGap : COMBO_TIMING.gap) + (next === 'pierce' ? COMBO_TIMING.draw : 0);
+    if (tail.every((x, i) => i === 0 || x.t - tail[i - 1].t <= gap(tail[i - 1].tok, x.tok))) return c;
   }
   return null;
 }

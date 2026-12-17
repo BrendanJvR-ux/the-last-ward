@@ -169,7 +169,15 @@ The working checklist for the combat, movement and presentation brief. Each item
 
 ## Phase 6: quality assurance
 
-- [ ] Regression and balance (full duel), crowded-combat performance, all frame rates and window sizes.
+- [x] Every named combination performed by inputs alone, in the simulation: all 12 (`tests/sprig-qa.test.ts`).
+- [x] Random play for 20 s in every place: never inside solid ground, nothing piling up (shots, seeds, numbers, waves, spikes), nothing NaN.
+- [x] Old Gnarl: a lost fight puts his doors back.
+- [x] Frame rates: the simulation runs at a fixed 1/120 s. The scarf settles the same at 30, 60 and 144 fps. The squash spring holds at 0.1 s frames (Phase 5).
+- [x] Crowded combat: 40 extra creeps in the Downs cost 0.14 ms per simulation step on average (1.7 ms at worst).
+- [x] A reduced-effects **Performance mode** in Controls. It sets fewer particles, turns off background life and the moving grass, and draws the scarf instead of simulating it. It is saved with the other settings.
+- [x] Window sizes: phone upright and on its side, tablet, and 2560×1080. Every touch layout (normal, large, swapped) was checked for overlapping buttons.
+- [x] Balance: the full duel at casual, fair and sharp, three seeds each. Every boss was won 3/3 at every skill.
+- [ ] Not done: frame timing on a real Apple M2 with the window on screen. The check ran in a hidden pane, where the browser slows frames down, so only draw time per frame was read: about 4.7 ms with 71 creeps, inside the 12 ms budget. Touch was checked with the pointer emulated, not on a real phone.
 
 ## Test log
 
@@ -310,3 +318,28 @@ The working checklist for the combat, movement and presentation brief. Each item
   - The storybook first ran on the frame clock, so slow frames dragged it. It now runs by wall-clock time.
   - Two pictures were redrawn: in "Sprig knew that lane" he was cropped at the bottom, and in the flood he floated above the hill.
   - The yard board was moved down, clear of the arrival banner.
+
+### Phase 6 (17 December 2026)
+
+- **New tests.** `tests/sprig-qa.test.ts` has 35 tests:
+  - the 12 combinations, each performed by inputs alone;
+  - the Piercing Vine's gap;
+  - a close seed hitting four kinds of small creep, and a far throw still lobbing;
+  - a dash during a swing's recovery;
+  - Gnarl's doors after a lost fight;
+  - 15 places of random play;
+  - the scarf at three frame rates.
+
+  The whole suite passes: 384 tests. tsc is clean and the build passes.
+- **Found and fixed:**
+  - **A crash.** A dash with a direction held during an attack's recovery ended the attack, and the run check that came next then read the attack that was gone. The game stopped with an error. The random play found it in seven places. A test now fails on the old code and passes on the new.
+  - **Seed + Piercing Vine could never be done.** A tapped seed is lobbed, so it sailed over a creep standing close and nothing hit. It now flies flat at the chest when a creep is near ahead (`SLING.close`, 170 px). Also, the Vine's own draw (up to 0.73 s) counted against the one-second combo gap, so the gap before a Vine is now longer by the draw.
+  - **Old Gnarl after a lost fight.** The door ledges stayed behind, and freeing the doors again stacked more on top.
+  - **Phone held upright.** The two touch clusters shared one row and lay on top of each other, so the run buttons could not be pressed, and the menu buttons covered the back link. They now stack. Large buttons stack on any screen under 960 px.
+- **Balance duel** (`DUEL=1 N=3 … all casual/fair/sharp`): 45 of 45 at each skill.
+
+  | Skill | Fight times | Deaths |
+  |---|---|---|
+  | Casual | 8–43 s | 4 in 45 fights, all at the Moth, Spanback and the Keeper |
+  | Fair | 9–24 s | none |
+  | Sharp | 10–24 s | none |

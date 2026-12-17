@@ -289,13 +289,13 @@ function sign(ctx: C, x: number, y: number, text: string) {
 /** Things drawn into the world that are not of it: a ghost of a best run. */
 /** How much the last frame drew and culled (for the budget check). */
 export const cullStats = { drawn: 0, skipped: 0 };
-export const overlays: { ghost: Player | null; style: Style | null; contrast: boolean; lifeCap: number; goTo: { x: number; y: number; dir: -1 | 0 | 1; text: string } | null } = { ghost: null, style: null, contrast: false, lifeCap: 1, goTo: null };
+export const overlays: { ghost: Player | null; style: Style | null; contrast: boolean; lifeCap: number; goTo: { x: number; y: number; dir: -1 | 0 | 1; text: string } | null; /** Performance mode is on. */ perf: boolean } = { ghost: null, style: null, contrast: false, lifeCap: 1, goTo: null, perf: false };
 export interface Fx { look: Look; prefs: Prefs; draw(ctx: C): void; stir?: Stir }
 
 export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: number, t: number, marks: Partial<Record<NpcId, '!' | '?'>> = {}, millTurns = false, fx?: Fx) {
   ctx.save(); ctx.scale(ZOOM, ZOOM);
   ctx.drawImage(L.far, -camX * L.farK, -camY * 0.3);
-  const life = Math.min(fx?.prefs.life ?? 1, overlays.lifeCap);
+  const life = fx?.prefs.perf ? 0 : Math.min(fx?.prefs.life ?? 1, overlays.lifeCap);
   if (L.open) ambientFar(ctx, L, camX, camY, t);
   drawHaze(ctx, w.theme, camX, camY, t, SEE.w, life);
   if (w.theme === 'cape' || w.theme === 'vines') capeSkyBirds(ctx, SEE.w, camX, t);
@@ -309,7 +309,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   const on = (x: number, wd = 0, m = 160) => x + wd > camX - m && x < camX + SEE.w + m;
   cullStats.drawn = 0; cullStats.skipped = 0;
   const vis = <T extends { x: number; w?: number }>(xs: T[]) => xs.filter((o) => { const v = on(o.x, o.w ?? 0); if (v) cullStats.drawn++; else cullStats.skipped++; return v; });
-  if (fx?.stir && grassy(w)) liveGrass(ctx, w, camX, fx.stir, life);
+  if (fx?.stir && !fx.prefs.perf && grassy(w)) liveGrass(ctx, w, camX, fx.stir, life);
   for (const m of w.movers) m.lift ? liftSlab(ctx, m) : raft(ctx, m);
   for (const c of vis(w.checkpoints)) lanternPost(ctx, c.x, c.y, c.lit, t);
   const reach = vineTarget(w, w.player);
@@ -349,7 +349,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   else if (!w.player.burrow && !w.player.climbing) grappleMark(ctx, w, t);
   if (overlays.ghost) { ctx.save(); ctx.globalAlpha = 0.35; drawSprig(ctx, { ...overlays.ghost, invuln: 0 }, t, w.stats); ctx.restore(); }
   drawSprig(ctx, w.player, t, w.stats, fx?.look);
-  if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t, !!fx && overlays.style.cloth !== 'classic' && w.stats.form !== 'little');
+  if (overlays.style && !w.player.burrow) wearInk(ctx, overlays.style, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.player.vx, t, !!fx && !fx.prefs.perf && overlays.style.cloth !== 'classic' && w.stats.form !== 'little');
   if (w.stats.blight >= 25 && !w.player.burrow) blightInk(ctx, w.player.x + w.player.w / 2, w.player.y + w.player.h, w.player.h * 1.2, w.player.face, w.stats.blight, t);
   fx?.draw(ctx);
   if (overlays.goTo) goToMark(ctx, overlays.goTo, t);
@@ -790,7 +790,7 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
     ctx.fillStyle = BARK; bag(); ctx.fill(); ctx.lineWidth = 0.9; bag(); ctx.stroke();
   }
   // scarf: as cloth in the air (his own, in play), or the original drawn flutter
-  if (form !== 'little' && look && overlays.style?.cloth !== 'classic') {
+  if (form !== 'little' && look && !overlays.perf && overlays.style?.cloth !== 'classic') {
     ctx.strokeStyle = RED; ctx.lineCap = 'round'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(-3, -31); ctx.lineTo(6, -30); ctx.stroke();
     const sxk = face * size * (look.sx ?? 1), syk = size * (look.sy ?? 1) * crouch, cs = Math.cos(lean), sn = Math.sin(lean);
     const pinX = x + (-3 * cs + 31 * sn) * sxk, pinY = y + hop + (-3 * sn - 31 * cs) * syk;

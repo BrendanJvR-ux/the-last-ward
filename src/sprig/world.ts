@@ -809,7 +809,8 @@ export function step(w: World, input: Input, dt: number) {
   dashStep(w, p, want, dashPressed, dt);
   // run (the facing is held while an attack swings; running cuts a recovery short once it may be)
   if (want && !locked) p.face = want > 0 ? 1 : -1;
-  if (want && A0 && !locked && !A0.air && p.atk!.t > (A0.startup + A0.active) * k) endAttack(p);
+  // (the dash may already have ended the attack this step)
+  if (want && A0 && p.atk && !locked && !A0.air && p.atk.t > (A0.startup + A0.active) * k) endAttack(p);
   // turning about on the ground bites harder, and skids
   const turning = p.onGround && want !== 0 && p.vx * want < -60;
   if (turning && !p.skidT && Math.abs(p.vx) > 160) w.events.push({ kind: 'skid', x: p.x + p.w / 2, y: p.y + p.h });
@@ -1385,8 +1386,12 @@ export function slingShot(p: Player, S: Stats, how: 'ahead' | 'up' | 'down' | 'a
 }
 function throwSeeds(w: World, how: 'ahead' | 'up' | 'down' | 'aimed') {
   const p = w.player, S = w.stats;
+  // a lob over a creep standing close would sail over its head: thrown ahead at one that near, it flies flat, at its chest
+  const cx = p.x + p.w / 2, close = how === 'ahead' && S.ranged.gravity > 0 && S.ranged.lift > 60 && w.foes.some((f) => f.deadT === 0
+    && (f.x + f.w / 2 - cx) * p.face > 0 && Math.abs(f.x + f.w / 2 - cx) < SLING.close && f.y > p.y - 10 && f.y < p.y + p.h);
   for (let i = 0; i < S.shots; i++) {
     const off = i - (S.shots - 1) / 2, o = slingShot(p, S, how, off);
+    if (close) { o.y = p.y + p.h * 0.5 + off * 8; o.vy = -40 + off * 30; }
     w.seeds.push({ kind: S.ranged.id, x: o.x, y: o.y, vx: o.vx, vy: o.vy, t: 0, spin: 0, hit: [], back: false, mul: how === 'aimed' ? SLING.aim.dmg : undefined });
   }
 }
@@ -1412,6 +1417,8 @@ function die(w: World, cause = 'thorn') {
     w.foes = w.foes.filter((f) => !(f.kind === K.summon && !f.native && f.x > a.x0 - 40 && f.x < a.x1 + 40));
     // whole again at this level's strength, not the first level's
     w.boss = newBoss(b.kind, a, b.homeX); w.boss.hp = w.boss.maxHp = b.maxHp; w.foeShots = []; w.waves = [];
+    // Old Gnarl's freed doors go back on his back
+    w.solids = w.solids.filter((q) => !q.door);
   }
   w.player = newPlayer(w.spawn, w.stats);
   w.player.face = face;
