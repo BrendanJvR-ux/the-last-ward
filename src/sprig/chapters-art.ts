@@ -30,10 +30,45 @@ function hills(ctx: C, wd: number, h: number, base: number, amp: number, col: st
   for (let x = 0; x <= wd + step; x += step) ctx.quadraticCurveTo(x - step / 2, base - amp * (0.4 + r()), x, base - amp * r() * 0.5);
   ctx.lineTo(wd, h); ctx.closePath(); ctx.fill();
 }
+/**
+ * Water in pen and ink: paler toward the far edge where it holds the sky, deeper toward us; rows of ripple strokes,
+ * short and close near the far edge and longer and wider apart toward us; a lit line along the far edge; glints.
+ */
 function water(ctx: C, wd: number, h: number, top: number, col: string, R: () => number) {
-  ctx.fillStyle = col; ctx.fillRect(0, top, wd, h - top);
-  ctx.strokeStyle = 'rgba(240,236,220,0.45)'; ctx.lineWidth = 1;
-  for (let i = 0; i < wd / 14; i++) { const x = R() * wd, y = top + 6 + R() * (h - top - 10), L = 10 + R() * 30; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + L / 2, y - 2, x + L, y); ctx.stroke(); }
+  // (the old ripples drew from R: it is still drawn from, so what is painted after keeps its place)
+  for (let i = 0; i < wd / 14; i++) { R(); R(); R(); }
+  const r = rng(top * 31 + Math.round(wd)), D = h - top;
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(col), [cr, cg, cb] = m ? [+m[1], +m[2], +m[3]] : [150, 166, 168], a = m?.[4] ? +m[4] : 1;
+  const tint = (f: number, al = a) => `rgba(${Math.round(cr + (255 - cr) * f)},${Math.round(cg + (255 - cg) * f)},${Math.round(cb + (255 - cb) * f)},${al})`;
+  const deep = (f: number, al = a) => `rgba(${Math.round(cr * (1 - f))},${Math.round(cg * (1 - f))},${Math.round(cb * (1 - f))},${al})`;
+  const g = ctx.createLinearGradient(0, top, 0, h);
+  g.addColorStop(0, tint(0.32)); g.addColorStop(0.12, tint(0.08)); g.addColorStop(0.5, col); g.addColorStop(1, deep(0.18));
+  ctx.fillStyle = g; ctx.fillRect(0, top, wd, D);
+  // the lit line along the far edge, and the ink line under it
+  ctx.fillStyle = 'rgba(246,242,230,0.55)'; ctx.fillRect(0, top, wd, 2);
+  ctx.strokeStyle = 'rgba(58,48,40,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, top + 2.5); ctx.lineTo(wd, top + 2.5); ctx.stroke();
+  // rows of ripples: each row a run of shallow arcs, broken into strokes
+  ctx.lineCap = 'round';
+  let y = top + 6, row = 0;
+  while (y < h) {
+    const f = (y - top) / D, step = 4 + f * 14, len = 8 + f * 36;
+    ctx.strokeStyle = deep(0.42, 0.22 + f * 0.25); ctx.lineWidth = 0.7 + f * 0.6; ctx.beginPath();
+    for (let x = -r() * len * 2; x < wd; x += len * (1.2 + r() * 1.6)) {
+      const L = len * (0.6 + r() * 0.8), yy = y + (r() - 0.5) * step * 0.4, dip = 1 + f * 2.5;
+      ctx.moveTo(x, yy); ctx.quadraticCurveTo(x + L * 0.25, yy - dip, x + L * 0.5, yy); ctx.quadraticCurveTo(x + L * 0.75, yy + dip, x + L, yy);
+    }
+    ctx.stroke();
+    // the lit crests of every other row
+    if (row % 2 === 0) {
+      ctx.strokeStyle = `rgba(246,242,230,${0.3 + (1 - f) * 0.25})`; ctx.lineWidth = 0.8 + f * 0.6; ctx.beginPath();
+      for (let x = r() * wd * 0.05; x < wd; x += len * (2.5 + r() * 3)) { const L = len * (0.3 + r() * 0.5), yy = y - step * 0.45; ctx.moveTo(x, yy); ctx.quadraticCurveTo(x + L / 2, yy - 1 - f * 1.5, x + L, yy); }
+      ctx.stroke();
+    }
+    y += step; row++;
+  }
+  // a scatter of glints near the far edge
+  ctx.fillStyle = 'rgba(252,250,240,0.75)';
+  for (let i = 0; i < wd / 60; i++) { const gx = r() * wd, gy = top + 4 + r() * D * 0.3, gl = 2 + r() * 5; ctx.fillRect(gx, gy, gl, 1); }
 }
 /** A roof standing out of the water: a gable and a chimney, tiles hatched. */
 function drownedRoof(ctx: C, x: number, wl: number, k: number, R: () => number) {
