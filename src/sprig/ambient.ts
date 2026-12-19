@@ -10,6 +10,7 @@ import { rng } from '../ink';
 import type { Theme, World } from './world';
 import { blade, grassTone } from './grass';
 import { canopy, CANOPY_TONES, type CanopyTone } from './scenery';
+import { outcropSprite, nearStone } from './rocks';
 
 type C = CanvasRenderingContext2D;
 export type Mote = 'pollen' | 'firefly' | 'leaf' | 'dust' | 'spray' | 'salt' | 'ember';
@@ -76,10 +77,11 @@ export function paintNear(ctx: C, wd: number, h: number, theme: Theme) {
         ctx.stroke();
         for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(x + (i - 1) * 14 * k, base - (110 + i * 18) * k, 3, 10 * k, 0.1, 0, Math.PI * 2); ctx.fill(); }
         break;
-      case 'rock': // a rounded boulder or outcrop
-        ctx.moveTo(x - 60 * k, base); ctx.quadraticCurveTo(x - 58 * k, base - 70 * k, x - 10 * k, base - 86 * k);
-        ctx.quadraticCurveTo(x + 50 * k, base - 80 * k, x + 64 * k, base); ctx.closePath(); ctx.fill();
+      case 'rock': { // a boulder or outcrop in ink, painted whole and then faded with the distance
+        const o = outcropSprite(theme, k, Math.round(x));
+        ctx.save(); ctx.globalAlpha = 0.78; ctx.drawImage(o, x - o.width / 2, base - o.height + 6 * k); ctx.restore();
         break;
+      }
       case 'pillar': { // a broken column or chimney stack, its top ragged
         const pw = 26 * k, top = base - (120 + R() * 140) * k;
         ctx.moveTo(x - pw, base); ctx.lineTo(x - pw, top + 10); ctx.lineTo(x - pw * 0.3, top); ctx.lineTo(x + pw * 0.2, top + 14); ctx.lineTo(x + pw, top + 4); ctx.lineTo(x + pw, base); ctx.closePath(); ctx.fill();
@@ -201,7 +203,7 @@ export function drawFringe(ctx: C, w: World, camX: number, camY: number, t: numb
     }
     else if (kind === 'reed') { ctx.moveTo(x, H + 2); ctx.lineTo(x + sway, H - hgt * 0.95); ctx.stroke(); if (hsh > 0.8) { ctx.beginPath(); ctx.ellipse(x + sway, H - hgt * 0.95, 2, 6, 0, 0, Math.PI * 2); ctx.fill(); } }
     else if (kind === 'fern') { ctx.moveTo(x, H + 2); ctx.quadraticCurveTo(x + 6, H - hgt, x + 14 + sway, H - hgt * 0.8); ctx.stroke(); for (let f = 0.3; f < 1; f += 0.2) { const fx = x + 14 * f + sway * f, fy = H - hgt * f * 0.95; ctx.beginPath(); ctx.ellipse(fx, fy - 2, 4, 1.6, -0.6, 0, Math.PI * 2); ctx.fill(); } }
-    else { ctx.ellipse(x, H - 3, 9 + hsh * 8, 5 + hsh * 4, 0, Math.PI, Math.PI * 2); ctx.fill(); }
+    else nearStone(ctx, x, H, 11 + hsh * 10, 7 + hsh * 6, Math.round(wx));
   }
   ctx.restore();
 }

@@ -16,6 +16,7 @@ import { wearInk, SCARF, type Style } from './feats';
 import { newCloth, clothStep, type Cloth } from './cloth';
 import { grassy, type Stir } from './stir';
 import { turf, blade, grassTone } from './grass';
+import { stoneInk, stoneTone } from './rocks';
 import { fadedCloud, cloudSprite } from './sky';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme, type Turret } from './world';
@@ -227,7 +228,12 @@ function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
   hatch(ctx, body, [s.x, s.y, s.w, VIEW.h - s.y], 0.9, 3.2, 0.5, INK2, R);
   // chalk and flints in the bank
   ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
-  for (let i = 0; i < s.w / 40; i++) { const x = s.x + 10 + R() * (s.w - 20), y = s.y + 30 + R() * (VIEW.h - s.y - 40); ctx.fillStyle = PAPER; ctx.beginPath(); ctx.ellipse(x, y, 5 + R() * 6, 3 + R() * 3, R(), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  const st = stoneTone(theme);
+  for (let i = 0; i < s.w / 40; i++) {
+    const x = s.x + 10 + R() * (s.w - 20), y = s.y + 30 + R() * (VIEW.h - s.y - 40), rx = 5 + R() * 6, ry = 3 + R() * 3, rot = R();
+    // flat-lying stones, a little larger than they were and turned only slightly, set in the bank
+    stoneInk(ctx, x, y, rx * 1.35, ry * 1.5, (rot - 0.5) * 0.5, Math.round(x * 7 + y), st);
+  }
   // turf edge and grass tufts along the top
   ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + s.w, s.y); ctx.stroke();
   ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x, VIEW.h); ctx.moveTo(s.x + s.w, s.y); ctx.lineTo(s.x + s.w, VIEW.h); ctx.stroke();
