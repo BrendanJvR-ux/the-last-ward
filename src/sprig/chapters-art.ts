@@ -5,6 +5,7 @@
 import { INK, INK2, PAPER, GOLD, rng, hatch } from '../ink';
 import type { Theme, Solid, Decor } from './world';
 import { turf, grassTone } from './grass';
+import { fadedCloud } from './sky';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BLUE = '#3f5f86';
@@ -19,7 +20,9 @@ function clouds(ctx: C, wd: number, R: () => number, a = 0.16, y0 = 50) {
   ctx.strokeStyle = `rgba(58,34,18,${a})`; ctx.lineWidth = 1;
   for (let i = 0; i < wd / 300; i++) {
     const x = R() * wd, y = y0 + R() * 90, L = 110 + R() * 160;
-    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 6, x + L - k * 14, y + k * 5); ctx.stroke(); }
+    if (i % 3 === 2) { for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 6, x + L - k * 14, y + k * 5); ctx.stroke(); } continue; }
+    // a heaped cloud, faded with the distance (a: how much the sky shows its ink)
+    fadedCloud(ctx, x + L / 2, y + 150, L * 0.85, L * 0.26, Math.round(x + y * 13), Math.min(0.8, 0.3 + a * 2.5));
   }
 }
 function hills(ctx: C, wd: number, h: number, base: number, amp: number, col: string, step: number, seed: number) {

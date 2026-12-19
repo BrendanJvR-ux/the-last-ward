@@ -16,6 +16,7 @@ import { wearInk, SCARF, type Style } from './feats';
 import { newCloth, clothStep, type Cloth } from './cloth';
 import { grassy, type Stir } from './stir';
 import { turf, blade, grassTone } from './grass';
+import { fadedCloud, cloudSprite } from './sky';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme, type Turret } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
@@ -72,7 +73,9 @@ function paintFar(ctx: C, wd: number): { x: number; y: number }[] {
   ctx.strokeStyle = 'rgba(58,34,18,0.25)'; ctx.lineWidth = 1;
   for (let i = 0; i < wd / 260; i++) {
     const x = i * 260 + R() * 120, y = 80 + R() * 160, L = 120 + R() * 160;
-    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 6); ctx.quadraticCurveTo(x + L / 2, y + k * 6 - 8, x + L - k * 14, y + k * 6); ctx.stroke(); }
+    if (i % 3 !== 1) { for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 6); ctx.quadraticCurveTo(x + L / 2, y + k * 6 - 8, x + L - k * 14, y + k * 6); ctx.stroke(); } continue; }
+    // now and then a heaped cloud among the long streaks
+    fadedCloud(ctx, x + L / 2, Math.max(y + 60, 190), L * 0.8, L * 0.25, Math.round(x + y * 13), 0.7);
   }
   // far downs, two rows of hills
   for (const [base, amp, col, step] of [[430, 50, 'rgba(160,140,112,0.35)', 300], [470, 40, 'rgba(140,118,90,0.4)', 220]] as [number, number, string, number][]) {
@@ -141,10 +144,10 @@ function paintMid(ctx: C, wd: number): { smoke: { x: number; y: number }[]; mill
 function ambientFar(ctx: C, L: Layers, camX: number, camY: number, t: number) {
   const SPAN = SEE.w + 600;
   for (let i = 0; i < 5; i++) {
-    const x = (((i * 420 + t * (5 + i)) - camX * 0.08) % SPAN + SPAN) % SPAN - 300, y = 70 + (i * 53) % 150;
-    const g = ctx.createRadialGradient(x, y, 4, x, y, 90);
-    g.addColorStop(0, 'rgba(250,244,230,0.45)'); g.addColorStop(1, 'rgba(250,244,230,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 130, 34, 0, 0, Math.PI * 2); ctx.fill();
+    const x = (((i * 420 + t * (5 + i)) - camX * 0.08) % SPAN + SPAN) % SPAN - 300, y = 150 + (i * 53) % 150;
+    // a small heaped cloud, painted once and drifting, faint with the distance
+    const c = cloudSprite(130 + (i % 3) * 30, 38 + (i % 2) * 10, 101 + i);
+    ctx.save(); ctx.globalAlpha = 0.38; ctx.drawImage(c, x - c.width / 2, y - c.height * 0.6); ctx.restore();
   }
   const ox = -camX * L.farK, oy = -camY * 0.3;
   for (const sm of L.smokeFar) smokePuffs(ctx, sm.x + ox, sm.y + oy, t + sm.x, 0.5);

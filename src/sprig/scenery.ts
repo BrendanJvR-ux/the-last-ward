@@ -4,6 +4,7 @@ import { INK, INK2, PAPER, GOLD, rng, hatch, limbs, proteaHead, enemyInk, figure
 import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './world';
 import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
 import { waystone } from './bosses';
+import { trunkInk } from './sky';
 import { paintVinesFar, paintVinesMid, vineRow, homestead, casks } from './winelands';
 import { CHAPTER_THEMES, paintChapterFar, paintChapterMid, paintChapterDecor, drawToken } from './chapters-art';
 
@@ -28,7 +29,14 @@ export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
     const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#b9b08c'); g.addColorStop(1, '#8f8466');
     ctx.fillStyle = g; ctx.fillRect(0, 0, wd, h);
     // far trunks in the haze
-    for (let x = 0; x < wd; x += 70 + R() * 60) { ctx.fillStyle = `rgba(80,66,48,${0.18 + R() * 0.15})`; const tw = 14 + R() * 18; ctx.fillRect(x, 0, tw, h); }
+    for (let x = 0; x < wd; x += 70 + R() * 60) {
+      const a = 0.18 + R() * 0.15, tw = 14 + R() * 18;
+      ctx.fillStyle = `rgba(80,66,48,${a})`; ctx.beginPath(); ctx.moveTo(x + tw * 0.1, 0); ctx.lineTo(x + tw * 0.9, 0); ctx.lineTo(x + tw + 6, h); ctx.lineTo(x - 6, h); ctx.closePath(); ctx.fill();
+      // a few faint ridges of bark, and the lit edge
+      ctx.strokeStyle = `rgba(60,48,34,${a * 0.6})`; ctx.lineWidth = 1; ctx.beginPath();
+      for (let r = 0.3; r < 0.95; r += 0.3) { ctx.moveTo(x + tw * r, 0); ctx.lineTo(x + tw * r + (r - 0.5) * 8, h); }
+      ctx.stroke(); ctx.strokeStyle = `rgba(236,226,196,${a * 0.7})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + tw * 0.1 + 1, 0); ctx.lineTo(x - 5, h); ctx.stroke();
+    }
     // light falling through the canopy
     for (let i = 0; i < wd / 300; i++) { const x = R() * wd; const lg = ctx.createLinearGradient(x, 0, x + 80, h); lg.addColorStop(0, 'rgba(250,236,190,0.22)'); lg.addColorStop(1, 'rgba(250,236,190,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 50, 0); ctx.lineTo(x + 180, h); ctx.lineTo(x + 100, h); ctx.closePath(); ctx.fill(); }
     return;
@@ -146,6 +154,8 @@ function bigTree(ctx: C, x: number, g: number, k: number, R: () => number, theme
   const segs: Seg[] = [{ x1: x, y1: g, x2: x + 4, y2: g - 260 * k, w: 34 * k }];
   for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.45; segs.push({ x1: x + 4, y1: g - 200 * k, x2: x + 4 + Math.cos(a) * 110 * k, y2: g - 200 * k + Math.sin(a) * 110 * k, w: 10 * k }); }
   limbs(ctx, segs, R, true);
+  // the bole over the limbs' foot: a tapering trunk with a root flare and ridged bark, up into the fork
+  trunkInk(ctx, x + 2, g, g - 215 * k, 40 * k, 26 * k, Math.round(x * 5 + g), Math.min(k, 1.4));
   // (the old flat crown drew from R: it is still drawn from, so everything painted after keeps its look)
   for (let i = 0; i < 18; i++) R();
   canopy(ctx, x + 4, g - 300 * k, 165 * k, 105 * k, Math.round(x * 13 + g), TONES[theme] ?? TONES.green, { k });
