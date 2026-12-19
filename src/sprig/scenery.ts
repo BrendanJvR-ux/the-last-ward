@@ -4,7 +4,10 @@ import { INK, INK2, PAPER, GOLD, rng, hatch, limbs, proteaHead, enemyInk, figure
 import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './world';
 import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
 import { waystone } from './bosses';
-import { trunkInk } from './sky';
+import { trunkInk, boughsInk } from './sky';
+/** A small canvas nobody sees, for drawing that is only wanted for the random numbers it uses. */
+let scrapCtx: CanvasRenderingContext2D | null = null;
+const scrap = () => (scrapCtx ??= document.createElement('canvas').getContext('2d')!);
 import { paintVinesFar, paintVinesMid, vineRow, homestead, casks } from './winelands';
 import { CHAPTER_THEMES, paintChapterFar, paintChapterMid, paintChapterDecor, drawToken } from './chapters-art';
 
@@ -153,9 +156,12 @@ function signpost(ctx: C, x: number, g: number, lines: string[]) {
 function bigTree(ctx: C, x: number, g: number, k: number, R: () => number, theme: Theme) {
   const segs: Seg[] = [{ x1: x, y1: g, x2: x + 4, y2: g - 260 * k, w: 34 * k }];
   for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.45; segs.push({ x1: x + 4, y1: g - 200 * k, x2: x + 4 + Math.cos(a) * 110 * k, y2: g - 200 * k + Math.sin(a) * 110 * k, w: 10 * k }); }
-  limbs(ctx, segs, R, true);
-  // the bole over the limbs' foot: a tapering trunk with a root flare and ridged bark, up into the fork
-  trunkInk(ctx, x + 2, g, g - 215 * k, 40 * k, 26 * k, Math.round(x * 5 + g), Math.min(k, 1.4));
+  // (the old straight limbs drew from R: they are still drawn, out of sight, so everything after keeps its look)
+  limbs(scrap(), segs, R, true);
+  // curving boughs out of the fork, then the bole over their feet: a tapering trunk with a root flare and ridged bark
+  const lk = Math.min(k, 1.4), fy = g - 200 * k;
+  boughsInk(ctx, x + 2, fy, [-0.85, -0.4, 0.03, 0.42, 0.8], 110 * k, 18 * k, Math.round(x * 3 + g), lk);
+  trunkInk(ctx, x + 2, g, fy - 4 * k, 40 * k, 20 * k, Math.round(x * 5 + g), lk);
   // (the old flat crown drew from R: it is still drawn from, so everything painted after keeps its look)
   for (let i = 0; i < 18; i++) R();
   canopy(ctx, x + 4, g - 300 * k, 165 * k, 105 * k, Math.round(x * 13 + g), TONES[theme] ?? TONES.green, { k });

@@ -137,3 +137,64 @@ export function fadedCloud(ctx: C, x: number, y: number, w: number, h: number, s
   const c = cloudSprite(Math.round(w), Math.round(h), seed, tone);
   ctx.save(); ctx.globalAlpha = alpha; ctx.drawImage(c, x - c.width / 2, y - c.height + 2); ctx.restore();
 }
+
+/**
+ * The boughs out of a trunk's fork at (x, fy): each a curving, tapering limb in the trunk's bark, ridged along its
+ * length, shaded underneath, with twigs forking off its end into the leaves. Drawn before the trunk, which hides
+ * their feet. spread: each bough's angle from straight up; len and w scale them. Its own random seed.
+ */
+export function boughsInk(ctx: C, x: number, fy: number, spread: number[], len: number, w: number, seed: number, k = 1, tone: BarkTone = BARK_PALE) {
+  const R = rng(seed);
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // the outer boughs first, so the upright ones lie over them
+  const order = spread.map((a, i) => ({ a, i })).sort((p, q) => Math.abs(q.a) - Math.abs(p.a));
+  for (const { a } of order) {
+    const L = len * (0.85 + R() * 0.3) * (1 - Math.abs(a) * 0.25), side = Math.sign(a) || (R() < 0.5 ? -1 : 1);
+    // a curve that leans out and then turns up toward the light
+    const x0 = x + Math.sin(a) * w * 0.4, y0 = fy + w * 0.6;
+    const cx = x0 + Math.sin(a * 1.2) * L * 0.45, cy = y0 - Math.cos(a * 1.2) * L * 0.4;
+    const x2 = x0 + Math.sin(a) * L * 0.72 + side * R() * L * 0.06, y2 = y0 - Math.cos(a * 0.6) * L * 0.9;
+    const at = (t: number) => { const u = 1 - t; return [u * u * x0 + 2 * u * t * cx + t * t * x2, u * u * y0 + 2 * u * t * cy + t * t * y2]; };
+    const nrm = (t: number) => { const dx = 2 * (1 - t) * (cx - x0) + 2 * t * (x2 - cx), dy = 2 * (1 - t) * (cy - y0) + 2 * t * (y2 - cy), d = Math.hypot(dx, dy) || 1; return [-dy / d, dx / d]; };
+    const bw = w * (1 - Math.abs(a) * 0.25), wid = (t: number) => bw * (1 - t * 0.62) * (t < 0.08 ? 1 + (0.08 - t) * 4 : 1);
+    const N = 14, left: number[][] = [], right: number[][] = [];
+    for (let i = 0; i <= N; i++) { const t = i / N, [px, py] = at(t), [nx, ny] = nrm(t), h = wid(t) / 2; left.push([px + nx * h, py + ny * h]); right.push([px - nx * h, py - ny * h]); }
+    const shape = () => { ctx.beginPath(); ctx.moveTo(left[0][0], left[0][1]); for (const p of left) ctx.lineTo(p[0], p[1]); for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]); ctx.closePath(); };
+    // twigs off the end, before the bough so it covers their feet
+    ctx.strokeStyle = tone.ink;
+    const [tx, ty] = at(1), [ex, ey] = at(0.9), dirx = tx - ex, diry = ty - ey, dl = Math.hypot(dirx, diry) || 1;
+    for (let j = 0; j < 3; j++) {
+      const ang = Math.atan2(diry, dirx) + (j - 1) * 0.55 + (R() - 0.5) * 0.3, tl = L * (0.22 + R() * 0.18);
+      ctx.lineWidth = Math.max(0.8, wid(1) * 0.45);
+      const mx = tx + Math.cos(ang) * tl * 0.55, my = ty + Math.sin(ang) * tl * 0.55, qx = tx + Math.cos(ang - 0.25) * tl, qy = ty + Math.sin(ang - 0.25) * tl;
+      ctx.beginPath(); ctx.moveTo(tx - (dirx / dl) * 2, ty - (diry / dl) * 2); ctx.quadraticCurveTo(mx, my, qx, qy); ctx.stroke();
+      ctx.lineWidth = Math.max(0.6, wid(1) * 0.25);
+      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(ang + 0.6) * tl * 0.35, my + Math.sin(ang + 0.6) * tl * 0.35); ctx.stroke();
+    }
+    ctx.fillStyle = tone.body; shape(); ctx.fill();
+    ctx.save(); shape(); ctx.clip();
+    // shade along the underside (the side away from the light, up and to the left)
+    ctx.fillStyle = tone.shade; ctx.beginPath();
+    const under = side >= 0 ? right : left, over = side >= 0 ? left : right;
+    ctx.moveTo(under[0][0], under[0][1]); for (const p of under) ctx.lineTo(p[0], p[1]);
+    for (let i = N; i >= 0; i--) { const t = i / N, [px, py] = at(t); ctx.lineTo((px + under[i][0]) / 2 + (over[i][0] - px) * 0.1, (py + under[i][1]) / 2 + (over[i][1] - py) * 0.1); }
+    ctx.closePath(); ctx.fill();
+    // bark ridges along the length
+    const lines = Math.max(2, Math.round(bw / (5 * k)));
+    for (let j = 0; j < lines; j++) {
+      const o = (j + 0.5) / lines - 0.5, dark = (side >= 0 ? -o : o) + 0.5;
+      ctx.strokeStyle = tone.ink; ctx.globalAlpha = 0.25 + dark * 0.45; ctx.lineWidth = (0.6 + dark * 0.6) * k; ctx.beginPath();
+      let on = false;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N, [px, py] = at(t), [nx, ny] = nrm(t), off = o * wid(t) * 0.9 + Math.sin(i * 1.3 + j) * 0.8 * k;
+        if (on && R() < 0.08) { on = false; continue; }
+        if (!on) { ctx.moveTo(px + nx * off, py + ny * off); on = true; } else ctx.lineTo(px + nx * off, py + ny * off);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.restore();
+    ctx.strokeStyle = tone.ink; ctx.lineWidth = 1.5 * k;
+    ctx.beginPath(); ctx.moveTo(left[1][0], left[1][1]); for (const p of left.slice(1)) ctx.lineTo(p[0], p[1]); for (let i = right.length - 1; i >= 1; i--) ctx.lineTo(right[i][0], right[i][1]); ctx.stroke();
+  }
+  ctx.restore();
+}
