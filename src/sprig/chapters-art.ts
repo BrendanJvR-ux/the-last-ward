@@ -4,6 +4,7 @@
 // Lower Apricot Lane risen at low tide. Skies and far country, the near strip, the ground, and set pieces.
 import { INK, INK2, PAPER, GOLD, rng, hatch } from '../ink';
 import type { Theme, Solid, Decor } from './world';
+import { turf, grassTone } from './grass';
 
 type C = CanvasRenderingContext2D;
 const RED = '#a3201f', BLUE = '#3f5f86';
@@ -258,7 +259,8 @@ export function chapterGround(ctx: C, s: Solid, theme: Theme, R: () => number, v
   ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x, viewH); ctx.moveTo(s.x + s.w, s.y); ctx.lineTo(s.x + s.w, viewH); ctx.stroke();
   if (theme === 'fields' || theme === 'vlei') {
     // grass, or moss on the tiles, and in the fields yellow flowers
-    ctx.lineWidth = 0.9; ctx.beginPath(); for (let x = s.x + 4; x < s.x + s.w - 4; x += 7 + R() * 9) { const hh = 4 + R() * 7; ctx.moveTo(x, s.y); ctx.lineTo(x - 2, s.y - hh); } ctx.stroke();
+    for (let x = s.x + 4; x < s.x + s.w - 4; x += 7 + R() * 9) R();
+    turf(ctx, s.x, s.x + s.w, s.y, Math.round(s.x * 7 + s.y), grassTone(theme));
     if (theme === 'fields') for (let x = s.x + 10; x < s.x + s.w - 10; x += 14 + R() * 20) { ctx.fillStyle = '#e0bc3c'; ctx.beginPath(); ctx.arc(x, s.y - 8 - R() * 6, 2.6, 0, Math.PI * 2); ctx.fill(); }
   }
   if (theme === 'ward') { ctx.strokeStyle = 'rgba(63,95,134,0.7)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(s.x, s.y + 6); ctx.lineTo(s.x + s.w, s.y + 6); ctx.stroke(); }

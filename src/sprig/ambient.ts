@@ -8,6 +8,7 @@
 // ledge. "Background life" in Controls turns it down (Less halves the motes; Off stills it all).
 import { rng } from '../ink';
 import type { Theme, World } from './world';
+import { blade, grassTone } from './grass';
 
 type C = CanvasRenderingContext2D;
 export type Mote = 'pollen' | 'firefly' | 'leaf' | 'dust' | 'spray' | 'salt' | 'ember';
@@ -179,12 +180,22 @@ export function drawFringe(ctx: C, w: World, camX: number, camY: number, t: numb
   if (top >= H - 6) return;
   const k = 1.25, step = kind === 'stone' ? 26 : 9, start = Math.floor((camX * k) / step) * step;
   ctx.save();
-  ctx.fillStyle = 'rgba(46,36,26,0.55)'; ctx.strokeStyle = 'rgba(46,36,26,0.6)'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+  ctx.fillStyle = 'rgba(46,36,26,0.55)'; ctx.strokeStyle = 'rgba(46,36,26,0.6)'; ctx.lineWidth = 1.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const g0 = grassTone(w.theme), grass = { dark: mix(g0.dark, 0.55) };
+  if (kind === 'grass') { ctx.strokeStyle = 'rgba(40,30,20,0.75)'; ctx.lineWidth = 1.1; }
   for (let wx = start; wx < camX * k + W + step; wx += step) {
     const x = wx - camX * k, hsh = Math.abs(Math.sin(wx * 0.0173) * 1000) % 1, hgt = (H - top) * (0.6 + hsh * 0.6);
     const sway = life ? Math.sin(t * 1.3 + wx * 0.05) * 3 * life : 0;
     ctx.beginPath();
-    if (kind === 'grass') { ctx.moveTo(x, H + 2); ctx.quadraticCurveTo(x + 2, H - hgt * 0.5, x + sway + (hsh - 0.5) * 8, H - hgt); ctx.stroke(); }
+    if (kind === 'grass') {
+      // a clump of broad blades in shadow, close to the eye, and now and then a stalk gone to seed
+      if (hsh < 0.3) continue;
+      ctx.fillStyle = grass.dark; ctx.beginPath();
+      for (let i = 0; i < 3; i++) { const sp = i - 1; blade(ctx, x + sp * 4, H + 2, hgt * (1 - Math.abs(sp) * 0.25), sway + sp * 7 + (hsh - 0.5) * 8, 6); }
+      ctx.fill(); ctx.stroke();
+      if (hsh > 0.965) { ctx.beginPath(); ctx.moveTo(x, H + 2); ctx.quadraticCurveTo(x + sway * 0.3, H - hgt * 0.8, x + sway + 6, H - hgt * 1.35); ctx.stroke(); for (let g = 0; g < 4; g++) { ctx.beginPath(); ctx.ellipse(x + sway + 6 - g * 1.4 + (g % 2 ? 2.5 : -2.5), H - hgt * (1.35 - g * 0.09), 2.2, 4, g % 2 ? 0.5 : -0.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } }
+      continue;
+    }
     else if (kind === 'reed') { ctx.moveTo(x, H + 2); ctx.lineTo(x + sway, H - hgt * 0.95); ctx.stroke(); if (hsh > 0.8) { ctx.beginPath(); ctx.ellipse(x + sway, H - hgt * 0.95, 2, 6, 0, 0, Math.PI * 2); ctx.fill(); } }
     else if (kind === 'fern') { ctx.moveTo(x, H + 2); ctx.quadraticCurveTo(x + 6, H - hgt, x + 14 + sway, H - hgt * 0.8); ctx.stroke(); for (let f = 0.3; f < 1; f += 0.2) { const fx = x + 14 * f + sway * f, fy = H - hgt * f * 0.95; ctx.beginPath(); ctx.ellipse(fx, fy - 2, 4, 1.6, -0.6, 0, Math.PI * 2); ctx.fill(); } }
     else { ctx.ellipse(x, H - 3, 9 + hsh * 8, 5 + hsh * 4, 0, Math.PI, Math.PI * 2); ctx.fill(); }
@@ -204,4 +215,10 @@ export function drawFlocks(ctx: C, camX: number, t: number, W: number, flocks = 
     }
   }
   ctx.restore();
+}
+
+/** A colour darkened toward ink: f of the way from black (so the near grass reads as in shadow). */
+function mix(hex: string, f: number): string {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return `rgba(${Math.round(r * f)},${Math.round(g * f)},${Math.round(b * f)},0.92)`;
 }

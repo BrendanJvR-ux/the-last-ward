@@ -15,6 +15,7 @@ import { ATTACKS, PARRYABLE, SLING, pace, total, pierceAt, type AttackDef } from
 import { wearInk, SCARF, type Style } from './feats';
 import { newCloth, clothStep, type Cloth } from './cloth';
 import { grassy, type Stir } from './stir';
+import { turf, blade, grassTone } from './grass';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme, type Turret } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
@@ -227,9 +228,9 @@ function earth(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
   // turf edge and grass tufts along the top
   ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + s.w, s.y); ctx.stroke();
   ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x, VIEW.h); ctx.moveTo(s.x + s.w, s.y); ctx.lineTo(s.x + s.w, VIEW.h); ctx.stroke();
-  ctx.lineWidth = 0.9; ctx.beginPath();
-  for (let x = s.x + 4; x < s.x + s.w - 4; x += 7 + R() * 9) { const h = 4 + R() * 7; ctx.moveTo(x, s.y); ctx.lineTo(x - 2, s.y - h); ctx.moveTo(x + 2, s.y); ctx.lineTo(x + 3, s.y - h * 0.8); }
-  ctx.stroke();
+  // (the old tufts drew from R: it is still drawn from, so what is painted after keeps its place)
+  for (let x = s.x + 4; x < s.x + s.w - 4; x += 7 + R() * 9) R();
+  turf(ctx, s.x, s.x + s.w, s.y, Math.round(s.x * 7 + s.y), grassTone(theme));
   // now and then a small fynbos bush or a flower
   for (let x = s.x + 40; x < s.x + s.w - 40; x += 120 + R() * 160) {
     if (R() < 0.5) proteaHead(ctx, x, s.y - 4, 0.9, R);
@@ -833,8 +834,8 @@ export function drawSprig(ctx: C, p: Player, t: number, S: Stats, look?: Look) {
  * back (see stir.ts). A sparse row over the painted turf, in the level's ink.
  */
 function liveGrass(ctx: C, w: World, camX: number, stir: Stir, life: number) {
-  const GAP = 13, ink = lifeOf(w.theme).ink, me = w.player;
-  ctx.save(); ctx.strokeStyle = `rgba(${ink},0.8)`; ctx.lineWidth = 1; ctx.lineCap = 'round'; ctx.beginPath();
+  const GAP = 13, tone = grassTone(w.theme), me = w.player;
+  ctx.save(); ctx.lineJoin = 'round'; ctx.fillStyle = tone.lit; ctx.strokeStyle = tone.ink; ctx.lineWidth = 0.5; ctx.beginPath();
   for (const s of w.solids) {
     if (s.kind !== 'ground' || s.y > 2000 || s.x > camX + SEE.w + 40 || s.x + s.w < camX - 40) continue;
     const x0 = Math.max(s.x + 6, Math.floor((camX - 40) / GAP) * GAP), x1 = Math.min(s.x + s.w - 6, camX + SEE.w + 40);
@@ -842,10 +843,12 @@ function liveGrass(ctx: C, w: World, camX: number, stir: Stir, life: number) {
       const hsh = Math.abs(Math.sin(x * 12.9898 + s.y * 78.233) * 43758.5453) % 1;
       if (hsh < 0.25) continue; // gaps, so it reads as tufts
       const bx = x + (hsh - 0.5) * 8, h = 7 + hsh * 7, b = life ? stir.bendAt(bx, s.y, me) : 0, lean = (hsh - 0.5) * 3;
-      ctx.moveTo(bx, s.y + 1); ctx.quadraticCurveTo(bx + (lean + b) * 0.3, s.y - h * 0.55, bx + lean + b, s.y - h + Math.abs(b) * 0.35);
+      // a pair of tapered blades, fanned a little, bent together
+      const hh = h - Math.abs(b) * 0.35;
+      blade(ctx, bx - 1.2, s.y + 1, hh, lean + b - 0.8, 3.6); blade(ctx, bx + 1.4, s.y + 1, hh * 0.75, lean + b + 1.4, 3.2);
     }
   }
-  ctx.stroke(); ctx.restore();
+  ctx.fill(); ctx.globalAlpha = 0.6; ctx.stroke(); ctx.restore();
 }
 
 /** The way on: a bobbing gold-edged arrow with the chapter's name, over the exit or the Waystone. */
