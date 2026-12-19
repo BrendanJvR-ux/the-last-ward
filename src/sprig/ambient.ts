@@ -9,6 +9,7 @@
 import { rng } from '../ink';
 import type { Theme, World } from './world';
 import { blade, grassTone } from './grass';
+import { canopy, CANOPY_TONES, type CanopyTone } from './scenery';
 
 type C = CanvasRenderingContext2D;
 export type Mote = 'pollen' | 'firefly' | 'leaf' | 'dust' | 'spray' | 'salt' | 'ember';
@@ -59,9 +60,11 @@ export function paintNear(ctx: C, wd: number, h: number, theme: Theme) {
     const k = 0.7 + R() * 0.7;
     ctx.beginPath();
     switch (L.near) {
-      case 'bush': // a round hedge-bush
-        for (let i = 0; i < 4; i++) ctx.ellipse(x + (i - 1.5) * 22 * k, base - 40 * k - (i % 2) * 14 * k, 28 * k, 30 * k, 0, 0, Math.PI * 2);
-        ctx.fill(); break;
+      case 'bush': { // a hedge-bush in leaf: inked clumps, painted whole and then faded with the distance
+        const b = bushSprite(theme, k, Math.round(x));
+        ctx.save(); ctx.globalAlpha = 0.72; ctx.drawImage(b, x - b.width / 2, base - b.height + 6 * k); ctx.restore();
+        break;
+      }
       case 'trunk': { // a tall trunk going up out of sight, with a root flare
         const tw = 34 * k;
         ctx.moveTo(x - tw, base); ctx.quadraticCurveTo(x - tw * 0.5, base - 40, x - tw * 0.45, -20); ctx.lineTo(x + tw * 0.45, -20);
@@ -221,4 +224,35 @@ export function drawFlocks(ctx: C, camX: number, t: number, W: number, flocks = 
 function mix(hex: string, f: number): string {
   const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   return `rgba(${Math.round(r * f)},${Math.round(g * f)},${Math.round(b * f)},0.92)`;
+}
+
+/** Hedge-bush colours: a little cooler and darker than a tree's crown, as they stand in the trees' shade. */
+const BUSH: Partial<Record<Theme, CanopyTone>> = {
+  downs: { dark: '#6f7048', mid: '#8a8a5c', lit: '#a8a678', ink: 'rgba(42,32,20,0.85)' },
+  green: { dark: '#6b7046', mid: '#878c5c', lit: '#a6a878', ink: 'rgba(42,32,20,0.85)' },
+  fields: { dark: '#7a7444', mid: '#958d58', lit: '#b3a870', ink: 'rgba(48,36,20,0.85)' },
+};
+/** A hedge-bush painted once into its own canvas: a low mound of leaf clumps on its own dark foot, with a few twigs. */
+function bushSprite(theme: Theme, k: number, seed: number): HTMLCanvasElement {
+  const rx = 70 * k, ry = 46 * k, c = document.createElement('canvas');
+  c.width = Math.ceil(rx * 2 + 30); c.height = Math.ceil(ry * 2 + 24);
+  const g = c.getContext('2d');
+  if (!g) return c;
+  const tone = BUSH[theme] ?? CANOPY_TONES.green, cx = c.width / 2, foot = c.height - 4;
+  // the shadowed foot, where the leaves meet the ground
+  g.fillStyle = tone.dark; g.beginPath(); g.ellipse(cx, foot - ry * 0.35, rx * 0.95, ry * 0.45, 0, 0, Math.PI * 2); g.fill();
+  canopy(g, cx, foot - ry, rx, ry, seed * 7 + 11, tone, { k: Math.max(0.7, k * 0.85) });
+  // a few bare twigs poking out of the top
+  const R = rng(seed); g.strokeStyle = tone.ink; g.lineWidth = 1; g.lineCap = 'round'; g.beginPath();
+  for (let i = 0; i < 3; i++) { const tx = cx + (R() - 0.5) * rx, ty = foot - ry * 1.75 - R() * 4; g.moveTo(tx, ty + 8); g.lineTo(tx + (R() - 0.5) * 8, ty - 4 - R() * 6); }
+  g.stroke();
+  // blossom here and there: hawthorn-white on the downs and the green, yellow in the fields
+  g.fillStyle = theme === 'fields' ? '#e2c040' : '#f2ead6'; g.strokeStyle = tone.ink; g.lineWidth = 0.6;
+  for (let i = 0; i < 5 + Math.floor(R() * 5); i++) {
+    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * 0.8, bx = cx + Math.cos(a) * rx * d, by = foot - ry + Math.sin(a) * ry * d * 0.8 - ry * 0.2, r = 1.8 + R() * 1.2;
+    g.beginPath(); g.arc(bx, by, r, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  // and keep the bottom flat, below the ground line
+  g.clearRect(0, foot, c.width, c.height - foot);
+  return c;
 }
