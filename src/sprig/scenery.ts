@@ -63,7 +63,11 @@ export function paintMidTheme(ctx: C, wd: number, h: number, theme: Theme) {
       const tw = 30 + R() * 24; ctx.fillStyle = 'rgba(92,74,54,0.75)'; ctx.fillRect(x, 0, tw, h);
       ctx.strokeStyle = 'rgba(40,30,20,0.4)'; ctx.lineWidth = 1; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + 4 + k * tw / 4, 0); ctx.lineTo(x + 2 + k * tw / 4, h); ctx.stroke(); }
     }
-    ctx.fillStyle = 'rgba(70,64,44,0.6)'; for (let x = 0; x < wd; x += 90) { ctx.beginPath(); ctx.arc(x + R() * 60, 40 + R() * 80, 70 + R() * 50, 0, Math.PI * 2); ctx.fill(); }
+    // the canopy far overhead: crowns of leaves in a band along the top, faded by the haze
+    ctx.save(); ctx.globalAlpha = 0.62;
+    const haze: CanopyTone = { dark: '#4f4c34', mid: '#625f42', lit: '#7a7654', ink: 'rgba(30,24,16,0.7)' };
+    for (let x = -60; x < wd + 120; x += 170 + R() * 70) canopy(ctx, x, 30 + R() * 50, 150 + R() * 50, 95 + R() * 30, Math.round(x * 7 + 3), haze, { line: 0.8 });
+    ctx.restore();
     return;
   }
   // barrows: standing stones and long mounds, dark against the night
@@ -142,8 +146,78 @@ function bigTree(ctx: C, x: number, g: number, k: number, R: () => number, theme
   const segs: Seg[] = [{ x1: x, y1: g, x2: x + 4, y2: g - 260 * k, w: 34 * k }];
   for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.45; segs.push({ x1: x + 4, y1: g - 200 * k, x2: x + 4 + Math.cos(a) * 110 * k, y2: g - 200 * k + Math.sin(a) * 110 * k, w: 10 * k }); }
   limbs(ctx, segs, R, true);
-  ctx.fillStyle = theme === 'wood' ? 'rgba(96,86,58,0.6)' : theme === 'vines' ? 'rgba(124,130,96,0.45)' : 'rgba(140,118,90,0.5)';
-  for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(x + (R() - 0.5) * 220 * k, g - 280 * k + (R() - 0.5) * 120 * k, (60 + R() * 40) * k, 0, Math.PI * 2); ctx.fill(); }
+  // (the old flat crown drew from R: it is still drawn from, so everything painted after keeps its look)
+  for (let i = 0; i < 18; i++) R();
+  canopy(ctx, x + 4, g - 300 * k, 165 * k, 105 * k, Math.round(x * 13 + g), TONES[theme] ?? TONES.green, { k });
+}
+
+/** The colours of a crown of leaves: its shadowed underside, its body, its lit top, and the ink it is drawn in. */
+export interface CanopyTone { dark: string; mid: string; lit: string; ink: string }
+const TONES: Partial<Record<Theme, CanopyTone>> & { green: CanopyTone } = {
+  green: { dark: '#7f7a50', mid: '#9d9868', lit: '#bdb68a', ink: 'rgba(42,30,18,0.85)' },
+  wood: { dark: '#6d6b49', mid: '#8a8762', lit: '#aaa67f', ink: 'rgba(36,28,18,0.8)' },
+  vines: { dark: '#717c4c', mid: '#8f9a64', lit: '#b0b684', ink: 'rgba(38,34,18,0.85)' },
+};
+export const CANOPY_TONES = TONES;
+
+/**
+ * A crown of leaves in pen and ink, centred at (cx, cy) and about rx by ry: overlapping clumps, each with a scalloped
+ * edge, a shadowed and hatched underside, a lit top and a few leaf ticks; the lower clumps hang in front of the upper.
+ * Its own random seed, so it never disturbs what is drawn after it. Meant to be painted once into a layer.
+ */
+export function canopy(ctx: C, cx: number, cy: number, rx: number, ry: number, seed: number, tone: CanopyTone, o: { k?: number; line?: number; detail?: number } = {}) {
+  const R = rng(seed), k = o.k ?? 1, line = o.line ?? 1, detail = o.detail ?? 1;
+  const base = Math.min(rx, ry);
+  const n = Math.max(5, Math.min(16, Math.round(4 + rx / (28 * Math.max(k, 0.5)))));
+  const clumps: { x: number; y: number; r: number }[] = [{ x: cx, y: cy - ry * 0.15, r: base * 0.62 }];
+  for (let i = 0; i < n; i++) {
+    const a = R() * Math.PI * 2, d = 0.35 + Math.sqrt(R()) * 0.65, r = base * (0.34 + R() * 0.2);
+    clumps.push({ x: cx + Math.cos(a) * d * (rx - r * 0.8), y: cy + Math.sin(a) * d * (ry - r * 0.8), r });
+  }
+  // the top ones first: the lower clumps hang in front of them
+  clumps.sort((a, b) => a.y - b.y);
+  const scallop = (c: { x: number; y: number; r: number }, s = 1, dx = 0, dy = 0) => {
+    const m = 7 + Math.floor(c.r / (9 * Math.max(k, 0.5))) % 5, r = c.r * s, ph = (c.x * 0.37 + c.y * 0.11) % 1;
+    const pt = (i: number, f: number) => { const a = ((i + ph) / m) * Math.PI * 2; return [c.x + dx + Math.cos(a) * r * f, c.y + dy + Math.sin(a) * r * f * 0.86]; };
+    ctx.beginPath();
+    let [px, py] = pt(0, 0.9); ctx.moveTo(px, py);
+    for (let i = 0; i < m; i++) { const [qx, qy] = pt(i + 0.5, 1.12), [nx, ny] = pt(i + 1, 0.9); ctx.quadraticCurveTo(qx, qy, nx, ny); px = nx; py = ny; }
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const c of clumps) {
+    // body in shadow, then the lit part up and to the left, then the brightest crest
+    ctx.fillStyle = tone.dark; scallop(c); ctx.fill();
+    ctx.fillStyle = tone.mid; scallop(c, 0.8, -c.r * 0.1, -c.r * 0.16); ctx.fill();
+    ctx.fillStyle = tone.lit; ctx.globalAlpha = 0.75; scallop(c, 0.42, -c.r * 0.22, -c.r * 0.38); ctx.fill(); ctx.globalAlpha = 1;
+    // hatching in the shadow underneath
+    if (detail > 0) {
+      ctx.save(); scallop(c); ctx.clip();
+      ctx.strokeStyle = tone.ink; ctx.globalAlpha = 0.3; ctx.lineWidth = 0.7 * k * line; ctx.beginPath();
+      const gap = 3.2 * Math.max(k, 0.6);
+      for (let t = -c.r; t < c.r; t += gap) { const x0 = c.x + t, y0 = c.y + c.r * 0.15; ctx.moveTo(x0, y0 + c.r); ctx.lineTo(x0 + c.r * 0.55, y0); }
+      ctx.stroke(); ctx.restore(); ctx.globalAlpha = 1;
+      // leaf ticks across the lit face
+      ctx.strokeStyle = tone.ink; ctx.globalAlpha = 0.45; ctx.lineWidth = 0.8 * k * line; ctx.beginPath();
+      for (let j = 0; j < 3 + Math.floor(c.r / 14); j++) {
+        const a = R() * Math.PI * 2, d = Math.sqrt(R()) * c.r * 0.6, lx = c.x - c.r * 0.1 + Math.cos(a) * d, ly = c.y - c.r * 0.15 + Math.sin(a) * d * 0.8, s = (2.5 + R() * 2.5) * k;
+        ctx.moveTo(lx - s, ly - s * 0.4); ctx.quadraticCurveTo(lx, ly + s * 0.5, lx + s, ly - s * 0.4);
+      }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // its edge in ink
+    ctx.strokeStyle = tone.ink; ctx.lineWidth = 1.3 * k * line; scallop(c); ctx.stroke();
+  }
+  // a few loose leaves round the rim
+  if (detail > 0) {
+    ctx.fillStyle = tone.mid; ctx.strokeStyle = tone.ink; ctx.lineWidth = 0.8 * k * line;
+    for (let i = 0; i < 6 + Math.floor(rx / 30); i++) {
+      const a = R() * Math.PI * 2, lx = cx + Math.cos(a) * rx * (0.95 + R() * 0.12), ly = cy + Math.sin(a) * ry * (0.95 + R() * 0.12), s = (3 + R() * 2.5) * k;
+      ctx.beginPath(); ctx.ellipse(lx, ly, s, s * 0.45, a + 0.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 function mound(ctx: C, x: number, g: number, w: number, R: () => number) {
   const m = () => { ctx.beginPath(); ctx.ellipse(x, g, w / 2, w * 0.22, 0, Math.PI, Math.PI * 2); ctx.closePath(); };

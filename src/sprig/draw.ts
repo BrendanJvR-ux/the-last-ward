@@ -1,6 +1,8 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
-import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver } from './scenery';
+import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver, canopy, type CanopyTone } from './scenery';
+/** A tree's crown far off across the fields: faded toward the sky. */
+const FAR_TONE: CanopyTone = { dark: '#a39674', mid: '#b5a985', lit: '#c8bd9b', ink: 'rgba(58,34,18,0.5)' };
 import { capeSkyBirds } from './cape';
 import { chapterGround } from './chapters-art';
 import { drawBoss, bossShot, drawTurret, roadHome, drawSpike } from './bosses';
@@ -186,7 +188,8 @@ function tree(ctx: C, x: number, y: number, k: number, R: () => number) {
   const segs: Seg[] = [{ x1: x, y1: y, x2: x, y2: y - 40 * k, w: 6 * k }];
   for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i - 1.5) * 0.5; segs.push({ x1: x, y1: y - 30 * k, x2: x + Math.cos(a) * 30 * k, y2: y - 30 * k + Math.sin(a) * 30 * k, w: 2.4 * k }); }
   limbs(ctx, segs, R, false);
-  ctx.fillStyle = 'rgba(92,70,50,0.25)'; ctx.beginPath(); ctx.ellipse(x, y - 58 * k, 34 * k, 22 * k, 0, 0, Math.PI * 2); ctx.fill();
+  // a crown of leaves, small and pale with the distance
+  canopy(ctx, x, y - 56 * k, 36 * k, 25 * k, Math.round(x * 3 + y), FAR_TONE, { k: 0.55 * k, line: 0.8, detail: 0.6 });
 }
 function castleSil(ctx: C) {
   ctx.fillStyle = 'rgba(120,100,76,0.7)'; ctx.strokeStyle = 'rgba(58,34,18,0.6)'; ctx.lineWidth = 1.2;
