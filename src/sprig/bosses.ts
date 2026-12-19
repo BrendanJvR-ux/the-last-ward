@@ -421,22 +421,177 @@ export function bossShot(ctx: C, l: FoeShot, t: number) {
 
 // ── The wild towers, the road home, and the Waystone ─────────────────────
 
-/** A wild tower, drawn as in the tower game, or broken down to a stump and rubble once Sprig has felled it. */
-export function drawTurret(ctx: C, tw: Turret, t: number) {
-  const cx = tw.x + tw.w / 2, base = tw.y + tw.h, R = rng(tw.id * 31 + 7);
-  ctx.save();
-  if (tw.broken) {
-    ctx.save(); ctx.beginPath(); ctx.rect(cx - 80, base - 34, 160, 40); ctx.clip();
-    ctx.translate(cx, base); ctx.scale(1.15, 1.15); towerInk(ctx, tw.kind, 0, 0, null, 0); ctx.restore();
-    // the fallen stones, and a little smoke while it settles
-    for (let i = 0; i < 9; i++) {
-      const rx = cx + (R() - 0.5) * 80, ry = base - 3 - R() * 8, rr = 4 + R() * 6;
-      ctx.fillStyle = '#b8ab92'; ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.ellipse(rx, ry, rr * 1.3, rr, R() * 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+/** A tower drawn once, off screen, for cutting into a ruin: the picture, where its foot is, and how tall and wide it stands. */
+interface TowerCut { img: HTMLCanvasElement; ox: number; oy: number; k: number; top: number; left: number; right: number; alpha: Uint8Array }
+const towerCuts = new Map<string, TowerCut | null>();
+function towerCut(kind: Turret['kind']): TowerCut | null {
+  if (towerCuts.has(kind)) return towerCuts.get(kind)!;
+  let cut: TowerCut | null = null;
+  try {
+    const W = 260, H = 260, ox = 130, oy = 236, k = 3;
+    const img = document.createElement('canvas'); img.width = W * k; img.height = H * k;
+    const g = img.getContext('2d')!;
+    g.scale(k, k); g.translate(ox, oy); towerInk(g, kind, 0, 0, null, 0);
+    // measure the drawing (the faint wash at its foot does not count)
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    let top = img.height, left = img.width, right = 0;
+    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x += 2) if (d[(y * img.width + x) * 4 + 3] > 90) { if (y < top) top = y; if (x < left) left = x; if (x > right) right = x; }
+    const alpha = new Uint8Array(img.width * img.height); for (let j = 0; j < alpha.length; j++) alpha[j] = d[j * 4 + 3];
+    cut = { img, ox, oy, k, top: top / k - oy, left: left / k - ox, right: right / k - ox, alpha };
+  } catch { cut = null; }
+  towerCuts.set(kind, cut);
+  return cut;
+}
+/** How far the drawing reaches to one side (`side` +1 right, -1 left) between heights y0 and y1 (up is negative). */
+function reachOf(cut: TowerCut, side: 1 | -1, y0: number, y1: number): number {
+  const W = cut.img.width, k = cut.k, r0 = Math.max(0, Math.floor((Math.min(y0, y1) + cut.oy) * k)), r1 = Math.min(cut.img.height - 1, Math.ceil((Math.max(y0, y1) + cut.oy) * k));
+  let best = 0;
+  for (let r = r0; r <= r1; r += 2) for (let x = 0; x < W; x += 2) if (cut.alpha[r * W + x] > 90) { const dx = (x / k - cut.ox) * side; if (dx > best) best = dx; }
+  return best;
+}
+/** The colours a felled tower breaks into: its stone (or wood), the darker break inside, and what lies loose among it. */
+const RUIN: Record<Turret['kind'], { stone: string; inner: string; bits: 'thorns' | 'coals' | 'shards' | 'runes' | 'brands' | 'bell' }> = {
+  bramble: { stone: '#b39a74', inner: '#6e5434', bits: 'thorns' },
+  ember: { stone: '#b9876a', inner: '#6b3a28', bits: 'coals' },
+  bell: { stone: '#bdb39e', inner: '#7a705e', bits: 'bell' },
+  gargoyle: { stone: '#a9a495', inner: '#6a665a', bits: 'shards' },
+  menhir: { stone: '#a7a998', inner: '#66695a', bits: 'runes' },
+  beacon: { stone: '#b0a48c', inner: '#5e4a34', bits: 'brands' },
+};
+/** A jagged break across a tower at height `h` (up is negative), from well left of it to well right. */
+function breakLine(R: () => number, h: number, x0: number, x1: number): [number, number][] {
+  const pts: [number, number][] = [];
+  const n = 7;
+  for (let i = 0; i <= n; i++) pts.push([x0 + (x1 - x0) * (i / n), -h + (i % 2 ? -1 : 1) * (3 + R() * 6) + (R() - 0.5) * 4]);
+  return pts;
+}
+
+/** How a felled top rests, measured once per tower and side (the scan of its picture is too slow for every frame). */
+const ruinRest = new Map<number, { nearB: number; nearT: number; stumpSide: number }>();
+/** The two pieces of a felled tower, cut once (per tower, since each breaks its own way) and kept. */
+const ruinPieces = new Map<number, { stump: HTMLCanvasElement; top: HTMLCanvasElement } | null>();
+function cutPieces(tw: Turret, cut: TowerCut, line: [number, number][], H: number, half: number, inner: string) {
+  if (ruinPieces.has(tw.id)) return ruinPieces.get(tw.id)!;
+  let out: { stump: HTMLCanvasElement; top: HTMLCanvasElement } | null = null;
+  try {
+    const piece = (upper: boolean) => {
+      const c = document.createElement('canvas'); c.width = cut.img.width; c.height = cut.img.height;
+      const g = c.getContext('2d')!;
+      g.scale(cut.k, cut.k); g.translate(cut.ox, cut.oy);
+      // the side of the break this piece keeps
+      g.save(); g.beginPath(); g.moveTo(line[0][0], line[0][1]); for (const q of line) g.lineTo(q[0], q[1]);
+      if (upper) { g.lineTo(half + 30, -H - 30); g.lineTo(-half - 30, -H - 30); } else { g.lineTo(half + 30, 40); g.lineTo(-half - 30, 40); }
+      g.closePath(); g.clip(); g.drawImage(cut.img, -cut.ox, -cut.oy, cut.img.width / cut.k, cut.img.height / cut.k); g.restore();
+      // the broken face, dark inside, and the ink of the break: only where the tower itself is
+      g.globalCompositeOperation = 'source-atop';
+      const off = upper ? -5 : 5;
+      g.fillStyle = inner; g.globalAlpha = 0.6; g.beginPath();
+      for (const [i, q] of line.entries()) i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]);
+      for (let i = line.length - 1; i >= 0; i--) g.lineTo(line[i][0], line[i][1] + off);
+      g.closePath(); g.fill(); g.globalAlpha = 1;
+      g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); for (const [i, q] of line.entries()) i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); g.stroke();
+      // a crack or two running back from the break
+      g.lineWidth = 0.8; g.beginPath();
+      for (let i = 1; i < line.length - 1; i += 3) { const [x, y] = line[i]; g.moveTo(x, y); g.lineTo(x + 3, y - off * 2.2); g.lineTo(x - 1, y - off * 3.6); }
+      g.stroke();
+      return c;
+    };
+    out = { stump: piece(false), top: piece(true) };
+  } catch { out = null; }
+  ruinPieces.set(tw.id, out);
+  return out;
+}
+
+/**
+ * A felled tower: the stump left standing, snapped along a jagged break, and the top toppled onto the ground beside it
+ * (to the side `fall`, if `room` px of flat ground lie that way; if not, it has crumbled where it stood), with rubble in
+ * its own stone round both, and what it held spilled out.
+ */
+function drawRuin(ctx: C, tw: Turret, fall: 1 | -1, room: number) {
+  const cx = tw.x + tw.w / 2, base = tw.y + tw.h, R = rng(tw.id * 31 + 7), S = 1.15;
+  const cut = towerCut(tw.kind), look = RUIN[tw.kind] ?? RUIN.menhir;
+  const H = cut ? -cut.top : 90, half = cut ? Math.max(-cut.left, cut.right) : 30;
+  const hb = Math.min(H * (0.3 + R() * 0.1), 46), line = breakLine(R, hb, -half - 12, half + 12);
+  const L = H - hb, lands = (half * 0.55 + 8 + L) * S;
+  const toppled = room >= lands;
+  groundWash(ctx, cx + (toppled ? fall * 30 : 0), base + 2, toppled ? 70 + H * 0.4 : 60, 12, 0.35);
+  const pieces = cut ? cutPieces(tw, cut, line, H, half, look.inner) : null;
+  if (cut && pieces) {
+    const paint = (g: C, img: HTMLCanvasElement) => g.drawImage(img, -cut.ox, -cut.oy, img.width / cut.k, img.height / cut.k);
+    if (toppled) {
+      // the top, fallen: what was its side toward the fall now lies underneath, so the broken end rests on the ground as
+      // far up as the piece is wide there, and it is tilted till its far end rests on the ground too
+      const key = tw.id * 2 + (fall > 0 ? 1 : 0);
+      let m = ruinRest.get(key);
+      if (!m) m = { nearB: Math.max(3, reachOf(cut, fall, -hb - 14, -hb)), nearT: Math.max(3, reachOf(cut, fall, -H, -H + L * 0.45)), stumpSide: Math.max(4, reachOf(cut, fall, -hb, -2)) }, ruinRest.set(key, m);
+      const { nearB, nearT, stumpSide } = m;
+      const pB = nearB * S + 1, pT = nearT * S, tilt = Math.max(-0.35, Math.min(0.35, Math.asin(Math.max(-1, Math.min(1, (pB - pT) / Math.max(L * S, 1))))));
+      ctx.save();
+      ctx.translate(cx + fall * (stumpSide + 5) * S, base - pB); ctx.scale(S, S);
+      ctx.rotate(fall * (Math.PI / 2 + tilt));
+      ctx.translate(0, hb);
+      paint(ctx, pieces.top);
+      ctx.restore();
     }
-    if (tw.broken < 2) { ctx.globalAlpha = 1 - tw.broken / 2; ctx.fillStyle = 'rgba(120,108,92,0.5)'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(cx + (i - 1.5) * 14, base - 30 - tw.broken * 40 - i * 6, 12 + tw.broken * 10, 0, Math.PI * 2); ctx.fill(); } }
-    ctx.restore();
-    return;
+    ctx.save(); ctx.translate(cx, base); ctx.scale(S, S); paint(ctx, pieces.stump); ctx.restore();
   }
+  if (!toppled) {
+    // no room to fall: it came down where it stood, in a heap over the stump's foot
+    for (let i = 0; i < 9; i++) {
+      const rx = cx + (R() - 0.5) * half * 2.4 * S, rr = 7 + R() * 7, ry = base - rr * 0.5 - R() * 10;
+      ctx.fillStyle = look.stone; ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath();
+      const sides = 5, rot = R() * 6;
+      for (let j = 0; j < sides; j++) { const a = rot + (j / sides) * Math.PI * 2, m = rr * (0.7 + R() * 0.45); ctx[j ? 'lineTo' : 'moveTo'](rx + Math.cos(a) * m * 1.25, ry + Math.sin(a) * m * 0.8); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+  // rubble: angular chunks of its own stone, heaped at the stump and strewn along the fall
+  for (let i = 0; i < 14; i++) {
+    const along = i < 6 || !toppled ? (R() - 0.5) * half * 2.2 : fall * (half * 0.6 + R() * (H * 0.9)), rr = (i < 6 ? 5 : 3) + R() * 5;
+    const rx = cx + along * S, ry = base - rr * 0.45 - (i < 6 ? R() * 5 : 0), sides = 4 + Math.floor(R() * 3), rot = R() * 6;
+    ctx.fillStyle = look.stone; ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.beginPath();
+    for (let j = 0; j < sides; j++) { const a = rot + (j / sides) * Math.PI * 2, m = rr * (0.7 + R() * 0.45); ctx[j ? 'lineTo' : 'moveTo'](rx + Math.cos(a) * m * 1.25, ry + Math.sin(a) * m * 0.8); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (rr > 6) { ctx.strokeStyle = 'rgba(42,30,20,0.35)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(rx - rr * 0.5, ry + rr * 0.2); ctx.lineTo(rx + rr * 0.4, ry - rr * 0.3); ctx.stroke(); }
+  }
+  // what it held, spilled
+  const spot = (k: number) => toppled ? cx + fall * (half * 0.5 + k) * S : cx + fall * (half * 0.6 + Math.min(k, 28) * 0.6) * S;
+  ctx.lineCap = 'round';
+  if (look.bits === 'thorns') {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+    for (let i = 0; i < 4; i++) { const x = cx + (R() - 0.5) * 120, y = base - 2 - R() * 3, a = (R() - 0.5) * 0.5, l = 22 + R() * 20; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l * 0.2); ctx.stroke();
+      for (let t = 0.2; t < 1; t += 0.3) { const px = x + Math.cos(a) * l * t, py = y + Math.sin(a) * l * t * 0.2; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 2, py - 4); ctx.stroke(); ctx.lineWidth = 1.4; } }
+    ctx.fillStyle = RED; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(cx + (R() - 0.5) * 90, base - 3, 2.2, 0, Math.PI * 2); ctx.fill(); }
+  } else if (look.bits === 'coals') {
+    for (let i = 0; i < 6; i++) { const x = spot(-10 + R() * 50), y = base - 3 - R() * 3; ctx.fillStyle = '#2f2620'; ctx.beginPath(); ctx.ellipse(x, y, 3.5, 2.6, R() * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(214,96,40,${(0.35 + 0.4 * R()) * Math.max(0, 1 - tw.broken / 30)})`; ctx.beginPath(); ctx.arc(x, y - 0.5, 1.4, 0, Math.PI * 2); ctx.fill(); }
+  } else if (look.bits === 'bell') {
+    // the bell, cracked, rolled clear of the spire
+    const x = spot(H * 0.55 + 18), y = base - 11; ctx.save(); ctx.translate(x, y); ctx.rotate(fall * 1.25);
+    ctx.fillStyle = '#b8963e'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-9, 10); ctx.quadraticCurveTo(-9, -10, 0, -11); ctx.quadraticCurveTo(9, -10, 9, 10); ctx.lineTo(12, 13); ctx.lineTo(-12, 13); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(2, -8); ctx.lineTo(-1, -1); ctx.lineTo(3, 4); ctx.lineTo(0, 11); ctx.stroke(); ctx.restore();
+  } else if (look.bits === 'shards') {
+    ctx.fillStyle = '#8f8a7c'; ctx.strokeStyle = INK; ctx.lineWidth = 0.8;
+    for (let i = 0; i < 5; i++) { const x = spot(R() * H), y = base - 2; ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + R() * 3, y - 6 - R() * 5); ctx.lineTo(x + 5, y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  } else if (look.bits === 'runes') {
+    // the runes gone out: a few faint marks still on the broken faces
+    ctx.strokeStyle = `rgba(80,140,150,${0.5 * Math.max(0.2, 1 - tw.broken / 20)})`; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 3; i++) { const x = spot(10 + i * 18), y = base - 8 - R() * 4; ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.moveTo(x, y - 1); ctx.lineTo(x + 3, y - 4); ctx.stroke(); }
+  } else {
+    // the beacon's brands, scattered and charred
+    for (let i = 0; i < 4; i++) { const x = spot(R() * H * 0.8), y = base - 3, a = (R() - 0.5) * 0.6; ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.fillStyle = '#6b4a2c'; ctx.strokeStyle = INK; ctx.lineWidth = 0.9; ctx.fillRect(-10, -2.5, 20, 5); ctx.strokeRect(-10, -2.5, 20, 5);
+      ctx.fillStyle = '#2b2018'; ctx.fillRect(6, -2.5, 4, 5); ctx.restore(); }
+  }
+  // a little dust while it settles
+  if (tw.broken < 2) { ctx.globalAlpha = 1 - tw.broken / 2; ctx.fillStyle = 'rgba(120,108,92,0.45)'; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(cx + fall * i * 16 + (R() - 0.5) * 10, base - 14 - tw.broken * 36 - i * 4, 12 + tw.broken * 10, 0, Math.PI * 2); ctx.fill(); } ctx.globalAlpha = 1; }
+}
+
+/** A wild tower, drawn as in the tower game, or a ruin once Sprig has felled it (its top fallen to the side `fall`, if `room` allows). */
+export function drawTurret(ctx: C, tw: Turret, t: number, fall: 1 | -1 = 1, room = 999) {
+  const cx = tw.x + tw.w / 2, base = tw.y + tw.h;
+  ctx.save();
+  if (tw.broken) { drawRuin(ctx, tw, fall, room); ctx.restore(); return; }
   if (tw.hurtT > 0) ctx.globalAlpha = 0.6;
   ctx.translate(cx, base); ctx.scale(1.15, 1.15);
   towerInk(ctx, tw.kind, 0, 0, null, t);

@@ -14,7 +14,7 @@ import { wearInk, SCARF, type Style } from './feats';
 import { newCloth, clothStep, type Cloth } from './cloth';
 import { grassy, type Stir } from './stir';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
-import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme } from './world';
+import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme, type Turret } from './world';
 import type { Stats, Form, MainId, RangedId, ArmourId, SpellId, Slot } from './rpg';
 
 type C = CanvasRenderingContext2D;
@@ -327,7 +327,7 @@ export function drawWorld(ctx: C, w: World, L: Layers, camX: number, camY: numbe
   if (w.goal.x > -1000) gate(ctx, w.goal, t, !!w.boss && w.boss.state !== 'fallen');
   drawSceneryLive(ctx, w, t, marks, millTurns);
   for (const e of w.exits) if (e.home) roadHome(ctx, e, t);
-  for (const tw of vis(w.turrets)) drawTurret(ctx, tw, t);
+  for (const tw of vis(w.turrets)) { const f = tw.broken ? fallSide(w, tw) : { dir: 1 as const, room: 0 }; drawTurret(ctx, tw, t, f.dir, f.room); }
   for (const l of vis(w.leaves)) if (!l.got) goldLeaf(ctx, l.x, l.y + Math.sin(l.t * 2.4) * 4, l.t);
   for (const f of vis(w.foes)) { if (f.dummy) dummyStand(ctx, f); drawFoe(ctx, f); if (f.dummy) dummyMark(ctx, f); }
   if (w.boss) { for (const r of arenaWalls(w.boss)) brambleWall(ctx, r, t); if (w.boss.kind === 'huntmaster') drawHuntMaster(ctx, w.boss, t); else drawBoss(ctx, w.boss, t); }
@@ -1404,4 +1404,26 @@ export function drawLeaving(ctx: C, text: string, a: number) {
   ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, a)); ctx.textAlign = 'center';
   ctx.font = 'italic 600 30px Palatino, Georgia, serif'; ctx.fillStyle = '#e4d3b6'; ctx.fillText(text, VIEW.w / 2, VIEW.h / 2 + 10);
   ctx.restore();
+}
+
+/** Which way a felled tower's top lies, and how far: the side where the ground it stands on runs on furthest before it
+ *  ends or a wall rises (measured out to 260 px). Kept per tower: the ground does not move. */
+const fallMemo = new WeakMap<Turret, { dir: 1 | -1; room: number }>();
+function fallSide(w: World, tw: Turret): { dir: 1 | -1; room: number } {
+  const memo = fallMemo.get(tw); if (memo) return memo;
+  const cx = tw.x + tw.w / 2, base = tw.y + tw.h;
+  const run = (dir: 1 | -1) => {
+    let d = 0;
+    for (; d < 260; d += 4) {
+      const x = cx + dir * d;
+      const floor = w.solids.some((q) => Math.abs(q.y - base) < 6 && x >= q.x && x <= q.x + q.w);
+      const wall = w.solids.some((q) => q.y < base - 6 && q.y + q.h > base - 40 && x >= q.x && x <= q.x + q.w);
+      if (!floor || wall) break;
+    }
+    return d;
+  };
+  const r = run(1), l = run(-1);
+  const out = { dir: (r === l ? (tw.id % 2 ? 1 : -1) : r > l ? 1 : -1) as 1 | -1, room: Math.max(r, l) };
+  fallMemo.set(tw, out);
+  return out;
 }
