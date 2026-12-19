@@ -206,7 +206,7 @@ function castleSil(ctx: C) {
 function paintStage(ctx: C, w: World) {
   const R = rng(11);
   paintDecor(ctx, w.decor, w.theme);
-  for (const s of w.solids) s.y < 0 ? rock(ctx, s, R) : s.kind === 'ground' ? earth(ctx, s, R, w.theme) : s.door ? fallenDoor(ctx, s) : ledge(ctx, s, R);
+  for (const s of w.solids) s.y < 0 ? rock(ctx, s, R) : s.kind === 'ground' ? earth(ctx, s, R, w.theme) : s.door ? fallenDoor(ctx, s) : ledge(ctx, s, R, w.theme);
   for (const t of w.thorns) thornBed(ctx, t, R);
   for (const l of w.ladders) ladderInk(ctx, l);
   // signposts and scenery at the start
@@ -272,7 +272,70 @@ function fallenDoor(ctx: C, s: Solid) {
   ctx.fillStyle = GOLD; ctx.font = '700 11px Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(String(s.door), s.x + s.w / 2, s.y + s.h - 3);
   ctx.restore();
 }
-function ledge(ctx: C, s: Solid, R: () => number) {
+let scrapCtx: C | null = null;
+const scrap = () => (scrapCtx ??= document.createElement('canvas').getContext('2d')!);
+/** The soil of a floating clod, by place. */
+const SOIL: Record<string, string> = { cave: '#8a7258', barrows: '#a49a86', wood: '#bca784', vines: '#ccb092', gorge: '#c48e6a', pans: '#d8cab0', light: '#aaa69a', pass: '#ab9c84', vlei: '#b8a088', cape: '#bfae8e' };
+/**
+ * A platform as a clod of earth hanging in the air: turf along the top, a lit lip under it, soil that darkens and
+ * rounds off underneath with a layer line or two, a stone or two caught in it, and roots trailing from the bottom.
+ */
+function ledge(ctx: C, s: Solid, R: () => number, theme: string = 'downs') {
+  ledgeOld(scrap(), s, R);
+  const r = rng(Math.round(s.x * 13 + s.y * 7)), x0 = s.x, x1 = s.x + s.w, y = s.y, d = Math.min(34, 16 + s.w * 0.09);
+  const soil = SOIL[theme] ?? EARTH;
+  // the outline: a straight top, sides that tuck in, and a lumpy rounded underside
+  const pts: [number, number][] = [];
+  const n = Math.max(5, Math.round(s.w / 22));
+  for (let i = 0; i <= n; i++) {
+    const f = i / n, sag = Math.sin(f * Math.PI);
+    pts.push([x1 - 6 - f * (s.w - 12) + (r() - 0.5) * 5, y + 6 + sag * (d - 6) + (r() - 0.5) * 5]);
+  }
+  const body = () => {
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y);
+    ctx.quadraticCurveTo(x1 + 1, y + 4, pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) { const [px, py] = pts[i - 1], [qx, qy] = pts[i]; ctx.quadraticCurveTo(px, py, (px + qx) / 2, (py + qy) / 2); }
+    const [lx, ly] = pts[pts.length - 1]; ctx.quadraticCurveTo(lx, ly, x0 - 1, y + 4); ctx.closePath();
+  };
+  ctx.save();
+  // a soft shadow under it
+  ctx.fillStyle = 'rgba(40,30,20,0.10)'; ctx.beginPath(); ctx.ellipse((x0 + x1) / 2, y + d + 6, s.w * 0.36, 4, 0, 0, Math.PI * 2); ctx.fill();
+  // soil, lit at the lip and darker underneath
+  const g = ctx.createLinearGradient(0, y, 0, y + d);
+  g.addColorStop(0, soil); g.addColorStop(0.35, soil); g.addColorStop(1, 'rgba(70,52,36,0.95)');
+  ctx.fillStyle = soil; body(); ctx.fill(); ctx.fillStyle = g; ctx.globalAlpha = 0.55; body(); ctx.fill(); ctx.globalAlpha = 1;
+  ctx.save(); body(); ctx.clip();
+  // hatching on the lower, shaded half
+  hatch(ctx, () => { ctx.beginPath(); ctx.rect(x0 - 2, y + d * 0.45, s.w + 4, d); }, [x0, y + d * 0.45, s.w, d], 0.9, 2.6, 0.5, 'rgba(40,28,18,0.55)', r);
+  // a layer line or two across the soil
+  ctx.strokeStyle = 'rgba(58,44,30,0.45)'; ctx.lineWidth = 0.8; ctx.beginPath();
+  for (const fy of [0.42, 0.68]) { let xx = x0 + r() * 10; ctx.moveTo(xx, y + d * fy); while (xx < x1) { const L = 10 + r() * 22; ctx.quadraticCurveTo(xx + L / 2, y + d * fy + (r() - 0.5) * 3, xx + L, y + d * fy + (r() - 0.5) * 2); xx += L + 4 + r() * 10; ctx.moveTo(xx, y + d * fy); } }
+  ctx.stroke();
+  // the lit lip just under the turf
+  ctx.fillStyle = 'rgba(250,240,215,0.35)'; ctx.fillRect(x0, y + 1, s.w, 3);
+  ctx.restore();
+  // a stone or two caught in the soil
+  const st = stoneTone(theme);
+  for (let i = 0; i < Math.max(1, Math.round(s.w / 90)); i++) { const sx = x0 + 18 + r() * (s.w - 36); stoneInk(ctx, sx, y + d * (0.35 + r() * 0.2), 4 + r() * 3, 3 + r() * 1.5, (r() - 0.5) * 0.6, Math.round(sx), st, 0.7); }
+  // the ink line
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; body(); ctx.stroke();
+  // roots trailing from underneath, with root hairs
+  ctx.lineCap = 'round';
+  for (let i = 1; i < pts.length - 1; i++) {
+    if (r() < 0.3) continue;
+    const [rx, ry] = pts[i], L = 10 + r() * 22 * (0.5 + Math.sin((i / n) * Math.PI) * 0.8), sw = (r() - 0.5) * 12;
+    ctx.strokeStyle = 'rgba(58,40,26,0.85)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(rx, ry - 2);
+    ctx.bezierCurveTo(rx + sw * 0.3, ry + L * 0.4, rx - sw * 0.5, ry + L * 0.7, rx + sw, ry + L); ctx.stroke();
+    ctx.lineWidth = 0.6; ctx.beginPath();
+    for (let h = 0; h < 2; h++) { const f = 0.35 + h * 0.3, hx = rx + sw * (f - 0.2), hy = ry + L * f, dir = h % 2 ? 1 : -1; ctx.moveTo(hx, hy); ctx.lineTo(hx + dir * (3 + r() * 3), hy + 3 + r() * 2); }
+    ctx.stroke();
+  }
+  ctx.restore();
+  // turf along the top, overhanging the edge
+  turf(ctx, x0 - 2, x1 + 2, y + 1, Math.round(s.x * 3 + s.y), grassTone(theme));
+}
+/** The old flat ledge, still drawn (unseen) so the shared randoms keep everything after it in place. */
+function ledgeOld(ctx: C, s: Solid, R: () => number) {
   const top = () => { ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + s.w, s.y); ctx.lineTo(s.x + s.w - 10, s.y + s.h); ctx.lineTo(s.x + 10, s.y + s.h); ctx.closePath(); };
   ctx.fillStyle = '#d8c7a8'; top(); ctx.fill(); hatch(ctx, top, [s.x, s.y, s.w, s.h], 0.8, 2.2, 0.45, INK, R);
   ctx.strokeStyle = INK; ctx.lineWidth = 1.6; top(); ctx.stroke();
