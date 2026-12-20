@@ -1,5 +1,6 @@
 // The Mountain Road, west of the Old Wood: the slopes under Table Mountain, with its tablecloth of cloud,
 // Devil's Peak and Lion's Head, fynbos, silver trees, stone pines, a white-gabled farmhouse, and hadedas.
+import { stonePine, silverTree } from './far-trees';
 import { INK, INK2, rng, hatch, proteaHead, groundWash } from '../ink';
 
 type C = CanvasRenderingContext2D;
@@ -95,15 +96,8 @@ export function paintCapeMid(ctx: C, wd: number, h: number) {
     for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + k * 3, y - 8 - R() * 7); ctx.stroke(); }
   }
 }
-function pine(ctx: C, x: number, y: number, k: number) {
-  ctx.strokeStyle = 'rgba(58,34,18,0.7)'; ctx.lineWidth = 3 * k; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 6 * k, y - 40 * k, x + 2 * k, y - 70 * k); ctx.stroke();
-  ctx.fillStyle = 'rgba(84,88,60,0.9)'; ctx.beginPath(); ctx.ellipse(x + 2 * k, y - 78 * k, 54 * k, 16 * k, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = 'rgba(70,74,50,0.9)'; ctx.beginPath(); ctx.ellipse(x - 14 * k, y - 86 * k, 30 * k, 10 * k, 0, 0, Math.PI * 2); ctx.fill();
-}
-function silver(ctx: C, x: number, y: number, k: number) {
-  ctx.strokeStyle = 'rgba(58,34,18,0.6)'; ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 50 * k); ctx.stroke();
-  for (let i = 0; i < 5; i++) { ctx.fillStyle = `rgba(214,216,200,${0.85 - i * 0.05})`; ctx.beginPath(); ctx.ellipse(x + (i - 2) * 6 * k, y - 50 * k - i * 9 * k, 11 * k, 16 * k, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(58,34,18,0.35)'; ctx.lineWidth = 0.8; ctx.stroke(); }
-}
+function pine(ctx: C, x: number, y: number, k: number) { stonePine(ctx, x, y, k, 0.92); }
+function silver(ctx: C, x: number, y: number, k: number) { silverTree(ctx, x, y, k, 0.92); }
 /** A Cape Dutch farmhouse: whitewashed, thatched, with its curly gable and green shutters, and vines below. */
 export function farmhouse(ctx: C, x: number, y: number, R: () => number) {
   ctx.strokeStyle = 'rgba(84,88,60,0.7)'; ctx.lineWidth = 2;

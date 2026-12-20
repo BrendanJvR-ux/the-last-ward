@@ -1,6 +1,6 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
-import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver, canopy, type CanopyTone } from './scenery';
+import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver, type CanopyTone } from './scenery';
 /** A tree's crown far off across the fields: faded toward the sky. */
 const FAR_TONE: CanopyTone = { dark: '#a39674', mid: '#b5a985', lit: '#c8bd9b', ink: 'rgba(58,34,18,0.5)' };
 import { capeSkyBirds } from './cape';
@@ -17,6 +17,7 @@ import { newCloth, clothStep, type Cloth } from './cloth';
 import { grassy, type Stir } from './stir';
 import { turf, blade, grassTone } from './grass';
 import { stoneInk, stoneTone } from './rocks';
+import { fieldTree } from './far-trees';
 import { fadedCloud, cloudSprite } from './sky';
 import { paintNear, drawHaze, drawMotes, drawFringe, drawFlocks, lifeOf, NEAR_K } from './ambient';
 import { arenaWalls, vineTarget, bridgeSpan, slingShot, grappleTarget, BOSSES, SPIKE, P as PHYS, type NpcId, type World, type Player, type Foe, type Solid, type Rect, type Boss, type Wave, type Cast, type Theme, type Turret } from './world';
@@ -192,9 +193,10 @@ function ambientNear(ctx: C, camX: number, t: number) {
 function tree(ctx: C, x: number, y: number, k: number, R: () => number) {
   const segs: Seg[] = [{ x1: x, y1: y, x2: x, y2: y - 40 * k, w: 6 * k }];
   for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i - 1.5) * 0.5; segs.push({ x1: x, y1: y - 30 * k, x2: x + Math.cos(a) * 30 * k, y2: y - 30 * k + Math.sin(a) * 30 * k, w: 2.4 * k }); }
-  limbs(ctx, segs, R, false);
-  // a crown of leaves, small and pale with the distance
-  canopy(ctx, x, y - 56 * k, 36 * k, 25 * k, Math.round(x * 3 + y), FAR_TONE, { k: 0.55 * k, line: 0.8, detail: 0.6 });
+  // (the old stick limbs drew from R: they are still drawn, out of sight, so everything after keeps its place)
+  limbs(scrap(), segs, R, false);
+  // a small tree across the fields: a trunk forking into boughs under a crown of leaves, pale with the distance
+  fieldTree(ctx, x, y, k, FAR_TONE, 1);
 }
 function castleSil(ctx: C) {
   ctx.fillStyle = 'rgba(120,100,76,0.7)'; ctx.strokeStyle = 'rgba(58,34,18,0.6)'; ctx.lineWidth = 1.2;

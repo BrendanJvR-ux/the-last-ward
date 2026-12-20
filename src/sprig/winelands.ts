@@ -1,6 +1,7 @@
 // The Winelands, beyond the downs: a late-summer afternoon in the valleys of the Western Cape. Blue-grey fold
 // mountains stand ragged behind slopes striped with vineyards; white Cape Dutch gables sit among old oaks, and
 // along the road the vines grow on their trellises, heavy with grapes at harvest.
+import { valeOak, cypressInk } from './far-trees';
 import { INK, INK2, rng, hatch } from '../ink';
 import { farmhouse } from './cape';
 
@@ -80,13 +81,11 @@ export function paintVinesMid(ctx: C, wd: number, h: number) {
   ctx.restore();
 }
 function oakClump(ctx: C, x: number, y: number, k: number, R: () => number) {
-  ctx.strokeStyle = 'rgba(58,34,18,0.55)'; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 2, y - 40 * k); ctx.stroke();
-  for (let i = 0; i < 6; i++) { ctx.fillStyle = `rgba(${98 + i * 4},${104 + i * 3},${72 + i * 3},0.85)`; ctx.beginPath(); ctx.arc(x + (R() - 0.5) * 60 * k, y - 60 * k - R() * 40 * k, (22 + R() * 14) * k, 0, Math.PI * 2); ctx.fill(); }
+  // (the old flat crown drew from R: it is still drawn from, so everything after keeps its place)
+  for (let i = 0; i < 18; i++) R();
+  valeOak(ctx, x, y, k, 0.9);
 }
-function cypress(ctx: C, x: number, y: number, k: number) {
-  ctx.fillStyle = 'rgba(84,92,62,0.88)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - 12 * k, y - 50 * k, x, y - 120 * k); ctx.quadraticCurveTo(x + 12 * k, y - 50 * k, x, y); ctx.fill();
-  ctx.strokeStyle = 'rgba(58,34,18,0.4)'; ctx.lineWidth = 0.8; ctx.stroke();
-}
+function cypress(ctx: C, x: number, y: number, k: number) { cypressInk(ctx, x, y, k, 0.9); }
 
 // ── scenery painted once into the stage ─────────────────────────────────────
 

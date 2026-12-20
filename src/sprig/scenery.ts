@@ -5,6 +5,7 @@ import type { World, Theme, Decor, Npc, NpcId, Item, Gate, Rect, Exit } from './
 import { paintCapeFar, paintCapeMid, proteaBush, hadedaStanding, hadedaFlying } from './cape';
 import { waystone } from './bosses';
 import { trunkInk, boughsInk } from './sky';
+import { hazeTrunk, WOOD_FAR, WOOD_MID } from './far-trees';
 /** A small canvas nobody sees, for drawing that is only wanted for the random numbers it uses. */
 let scrapCtx: CanvasRenderingContext2D | null = null;
 const scrap = () => (scrapCtx ??= document.createElement('canvas').getContext('2d')!);
@@ -33,12 +34,9 @@ export function paintFarTheme(ctx: C, wd: number, h: number, theme: Theme) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, wd, h);
     // far trunks in the haze
     for (let x = 0; x < wd; x += 70 + R() * 60) {
+      // in bark, lit down the left and hatched down the right, the farther ones (fainter) thinner and paler
       const a = 0.18 + R() * 0.15, tw = 14 + R() * 18;
-      ctx.fillStyle = `rgba(80,66,48,${a})`; ctx.beginPath(); ctx.moveTo(x + tw * 0.1, 0); ctx.lineTo(x + tw * 0.9, 0); ctx.lineTo(x + tw + 6, h); ctx.lineTo(x - 6, h); ctx.closePath(); ctx.fill();
-      // a few faint ridges of bark, and the lit edge
-      ctx.strokeStyle = `rgba(60,48,34,${a * 0.6})`; ctx.lineWidth = 1; ctx.beginPath();
-      for (let r = 0.3; r < 0.95; r += 0.3) { ctx.moveTo(x + tw * r, 0); ctx.lineTo(x + tw * r + (r - 0.5) * 8, h); }
-      ctx.stroke(); ctx.strokeStyle = `rgba(236,226,196,${a * 0.7})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x + tw * 0.1 + 1, 0); ctx.lineTo(x - 5, h); ctx.stroke();
+      hazeTrunk(ctx, x + tw / 2, tw, h, Math.round(x * 3 + 7), WOOD_FAR, 0.2 + a * 1.3, { k: 0.7 });
     }
     // light falling through the canopy
     for (let i = 0; i < wd / 300; i++) { const x = R() * wd; const lg = ctx.createLinearGradient(x, 0, x + 80, h); lg.addColorStop(0, 'rgba(250,236,190,0.22)'); lg.addColorStop(1, 'rgba(250,236,190,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 50, 0); ctx.lineTo(x + 180, h); ctx.lineTo(x + 100, h); ctx.closePath(); ctx.fill(); }
@@ -71,8 +69,8 @@ export function paintMidTheme(ctx: C, wd: number, h: number, theme: Theme) {
   }
   if (theme === 'wood') {
     for (let x = 30; x < wd; x += 150 + R() * 140) {
-      const tw = 30 + R() * 24; ctx.fillStyle = 'rgba(92,74,54,0.75)'; ctx.fillRect(x, 0, tw, h);
-      ctx.strokeStyle = 'rgba(40,30,20,0.4)'; ctx.lineWidth = 1; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + 4 + k * tw / 4, 0); ctx.lineTo(x + 2 + k * tw / 4, h); ctx.stroke(); }
+      const tw = 30 + R() * 24;
+      hazeTrunk(ctx, x + tw / 2, tw, h, Math.round(x * 5 + 11), WOOD_MID, 0.8);
     }
     // the canopy far overhead: crowns of leaves in a band along the top, faded by the haze
     ctx.save(); ctx.globalAlpha = 0.62;
