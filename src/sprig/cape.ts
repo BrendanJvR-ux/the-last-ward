@@ -44,20 +44,68 @@ function mountain(ctx: C, R: () => number) {
     ctx.quadraticCurveTo(1690, 420, 1730, 520); ctx.quadraticCurveTo(1820, 545, 1980, 560); // Signal Hill
     ctx.lineTo(1980, HZ); ctx.closePath();
   };
-  const mg = ctx.createLinearGradient(0, 240, 0, HZ); mg.addColorStop(0, '#8f8a82'); mg.addColorStop(1, '#a8a092');
+  const mg = ctx.createLinearGradient(0, 240, 0, HZ); mg.addColorStop(0, '#948e84'); mg.addColorStop(1, '#aca494');
   ctx.fillStyle = mg; shape(); ctx.fill();
-  hatch(ctx, shape, [-60, 240, 2040, 480], Math.PI / 2, 7, 0.9, 'rgba(58,34,18,0.26)', R);
   ctx.save(); shape(); ctx.clip();
-  for (let x = 490; x < 1290; x += 40 + R() * 50) {
-    const gw = 4 + R() * 8, top = 252 + R() * 30, bot = 340 + R() * 140;
-    ctx.fillStyle = `rgba(70,58,46,${0.08 + R() * 0.1})`; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + gw, top); ctx.lineTo(x + gw * 1.6, bot); ctx.lineTo(x - gw * 0.4, bot); ctx.closePath(); ctx.fill();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const LIT = 'rgba(226,220,204,', SHADE = 'rgba(70,62,58,', INKR = 'rgba(58,34,18,';
+  const face = (pts: number[][], lit: boolean, y0: number, y1: number, a: number) => {
+    const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, (lit ? LIT : SHADE) + a + ')'); g.addColorStop(1, (lit ? LIT : SHADE) + '0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
+  };
+  const hatchDown = (pts: number[][], x0: number, x1: number, y0: number, y1: number, gap: number, slant: number, a: number) => {
+    ctx.save(); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts.slice(1)) ctx.lineTo(x, y); ctx.closePath(); ctx.clip();
+    ctx.strokeStyle = INKR + a + ')'; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let x = x0; x < x1; x += gap) { const L = (y1 - y0) * (0.4 + R() * 0.5); ctx.moveTo(x, y0); ctx.lineTo(x + L * slant, y0 + L); }
+    ctx.stroke(); ctx.restore();
+  };
+  // Devil's Peak: its western face toward the light, its eastern fall into the saddle in shade
+  face([[60, 560], [300, 300], [318, 292], [250, 520], [200, HZ], [-60, HZ]], true, 300, 640, 0.55);
+  const dp = [[318, 292], [360, 330], [410, 352], [380, 470], [330, HZ], [240, HZ], [262, 480]];
+  face(dp, false, 292, 660, 0.5); hatchDown(dp, 240, 420, 292, 620, 7, 0.25, 0.32);
+  // the table's cliffs: sandstone buttresses, each lit on its left and falling into a dark gully on its right
+  const cliffBot = (x: number) => 392 + Math.sin(x * 0.021) * 22 + Math.sin(x * 0.007) * 14;
+  for (let x = 492; x < 1290; x += 34 + R() * 40) {
+    const w = 10 + R() * 14, top = 250 + R() * 8, bot = cliffBot(x) + R() * 30;
+    const g = [[x, top], [x + w * 0.7, top], [x + w * 1.1, bot], [x + w * 0.1, bot + 16]];
+    face(g, false, top, bot + 16, 0.42); hatchDown(g, x - 4, x + w * 1.2, top, bot, 2.6, 0.08, 0.35);
+    ctx.strokeStyle = INKR + '0.38)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, top + 4); ctx.quadraticCurveTo(x - 2, (top + bot) / 2, x + w * 0.1, bot + 10); ctx.stroke();
+    ctx.strokeStyle = LIT + '0.55)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(x - 4, top + 6); ctx.quadraticCurveTo(x - 7, (top + bot) / 2, x - 5, bot); ctx.stroke();
   }
-  // below the cliffs: scree and fynbos, a grey-green band
+  // level beds of sandstone across the cliffs, broken here and there
+  ctx.strokeStyle = INKR + '0.22)'; ctx.lineWidth = 1.2;
+  for (const y of [266, 288, 314, 342, 372]) {
+    ctx.beginPath(); let on = false;
+    for (let x = 486; x < 1300; x += 12) { if (R() < 0.12) { on = false; continue; } const yy = y + Math.sin(x * 0.04 + y) * 1.8 + (x - 486) * 0.004; if (y > cliffBot(x) - 6) { on = false; continue; } if (!on) { ctx.moveTo(x, yy); on = true; } else ctx.lineTo(x, yy); }
+    ctx.stroke();
+  }
+  // the western cliffs and Lion's Head: lit on their left, in shade on their right
+  const wc = [[1262, 246], [1288, 256], [1306, 330], [1330, 420], [1380, 470], [1360, HZ], [1250, HZ], [1250, 420]];
+  face(wc, false, 246, 600, 0.45); hatchDown(wc, 1240, 1390, 250, 560, 6, 0.18, 0.3);
+  face([[1480, 492], [1520, 380], [1580, 330], [1600, 325], [1570, 460], [1540, HZ], [1460, HZ]], true, 330, 640, 0.55);
+  const lh = [[1600, 325], [1612, 322], [1640, 340], [1690, 420], [1730, 520], [1700, HZ], [1560, HZ], [1585, 460]];
+  face(lh, false, 322, 660, 0.5); hatchDown(lh, 1560, 1740, 330, 620, 7, 0.2, 0.32);
+  // Lion's Head's bare rock crown, banded
+  ctx.strokeStyle = INKR + '0.3)'; ctx.lineWidth = 1.3;
+  for (let i = 0; i < 4; i++) { const y = 340 + i * 16; ctx.beginPath(); ctx.moveTo(1548 + i * 4, y + 8); ctx.quadraticCurveTo(1600, y - 4, 1656 - i * 2, y + 10); ctx.stroke(); }
+  // spurs running down from the peaks
+  ctx.strokeStyle = INKR + '0.3)'; ctx.lineWidth = 1.6;
+  for (const [x, y, ex, ey] of [[300, 300, 250, 560], [470, 262, 440, 520], [1306, 330, 1300, 560], [1580, 330, 1560, 560], [180, 420, 150, 620]]) { ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo((x + ex) / 2 + 12, (y + ey) / 2, ex, ey); ctx.stroke(); }
+  // below the cliffs: scree and fynbos, a grey-green band with tufts of bush inked in
+  const scree = (x: number) => 470 + Math.sin(x * 0.013) * 30 + (x > 1400 ? 40 : 0);
   ctx.fillStyle = 'rgba(120,124,96,0.5)'; ctx.beginPath(); ctx.moveTo(-60, HZ);
-  for (let x = -60; x <= 2000; x += 60) ctx.lineTo(x, 470 + Math.sin(x * 0.013) * 30 + R() * 16 + (x > 1400 ? 40 : 0));
+  for (let x = -60; x <= 2000; x += 60) ctx.lineTo(x, scree(x) + R() * 16);
   ctx.lineTo(2000, HZ); ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 160; i++) {
+    const x = -40 + R() * 2020, y = scree(x) + 14 + R() * (HZ - scree(x) - 20), r = 5 + R() * 6;
+    ctx.fillStyle = R() < 0.5 ? 'rgba(96,102,72,0.55)' : 'rgba(132,134,100,0.55)'; ctx.beginPath(); ctx.ellipse(x, y, r * 1.4, r * 0.8, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = INKR + '0.3)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x - r * 1.3, y); ctx.quadraticCurveTo(x - r * 0.6, y - r * 1.05, x, y - r * 0.8); ctx.quadraticCurveTo(x + r * 0.7, y - r * 1.05, x + r * 1.3, y); ctx.stroke();
+  }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(58,34,18,0.6)'; ctx.lineWidth = 2; shape(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(58,34,18,0.7)'; ctx.lineWidth = 2.4; shape(); ctx.stroke();
+  // a lit rim along the edges that face the light
+  ctx.strokeStyle = 'rgba(236,230,212,0.7)'; ctx.lineWidth = 2.2; ctx.beginPath();
+  ctx.moveTo(64, 562); ctx.quadraticCurveTo(204, 424, 302, 306); ctx.moveTo(1484, 494); ctx.quadraticCurveTo(1522, 386, 1580, 336); ctx.stroke();
   // the cable line up the front face, and the little station on top
   ctx.strokeStyle = 'rgba(58,34,18,0.45)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(1010, 520); ctx.lineTo(1140, 246); ctx.stroke();
   ctx.fillStyle = 'rgba(58,34,18,0.55)'; ctx.fillRect(1134, 236, 16, 9);
@@ -70,8 +118,12 @@ function mountain(ctx: C, R: () => number) {
     ctx.bezierCurveTo(x - w / 2 - 4, 246 + fall * 0.4, x - w * 0.2, 246 + fall * 0.8, x + 2, 246 + fall);
     ctx.bezierCurveTo(x + w * 0.3, 246 + fall * 0.7, x + w / 2 + 4, 246 + fall * 0.3, x + w / 2, 244); ctx.closePath(); ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(58,34,18,0.28)'; ctx.lineWidth = 1.4;
-  for (let x = 520; x < 1260; x += 60) { ctx.beginPath(); ctx.moveTo(x, 222); ctx.quadraticCurveTo(x + 26, 214, x + 52, 222); ctx.stroke(); }
+  // the cloth's billowing top inked in arcs, with a soft shade along its underside where it meets the rock
+  ctx.strokeStyle = 'rgba(58,34,18,0.4)'; ctx.lineWidth = 1.6; ctx.beginPath();
+  for (let x = 486; x < 1290; x += 36 + R() * 18) { const w = 30 + R() * 20, y = 222 + R() * 6; ctx.moveTo(x, y + 6); ctx.quadraticCurveTo(x + w / 2, y - 12 - R() * 6, x + w, y + 6); }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(58,34,18,0.18)'; ctx.lineWidth = 1.2;
+  for (let x = 520; x < 1260; x += 60) { ctx.beginPath(); ctx.moveTo(x, 232); ctx.quadraticCurveTo(x + 26, 226, x + 52, 232); ctx.stroke(); }
 }
 
 /** The near slopes, painted once into the middle strip: fynbos, stone pines, silver trees and farmhouses with vineyards. */

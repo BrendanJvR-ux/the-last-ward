@@ -2,6 +2,7 @@
 // Number Fourteen's rooms under the water, the salt pans, Bellows Pass's pumping station, Cape Candlestick,
 // the red gorge, the yellow fields, the last dry street of Goosebridge, the chamber of the Last Ward, and
 // Lower Apricot Lane risen at low tide. Skies and far country, the near strip, the ground, and set pieces.
+import { ridgeInk, type RockTone } from './mountains';
 import { INK, INK2, PAPER, GOLD, rng, hatch } from '../ink';
 import type { Theme, Solid, Decor } from './world';
 import { turf, grassTone } from './grass';
@@ -25,6 +26,7 @@ function clouds(ctx: C, wd: number, R: () => number, a = 0.16, y0 = 50) {
     fadedCloud(ctx, x + L / 2, y + 150, L * 0.85, L * 0.26, Math.round(x + y * 13), Math.min(0.8, 0.3 + a * 2.5));
   }
 }
+const KLOOF: RockTone = { lit: '#bba792', body: '#8a7562', shade: '#5e4c3e', ink: 'rgba(48,30,18,0.95)', haze: 'rgba(200,186,160,0.75)' };
 function hills(ctx: C, wd: number, h: number, base: number, amp: number, col: string, step: number, seed: number) {
   const r = rng(seed); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, h);
   for (let x = 0; x <= wd + step; x += step) ctx.quadraticCurveTo(x - step / 2, base - amp * (0.4 + r()), x, base - amp * r() * 0.5);
@@ -114,8 +116,11 @@ export function paintChapterFar(ctx: C, wd: number, h: number, theme: Theme) {
     case 'pass': {
       sky(ctx, wd, h, '#cfc6b4', '#ddd0b6', '#d2c2a6');
       // the kloof walls, close and steep, with steam drifting up between them
-      ctx.fillStyle = 'rgba(120,100,84,0.85)';
-      for (let x = -100; x < wd; x += 320 + R() * 200) { ctx.beginPath(); ctx.moveTo(x, h); ctx.lineTo(x + 40, 140 + R() * 120); ctx.lineTo(x + 120 + R() * 60, 100 + R() * 80); ctx.lineTo(x + 220, 200 + R() * 120); ctx.lineTo(x + 280, h); ctx.closePath(); ctx.fill(); }
+      // each wall a crag in ink: lit down its left, its right flank hatched, its rock banded and cracked
+      for (let x = -100; x < wd; x += 320 + R() * 200) {
+        const a = 140 + R() * 120, bx = x + 120 + R() * 60, b = 100 + R() * 80, d = 200 + R() * 120;
+        ridgeInk(ctx, [[x, h], [x + 40, a], [(x + 40 + bx) / 2, (a + b) / 2 + 6], [bx, b], [(bx + x + 220) / 2, (b + d) / 2 - 4], [x + 220, d], [x + 280, h]], h, KLOOF, Math.round(x + 1000), { ink: 0.8, strata: -0.06, lw: 1.1 });
+      }
       hatch(ctx, () => { ctx.beginPath(); ctx.rect(0, 0, wd, h); }, [0, 0, wd, h], Math.PI / 2.1, 9, 0.5, 'rgba(58,34,18,0.08)', R);
       for (let i = 0; i < wd / 260; i++) { const x = R() * wd; const sg = ctx.createRadialGradient(x, 300, 10, x, 300, 140); sg.addColorStop(0, 'rgba(240,236,226,0.5)'); sg.addColorStop(1, 'rgba(240,236,226,0)'); ctx.fillStyle = sg; ctx.fillRect(x - 140, 160, 280, 280); }
       break;

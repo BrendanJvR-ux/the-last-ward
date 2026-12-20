@@ -2,6 +2,7 @@
 // mountains stand ragged behind slopes striped with vineyards; white Cape Dutch gables sit among old oaks, and
 // along the road the vines grow on their trellises, heavy with grapes at harvest.
 import { valeOak, cypressInk } from './far-trees';
+import { ridgeInk, type RockTone } from './mountains';
 import { INK, INK2, rng, hatch } from '../ink';
 import { farmhouse } from './cape';
 
@@ -23,32 +24,26 @@ export function paintVinesFar(ctx: C, wd: number, h: number) {
     const x = R() * wd, y = 50 + R() * 80, L = 120 + R() * 160;
     for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 6, x + L - k * 14, y + k * 5); ctx.stroke(); }
   }
-  // three ranges of fold mountains, far to near: ragged crests, sheer kloofs, blue going to violet-brown
-  range(ctx, wd, R, 300, 150, 'rgba(168,172,182,0.68)', 0.1, 61);
-  range(ctx, wd, R, 360, 120, 'rgba(150,146,156,0.78)', 0.15, 67);
-  range(ctx, wd, R, 430, 80, 'rgba(160,150,132,0.85)', 0.2, 71);
+  // three ranges of fold mountains, far to near: ragged crests and sheer kloofs, their strata tilted by the folding,
+  // blue-grey far off going to violet and then to brown
+  range(ctx, wd, 300, 150, FAR_RANGE, 0.55, -0.08, 61);
+  range(ctx, wd, 360, 120, MID_RANGE, 0.75, 0.1, 67);
+  range(ctx, wd, 430, 80, NEAR_RANGE, 0.95, -0.12, 71);
   const haze = ctx.createLinearGradient(0, 400, 0, 480);
   haze.addColorStop(0, 'rgba(200,188,156,0)'); haze.addColorStop(1, 'rgba(188,176,140,0.9)');
   ctx.fillStyle = haze; ctx.fillRect(0, 400, wd, 80); ctx.fillStyle = 'rgba(188,176,140,0.9)'; ctx.fillRect(0, 480, wd, h - 480);
 }
-/** One range: peaks and crags along a ridge at `base`, up to `amp` high, hatched down its kloofs. */
-function range(ctx: C, wd: number, R: () => number, base: number, amp: number, col: string, ink: number, seed: number) {
+const FAR_RANGE: RockTone = { lit: '#cfd0d2', body: '#aeb0b8', shade: '#8a8a98', ink: 'rgba(58,44,52,0.9)', haze: 'rgba(214,206,186,0.85)' };
+const MID_RANGE: RockTone = { lit: '#c4bcc0', body: '#9e97a2', shade: '#766c7c', ink: 'rgba(54,36,40,0.95)', haze: 'rgba(204,192,166,0.85)' };
+const NEAR_RANGE: RockTone = { lit: '#c8bca4', body: '#a8997e', shade: '#7c6c58', ink: 'rgba(58,34,18,0.95)', haze: 'rgba(196,184,148,0.9)' };
+/** One range: peaks and crags along a ridge at `base`, up to `amp` high, lit on the left of each peak and hatched down the right. */
+function range(ctx: C, wd: number, base: number, amp: number, tone: RockTone, ink: number, strata: number, seed: number) {
   const r = rng(seed), pts: [number, number][] = [];
   for (let x = -40; x <= wd + 80; x += 30 + r() * 50) {
     const peak = r() < 0.18 ? 1 : 0.35 + r() * 0.45;
     pts.push([x, base - amp * peak + (r() - 0.5) * 12]);
   }
-  const shape = () => { ctx.beginPath(); ctx.moveTo(-40, 560); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.lineTo(wd + 80, 560); ctx.closePath(); };
-  ctx.fillStyle = col; shape(); ctx.fill();
-  hatch(ctx, shape, [-40, base - amp, wd + 120, 560 - base + amp], Math.PI / 2.2, 6, 0.7, `rgba(58,34,18,${ink})`, R);
-  ctx.save(); shape(); ctx.clip();
-  // kloofs: dark clefts running down from the notches between peaks
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [x, y] = pts[i]; if (y < pts[i - 1][1] && y < pts[i + 1][1]) continue;
-    ctx.fillStyle = `rgba(58,40,40,${ink * 0.8})`; ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x + 3, y); ctx.lineTo(x + 10 + r() * 10, y + 60 + r() * 60); ctx.lineTo(x - 8, y + 50 + r() * 40); ctx.closePath(); ctx.fill();
-  }
-  ctx.restore();
-  ctx.strokeStyle = `rgba(58,34,18,${ink * 2})`; ctx.lineWidth = 1.4; ctx.beginPath(); for (const [x, y] of pts) ctx.lineTo(x, y); ctx.stroke();
+  ridgeInk(ctx, pts, 560, tone, seed * 7 + 1, { ink, strata, lw: 0.9 });
 }
 
 /** The near valley, painted once into the middle strip: vineyard slopes, oaks, cypresses and white farmsteads. */
