@@ -2,6 +2,7 @@
 // Number Fourteen's rooms under the water, the salt pans, Bellows Pass's pumping station, Cape Candlestick,
 // the red gorge, the yellow fields, the last dry street of Goosebridge, the chamber of the Last Ward, and
 // Lower Apricot Lane risen at low tide. Skies and far country, the near strip, the ground, and set pieces.
+import { engraveSky, wisp, sunInk } from './sky-ink';
 import { ridgeInk, type RockTone } from './mountains';
 import { INK, INK2, PAPER, GOLD, rng, hatch } from '../ink';
 import type { Theme, Solid, Decor } from './world';
@@ -13,15 +14,17 @@ const RED = '#a3201f', BLUE = '#3f5f86';
 
 export const CHAPTER_THEMES = new Set<Theme>(['vlei', 'house', 'pans', 'pass', 'light', 'gorge', 'fields', 'ward', 'keep', 'lane']);
 
-function sky(ctx: C, wd: number, h: number, top: string, mid: string, bot: string) {
+function sky(ctx: C, wd: number, h: number, top: string, mid: string, bot: string, engrave = 1) {
   const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(0.5, mid); g.addColorStop(1, bot);
   ctx.fillStyle = g; ctx.fillRect(0, 0, wd, h);
+  // the engraver's level lines across the upper sky
+  if (engrave > 0) engraveSky(ctx, wd, Math.min(h, 380), parseInt(top.slice(1), 16) % 997, engrave);
 }
 function clouds(ctx: C, wd: number, R: () => number, a = 0.16, y0 = 50) {
   ctx.strokeStyle = `rgba(58,34,18,${a})`; ctx.lineWidth = 1;
   for (let i = 0; i < wd / 300; i++) {
     const x = R() * wd, y = y0 + R() * 90, L = 110 + R() * 160;
-    if (i % 3 === 2) { for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 6, x + L - k * 14, y + k * 5); ctx.stroke(); } continue; }
+    if (i % 3 === 2) { wisp(ctx, x, y, L, Math.round(x + y * 7), Math.min(1, 0.4 + a * 3)); continue; }
     // a heaped cloud, faded with the distance (a: how much the sky shows its ink)
     fadedCloud(ctx, x + L / 2, y + 150, L * 0.85, L * 0.26, Math.round(x + y * 13), Math.min(0.8, 0.3 + a * 2.5));
   }
@@ -166,7 +169,7 @@ export function paintChapterFar(ctx: C, wd: number, h: number, theme: Theme) {
     }
     case 'keep': {
       // the chamber below the keep: vaults of dark stone, and water pressing at the walls
-      sky(ctx, wd, h, '#3c3a38', '#4a4640', '#56504a');
+      sky(ctx, wd, h, '#3c3a38', '#4a4640', '#56504a', 0);
       ctx.strokeStyle = 'rgba(200,190,170,0.16)'; ctx.lineWidth = 2;
       for (let x = 0; x < wd; x += 260) { ctx.beginPath(); ctx.moveTo(x, h); ctx.lineTo(x, 300); ctx.quadraticCurveTo(x + 130, 120, x + 260, 300); ctx.stroke(); }
       for (let y = 0; y < h; y += 26) for (let x = (y / 26) % 2 ? 0 : 30; x < wd; x += 60) { ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, 60, 26); }
@@ -177,6 +180,7 @@ export function paintChapterFar(ctx: C, wd: number, h: number, theme: Theme) {
       // low tide, morning: a clean sky, the vlei drawn back, gulls
       sky(ctx, wd, h, '#dde2dc', '#efe9d8', '#f3e6c8'); clouds(ctx, wd, R, 0.12);
       const sun = ctx.createRadialGradient(wd * 0.7, 180, 6, wd * 0.7, 180, 280); sun.addColorStop(0, 'rgba(250,220,150,0.55)'); sun.addColorStop(1, 'rgba(250,220,150,0)'); ctx.fillStyle = sun; ctx.fillRect(0, 0, wd, h);
+      sunInk(ctx, wd * 0.7, 180, 22, 29);
       hills(ctx, wd, h, 440, 40, 'rgba(150,156,140,0.6)', 300, 29);
       water(ctx, wd, h, 500, 'rgba(176,188,186,0.8)', R);
       break;

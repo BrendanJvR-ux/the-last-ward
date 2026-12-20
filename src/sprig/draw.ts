@@ -1,4 +1,5 @@
 // Drawing for the Sprig slice, in the tower game's pen and ink.
+import { engraveSky, wisp, sunInk } from './sky-ink';
 import { INK, INK2, PAPER, GOLD, thornLance, rng, limbs, eye, proteaHead, hatch, whorl, groundWash, inkFlame, enemyInk, figureFill, windmillBody, windmillSails, airFish, type Seg } from '../ink';
 import { paintFarTheme, paintMidTheme, paintDecor, ladderInk, drawSceneryLive, lightOver, type CanopyTone } from './scenery';
 /** A tree's crown far off across the fields: faded toward the sky. */
@@ -68,14 +69,15 @@ function paintFar(ctx: C, wd: number): { x: number; y: number }[] {
   const g = ctx.createLinearGradient(0, 0, 0, VIEW.h);
   g.addColorStop(0, '#d9cbb2'); g.addColorStop(0.55, '#ead9b8'); g.addColorStop(1, '#e4d3b6');
   ctx.fillStyle = g; ctx.fillRect(0, 0, wd, VIEW.h);
+  engraveSky(ctx, wd, 380, 3);
   // a low sun and a few long clouds in hatched ink
   const sun = ctx.createRadialGradient(wd * 0.62, 330, 4, wd * 0.62, 330, 260);
   sun.addColorStop(0, 'rgba(250,214,140,0.65)'); sun.addColorStop(1, 'rgba(250,214,140,0)');
   ctx.fillStyle = sun; ctx.fillRect(0, 0, wd, VIEW.h);
-  ctx.strokeStyle = 'rgba(58,34,18,0.25)'; ctx.lineWidth = 1;
+  sunInk(ctx, wd * 0.62, 330, 26, 5);
   for (let i = 0; i < wd / 260; i++) {
     const x = i * 260 + R() * 120, y = 80 + R() * 160, L = 120 + R() * 160;
-    if (i % 3 !== 1) { for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 6); ctx.quadraticCurveTo(x + L / 2, y + k * 6 - 8, x + L - k * 14, y + k * 6); ctx.stroke(); } continue; }
+    if (i % 3 !== 1) { wisp(ctx, x, y, L, Math.round(x + y * 7), 0.95); continue; }
     // now and then a heaped cloud among the long streaks
     fadedCloud(ctx, x + L / 2, Math.max(y + 60, 190), L * 0.8, L * 0.25, Math.round(x + y * 13), 0.7);
   }

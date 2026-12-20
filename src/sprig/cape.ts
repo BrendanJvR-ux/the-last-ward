@@ -1,5 +1,6 @@
 // The Mountain Road, west of the Old Wood: the slopes under Table Mountain, with its tablecloth of cloud,
 // Devil's Peak and Lion's Head, fynbos, silver trees, stone pines, a white-gabled farmhouse, and hadedas.
+import { engraveSky, wisp, sunInk } from './sky-ink';
 import { stonePine, silverTree } from './far-trees';
 import { INK, INK2, rng, hatch, proteaHead, groundWash } from '../ink';
 
@@ -11,13 +12,14 @@ export function paintCapeFar(ctx: C, wd: number, h: number) {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#d6cdb8'); sky.addColorStop(0.5, '#ecdcba'); sky.addColorStop(1, '#e6d4b4');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, wd, h);
+  engraveSky(ctx, wd, 330, 41);
   const sun = ctx.createRadialGradient(wd * 0.82, 220, 6, wd * 0.82, 220, 300);
   sun.addColorStop(0, 'rgba(250,214,140,0.6)'); sun.addColorStop(1, 'rgba(250,214,140,0)');
   ctx.fillStyle = sun; ctx.fillRect(0, 0, wd, h);
-  ctx.strokeStyle = 'rgba(58,34,18,0.2)'; ctx.lineWidth = 1;
+  sunInk(ctx, wd * 0.82, 220, 24, 43);
   for (let i = 0; i < wd / 280; i++) {
     const x = R() * wd, y = 60 + R() * 90, L = 110 + R() * 150;
-    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 9, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 7, x + L - k * 12, y + k * 5); ctx.stroke(); }
+    wisp(ctx, x, y, L, Math.round(x + y * 7), 0.9);
   }
   // the mountain, drawn in its own frame (1920 wide, base at 720) and fitted into the strip
   const k = Math.min(0.44, (wd + 200) / 1960);

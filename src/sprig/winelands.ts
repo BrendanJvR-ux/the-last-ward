@@ -1,6 +1,7 @@
 // The Winelands, beyond the downs: a late-summer afternoon in the valleys of the Western Cape. Blue-grey fold
 // mountains stand ragged behind slopes striped with vineyards; white Cape Dutch gables sit among old oaks, and
 // along the road the vines grow on their trellises, heavy with grapes at harvest.
+import { engraveSky, wisp, sunInk } from './sky-ink';
 import { valeOak, cypressInk } from './far-trees';
 import { ridgeInk, type RockTone } from './mountains';
 import { INK, INK2, rng, hatch } from '../ink';
@@ -15,14 +16,15 @@ export function paintVinesFar(ctx: C, wd: number, h: number) {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#dcd8ca'); sky.addColorStop(0.45, '#e9dfc6'); sky.addColorStop(1, '#e4d6ba');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, wd, h);
+  engraveSky(ctx, wd, 300, 61);
   const sun = ctx.createRadialGradient(wd * 0.25, 260, 8, wd * 0.25, 260, 360);
   sun.addColorStop(0, 'rgba(240,212,160,0.45)'); sun.addColorStop(1, 'rgba(252,214,140,0)');
   ctx.fillStyle = sun; ctx.fillRect(0, 0, wd, h);
-  // thin high cloud, inked in a few strokes
-  ctx.strokeStyle = 'rgba(58,34,18,0.16)'; ctx.lineWidth = 1;
+  sunInk(ctx, wd * 0.25, 105, 24, 63);
+  // thin high cloud, in wisps
   for (let i = 0; i < wd / 320; i++) {
     const x = R() * wd, y = 50 + R() * 80, L = 120 + R() * 160;
-    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + k * 5); ctx.quadraticCurveTo(x + L / 2, y + k * 5 - 6, x + L - k * 14, y + k * 5); ctx.stroke(); }
+    wisp(ctx, x, y, L, Math.round(x + y * 7), 0.85);
   }
   // three ranges of fold mountains, far to near: ragged crests and sheer kloofs, their strata tilted by the folding,
   // blue-grey far off going to violet and then to brown
